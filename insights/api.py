@@ -18,7 +18,8 @@ def create_app(service=None):
     def model_health():
         from insights.alpha import health
         from insights.alpha.datasets import DatasetStore
-        try:return jsonify(**health(),datasets=DatasetStore().inventory())
+        from insights.alpha.workbench import WorkbenchStore
+        try:return jsonify(**health(),datasets=DatasetStore().inventory(),research_reports=WorkbenchStore().inventory())
         except Exception:return jsonify(error='Research dataset inventory unavailable; inspect local storage'),503
 
     @app.post('/api/v1/market-insights/research/capture')
@@ -52,6 +53,42 @@ def create_app(service=None):
         try:return jsonify(repair(service,body['dataset_id'],datetime.now(IST)))
         except ValueError:return jsonify(error='Invalid or unsupported snapshot; no repair performed'),400
         except Exception:return jsonify(error='Repair failed; check local data access and storage. No training approval granted.'),503
+    def research_local():
+        from urllib.parse import urlsplit
+        return (request.remote_addr in ('127.0.0.1','::1') and
+                urlsplit(request.host_url).hostname in ('127.0.0.1','localhost','::1') and
+                request.headers.get('Origin',request.host_url.rstrip('/'))==request.host_url.rstrip('/'))
+
+    @app.post('/api/v1/market-insights/research/prepare')
+    def research_prepare():
+        from insights.alpha.workbench import prepare_saved
+        if not research_local(): return jsonify(error='Local same-origin requests only'),403
+        body=request.get_json(silent=True)
+        if not isinstance(body,dict) or set(body)!={'dataset_id','holdout_start'}:
+            return jsonify(error='Provide dataset_id and holdout_start'),400
+        try:return jsonify(prepare_saved(service,body['dataset_id'],body['holdout_start']))
+        except (ValueError,TypeError):return jsonify(error='Preparation needs an NSE cash snapshot, midnight IST holdout within its window, at least 30 research bars and at most 1000. No training started.'),400
+        except Exception:return jsonify(error='Research preparation failed; no model or signal changed'),503
+
+    @app.get('/api/v1/market-insights/research/report/<report_id>')
+    def research_report(report_id):
+        from insights.alpha.workbench import WorkbenchStore
+        if not research_local():return jsonify(error='Local same-origin requests only'),403
+        try:return jsonify(WorkbenchStore().view(report_id))
+        except ValueError:return jsonify(error='Report missing or corrupt'),404
+        except Exception:return jsonify(error='Research report unavailable'),503
+
+    @app.post('/api/v1/market-insights/research/review')
+    def research_review():
+        from insights.alpha.workbench import WorkbenchStore
+        if not research_local():return jsonify(error='Local same-origin requests only'),403
+        body=request.get_json(silent=True)
+        if not isinstance(body,dict) or set(body)!={'report_id','review_id','verdict','note'}:
+            return jsonify(error='Provide report_id, review_id, verdict and note'),400
+        try:return jsonify(WorkbenchStore().review(**body,now=datetime.now(IST).isoformat()))
+        except (ValueError,TypeError):return jsonify(error='Invalid review; choose a detection, verdict and note'),400
+        except Exception:return jsonify(error='Review could not be saved'),503
+
     from insights.app_controls import register
     register(app)
     @app.before_request
@@ -329,4 +366,5 @@ def create_app(service=None):
         if resource and (path/resource).is_file():return send_from_directory(path,resource)
         return send_from_directory(path,'index.html')
     return app
+
 
