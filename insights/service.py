@@ -110,7 +110,7 @@ class InsightsService:
         self._discovery_missing_structure=0
         self._intraday_daily_cache={}
         self._analyse_choices_cache=(0,{})
-        self._manual_requested_at=0.0
+        self._manual_requested_at=None
         self._manual_thread=None
         self._manual_refresh=dict(status='IDLE')
 
@@ -272,7 +272,7 @@ class InsightsService:
         with self._lock:
             if self._manual_refresh.get('status')=='RUNNING':
                 return dict(status='BUSY',error='A manual refresh is already running')
-            if tick-self._manual_requested_at<45:
+            if self._manual_requested_at is not None and tick-self._manual_requested_at<45:
                 return dict(status='RATE_LIMITED',error='Please allow 45 seconds between refresh requests')
             if not self._job_lock.acquire(blocking=False):
                 return dict(status='BUSY',error='Scheduled scan is running; retry when it finishes')

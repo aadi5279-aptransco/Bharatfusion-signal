@@ -24,6 +24,10 @@ MAX_REPLAY_BARS = 1000
 WINDOW = 300
 
 
+class PreparationInputError(ValueError):
+    """A validation failure that can be shown to the person preparing the report."""
+
+
 def digest(value):
     return hashlib.sha256(canonical(value).encode()).hexdigest()
 
@@ -32,17 +36,17 @@ def holdout_boundary(payload, holdout_start):
     cutoff = timestamp(holdout_start)
     end = timestamp(payload['manifest']['as_of'])
     if cutoff >= end or cutoff <= end-timedelta(days=payload['manifest']['requested_days']):
-        raise ValueError('Choose a holdout start inside the snapshot window')
+        raise PreparationInputError('Choose a holdout start inside the snapshot window.')
     if cutoff.hour or cutoff.minute or cutoff.second or cutoff.microsecond:
-        raise ValueError('Holdout must start at midnight IST')
+        raise PreparationInputError('Choose a holdout date starting at midnight IST.')
     if not any(timestamp(r['closed_at']) < cutoff for r in payload['rows']):
-        raise ValueError('No research candles before holdout')
+        raise PreparationInputError('Choose a later holdout date so earlier research candles are available.')
     if not any(timestamp(r['time']) >= cutoff for r in payload['rows']):
-        raise ValueError('No saved candles in the reserved holdout period')
+        raise PreparationInputError('Choose a holdout date that includes at least one saved session.')
     return cutoff
 
 
-def prepare_research(payload, dataset_id, holdout_start):
+def prepare_research(payload, dataset_id, holdout_start, *, progress=None, reserve_holdout=None):
     """Reserve holdout by explicit date, not by observed prices or performance.
 
     The common continuous-session window is usable for geometry inspection,
@@ -53,34 +57,37 @@ def prepare_research(payload, dataset_id, holdout_start):
     cutoff = holdout_boundary(payload, holdout_start)
     # Inspect timestamp metadata only for held-out rows. Never use their OHLCV.
     selected = [r for r in payload['rows'] if timestamp(r['closed_at']) < cutoff]
-    if not selected:
-        raise ValueError('No research candles before holdout')
-    if not any(timestamp(r['time']) >= cutoff for r in payload['rows']):
-        raise ValueError('No saved candles in the reserved holdout period')
     item = payload['manifest']['instrument']
-    if item.get('segment') != 'NSE_EQ' or item.get('instrument') != 'EQUITY':
-        raise ValueError('This preparation workflow supports NSE cash 5-minute snapshots')
+    if (item.get('segment') != 'NSE_EQ' or item.get('instrument') != 'EQUITY'
+            or payload['manifest'].get('timeframe') != '5m'):
+        raise PreparationInputError('Select an NSE cash equity snapshot with five-minute candles.')
+    eligible_rows = []
+    for row in selected:
+        t, close = timestamp(row['time']), timestamp(row['closed_at'])
+        limit = cash_session_bounds(item, t.date())[0]
+        if published_holiday(item, t.date()) or close.hour*60+close.minute > limit:
+            continue
+        eligible_rows.append((t, close, row))
+    if len(eligible_rows) > MAX_REPLAY_BARS:
+        raise PreparationInputError('Choose a shorter window with at most 1,000 pre-holdout candles.')
+    if len(eligible_rows) < 30:
+        raise PreparationInputError('Choose a snapshot and holdout date with at least 30 earlier continuous-session candles.')
+    # Reject unusable windows before fixing the date, then reserve it before replay.
+    if reserve_holdout:
+        reserve_holdout(dataset_id, cutoff.isoformat())
     research_payload = dict(payload, rows=selected,
         quarantine=[r for r in payload.get('quarantine', []) if timestamp(r['time']) < cutoff],
         manifest=dict(payload['manifest'], as_of=cutoff.isoformat(),
                       requested_days=max(1, min(30, (cutoff-timestamp(selected[0]['time'])).days+1))))
     audit = assess(research_payload)
-    bars = []
-    excluded = 0
-    for row in selected:
-        t, close = timestamp(row['time']), timestamp(row['closed_at'])
-        limit = cash_session_bounds(item, t.date())[0]
-        if published_holiday(item, t.date()) or close.hour*60+close.minute > limit:
-            excluded += 1
-            continue
-        bars.append(Bar(t, close, *(row[k] for k in ('open','high','low','close','volume')), eligible=False))
-    if len(bars) > MAX_REPLAY_BARS:
-        raise ValueError('Preparation limit is 1000 pre-holdout bars; choose a shorter snapshot')
-    if len(bars) < 30:
-        raise ValueError('At least 30 pre-holdout continuous-session bars are required')
+    bars = [Bar(t, close, *(row[k] for k in ('open','high','low','close','volume')), eligible=False)
+            for t, close, row in eligible_rows]
+    excluded = len(selected) - len(bars)
     config = PatternConfig()
     context = Context(source='Immutable Dhan snapshot; research geometry only')
     records = {}
+    if progress:
+        progress('Reviewing candles', 29, len(bars))
     for index in range(29, len(bars)):
         prefix = tuple(bars[max(0,index-WINDOW+1):index+1])
         for pattern in scan(prefix, '5m', bars[index].closed_at, config, context):
@@ -99,7 +106,9 @@ def prepare_research(payload, dataset_id, holdout_start):
                 low=b.low,close=b.close,volume=b.volume) for b in prefix[-30:]]
             records[key] = record
             if len(records) > 2000:
-                raise ValueError('Review limit exceeded; use a shorter snapshot')
+                raise PreparationInputError('This report exceeds 2,000 detections. Use a shorter snapshot.')
+        if progress:
+            progress('Reviewing candles', index + 1, len(bars))
     detections = sorted(records.values(), key=lambda r:(r['available_at'],r['review_id']))
     return {'version':VERSION, 'dataset_id':dataset_id, 'instrument':item,
             'status':'PREPARED_RESEARCH_ONLY', 'training_allowed':False,
@@ -145,7 +154,8 @@ class WorkbenchStore:
             try:
                 row=db.execute('SELECT holdout_start FROM reservations WHERE dataset_id=?',(dataset_id,)).fetchone()
                 if row and row[0]!=cutoff:
-                    raise ValueError('This snapshot already has a fixed holdout boundary')
+                    fixed_date = timestamp(row[0]).date().isoformat()
+                    raise PreparationInputError(f'This snapshot already uses {fixed_date} as its holdout. Select that date.')
                 db.execute('INSERT OR IGNORE INTO reservations VALUES (?,?)',(dataset_id,cutoff))
                 db.commit()
             except Exception:
@@ -194,20 +204,17 @@ class WorkbenchStore:
         return [dict(report_id=key,**{k:v for k,v in self.read(key).items() if k not in ('detections','configuration')}) for key in ids]
 
 
-def prepare_saved(service, dataset_id, holdout_start, datasets=None, reports=None):
-    if not service._job_lock.acquire(blocking=False):
-        return {'status':'BUSY','message':'Background scan in progress; no research work started'}
-    try:
-        payload=(datasets or DatasetStore()).read(dataset_id)
-        reports = reports or WorkbenchStore()
-        cutoff=holdout_boundary(payload,holdout_start)
-        reports.reserve(dataset_id,cutoff.isoformat())
-        result=prepare_research(payload,dataset_id,holdout_start)
-        # Bind the report to exact algorithm sources as well as data/config.
-        paths=[Path(__file__),Path(__file__).with_name('readiness.py'),
-               Path(__file__).with_name('sessions.py')]
-        paths+=sorted((Path(__file__).parents[2]/'patterns').glob('*.py'))
-        result['code_hash']=hashlib.sha256(b''.join(p.name.encode()+p.read_bytes() for p in paths)).hexdigest()
-        return reports.save(result)
-    finally:
-        service._job_lock.release()
+def prepare_saved(service, dataset_id, holdout_start, datasets=None, reports=None, *, progress=None):
+    """Replay local data. The service argument is retained for existing callers."""
+    payload = (datasets or DatasetStore()).read(dataset_id)
+    reports = reports or WorkbenchStore()
+    result = prepare_research(payload, dataset_id, holdout_start, progress=progress,
+                              reserve_holdout=reports.reserve)
+    if progress:
+        progress('Saving report', result['research_bars'], result['research_bars'])
+    # Bind the report to exact algorithm sources as well as data/config.
+    paths = [Path(__file__), Path(__file__).with_name('readiness.py'),
+             Path(__file__).with_name('sessions.py')]
+    paths += sorted((Path(__file__).parents[2] / 'patterns').glob('*.py'))
+    result['code_hash'] = hashlib.sha256(b''.join(p.name.encode() + p.read_bytes() for p in paths)).hexdigest()
+    return reports.save(result)

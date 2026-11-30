@@ -1,6 +1,7 @@
 import tempfile,unittest
 from datetime import datetime
 from pathlib import Path
+from unittest.mock import patch
 import pandas as pd
 from insights.config import IST
 from insights.service import InsightsService
@@ -31,7 +32,7 @@ class ServiceTests(unittest.TestCase):
    self.assertEqual(result['source'],'DHAN COMPLETED CANDLES')
    self.assertEqual(result['indices'][0]['session_date'],'2026-11-09')
  def test_manual_refresh_runs_without_starting_orders(self):
-  with tempfile.TemporaryDirectory() as d:
+  with tempfile.TemporaryDirectory() as d, patch('insights.service.time.monotonic',return_value=0.0):
    service=InsightsService(FakeBroker(),d)
    result=service.request_dashboard_refresh(datetime(2026,11,10,21,0,tzinfo=IST))
    self.assertEqual(result['status'],'STARTED')
