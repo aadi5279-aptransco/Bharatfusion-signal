@@ -1,7 +1,7 @@
-import json
 import sqlite3
 import tempfile
 import threading
+import time
 import unittest
 from copy import deepcopy
 from datetime import datetime,timedelta
@@ -12,6 +12,7 @@ from patterns import Pattern
 from insights.config import IST
 from insights.alpha.datasets import prepare,DatasetStore
 from insights.alpha.workbench import prepare_research,prepare_saved,WorkbenchStore,digest
+from insights.alpha.report_jobs import ReportJobs, ReportQueueFull
 
 DAY=datetime(2026,11,18,9,15,tzinfo=IST)
 NOW=datetime(2026,11,19,20,tzinfo=IST)
@@ -96,18 +97,17 @@ class WorkbenchTests(unittest.TestCase):
                 with self.assertRaises(ValueError):st.review(s['report_id'],rid,verdict,note,NOW.isoformat())
             with self.assertRaises(ValueError):st.read('../outside')
 
-    def test_busy_lock_failure_release_and_no_broker_calls(self):
+    def test_saved_report_runs_while_market_lock_is_held(self):
         with tempfile.TemporaryDirectory() as tmp:
             st=DatasetStore(Path(tmp)/'d.sqlite');ws=WorkbenchStore(Path(tmp)/'w.sqlite');p=payload();key=st.save(p)['dataset_id']
             service=Mock();service._job_lock=threading.Lock();service._job_lock.acquire()
-            self.assertEqual(prepare_saved(service,key,CUTOFF,st,ws)['status'],'BUSY')
-            service._job_lock.release()
             with self.assertRaises(ValueError):prepare_saved(service,key,'invalid',st,ws)
-            self.assertFalse(service._job_lock.locked())
             result=prepare_saved(service,key,CUTOFF,st,ws)
             self.assertEqual(len(result['code_hash']),64)
+            self.assertEqual(result['status'],'PREPARED_RESEARCH_ONLY')
             service.broker.history.assert_not_called()
-            self.assertFalse(service._job_lock.locked())
+            self.assertTrue(service._job_lock.locked())
+            service._job_lock.release()
 
     def test_api_guards_and_sanitized_errors(self):
         from insights.api import create_app
@@ -119,8 +119,14 @@ class WorkbenchTests(unittest.TestCase):
         with patch('insights.alpha.workbench.prepare_saved',side_effect=RuntimeError('SECRET')):
             r=client.post(prefix+'prepare',json=body)
             self.assertEqual(r.status_code,503);self.assertNotIn('SECRET',r.text)
-        with patch('insights.alpha.workbench.prepare_saved',return_value={'status':'BUSY'}):
-            self.assertEqual(client.post(prefix+'prepare',json=body).json['status'],'BUSY')
+        with patch('insights.alpha.workbench.prepare_saved') as prepare_mock:
+            response = client.get(prefix+'prepare')
+            self.assertEqual(response.status_code,405)
+            self.assertIn('POST',response.headers['Allow'])
+            self.assertIn('Model Health',response.json['error'])
+            prepare_mock.assert_not_called()
+        self.assertEqual(client.get(prefix+'jobs/missing').status_code,404)
+        self.assertEqual(client.get(prefix+'jobs/missing',headers={'Origin':'https://elsewhere.invalid'}).status_code,403)
 
     def test_holdout_reservation_is_immutable(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -140,3 +146,103 @@ class WorkbenchTests(unittest.TestCase):
                 with self.assertRaises(ValueError):prepare_saved(service,key,CUTOFF,st,ws)
                 scanner.assert_not_called()
             self.assertFalse(service._job_lock.locked())
+
+    def test_invalid_small_window_leaves_holdout_available(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            p = payload()
+            p['rows'] = p['rows'][:10] + p['rows'][45:]
+            data = DatasetStore(Path(tmp)/'datasets.sqlite')
+            reports = WorkbenchStore(Path(tmp)/'reports.sqlite')
+            key = data.save(p)['dataset_id']
+            with self.assertRaisesRegex(ValueError, 'at least 30'):
+                prepare_saved(None, key, CUTOFF, data, reports)
+            self.assertFalse(reports.path.exists())
+
+    def test_job_progress_then_saved_result_with_market_scan_active(self):
+        from insights.api import create_app
+        url = '/api/v1/market-insights/research/'
+        entered, release = threading.Event(), threading.Event()
+        def scan_with_barrier(*args):
+            entered.set()
+            if not release.wait(8):
+                raise RuntimeError('test barrier timed out')
+            return detection(*args)
+
+        with tempfile.TemporaryDirectory() as tmp, \
+                patch('insights.alpha.datasets.ROOT',Path(tmp)), \
+                patch('insights.alpha.workbench.ROOT',Path(tmp)), \
+                patch('insights.alpha.workbench.scan',side_effect=scan_with_barrier):
+            key = DatasetStore().save(payload())['dataset_id']
+            service = Mock()
+            service._job_lock = threading.Lock()
+            service._job_lock.acquire()
+            client = create_app(service).test_client()
+            body = dict(dataset_id=key, holdout_start=CUTOFF)
+            headers = {'Prefer':'respond-async'}
+            try:
+                started = client.post(url+'prepare',json=body,headers=headers)
+                self.assertEqual(started.status_code,202)
+                status_url = started.headers['Location']
+                self.assertTrue(entered.wait(5))
+                active = client.get(status_url).json
+                self.assertEqual((active['status'],active['completed_bars'],active['total_bars']),
+                                 ('RUNNING',29,45))
+                again = client.post(url+'prepare',json=body,headers=headers)
+                self.assertEqual(again.json['job_id'],active['job_id'])
+            finally:
+                release.set()
+            deadline = time.monotonic()+8
+            while time.monotonic() < deadline:
+                state = client.get(status_url).json
+                if state['status'] in ('READY','FAILED'):
+                    break
+                time.sleep(.01)
+            self.assertEqual(state['status'],'READY',state)
+            self.assertEqual(state['completed_bars'],45)
+            result = client.get(url+'report/'+state['report_id']).json
+            self.assertEqual(result['research_bars'],45)
+            self.assertEqual(len(result['detections']),1)
+            self.assertFalse(result['training_allowed'])
+            # Older callers still receive the finished report directly on POST.
+            self.assertEqual(client.post(url+'prepare',json=body).json['report_id'],result['report_id'])
+            restarted = create_app(service).test_client()
+            self.assertEqual(restarted.get(status_url).status_code,404)
+            self.assertEqual(restarted.get(url+'report/'+state['report_id']).status_code,200)
+            self.assertTrue(service._job_lock.locked())
+            service._job_lock.release()
+            self.assertFalse(service.broker.mock_calls)
+
+    def test_bounded_fifo_duplicate_and_failure_recovery(self):
+        entered, release = threading.Event(), threading.Event()
+        attempts = []
+        def work(key, cutoff, progress):
+            attempts.append(key)
+            if len(attempts) == 1:
+                entered.set()
+                if not release.wait(8):
+                    raise RuntimeError('test barrier timed out')
+                raise RuntimeError('PRIVATE_SOURCE_DETAIL')
+            return {'report_id':key}
+
+        jobs = ReportJobs(work)
+        keys = [c*64 for c in 'abcd']
+        first = jobs.submit(keys[0],CUTOFF)
+        try:
+            self.assertTrue(entered.wait(5))
+            second = jobs.submit(keys[1],CUTOFF)
+            third = jobs.submit(keys[2],CUTOFF)
+            self.assertIs(jobs.submit(keys[1],CUTOFF),second)
+            self.assertEqual(jobs.status(third.job_id)['status'],'QUEUED')
+            with self.assertRaises(ReportQueueFull):
+                jobs.submit(keys[3],CUTOFF)
+        finally:
+            release.set()
+        self.assertTrue(third.done.wait(5))
+        self.assertEqual(jobs.status(first.job_id)['status'],'FAILED')
+        self.assertNotIn('PRIVATE_SOURCE_DETAIL',jobs.status(first.job_id)['error'])
+        self.assertEqual(jobs.status(second.job_id)['status'],'READY')
+        self.assertEqual(attempts,keys[:3])
+        retry = jobs.submit(keys[0],CUTOFF)
+        self.assertNotEqual(retry.job_id,first.job_id)
+        self.assertTrue(retry.done.wait(5))
+        self.assertEqual(jobs.status(retry.job_id)['status'],'READY')

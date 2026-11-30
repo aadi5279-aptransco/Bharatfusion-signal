@@ -75,14 +75,26 @@ use research/workbench.sqlite under the existing application data directory.
 2. Choose 23 November 2026 as the holdout start. That reserves that session;
    the 18, 19 and 20 November research sessions should contribute 216 candles
    if the snapshot matches the supplied screenshot.
-3. Click Prepare research report. If a background scan is busy, wait until it
-   finishes and retry. This action does not download candles or train a model.
+3. Click **Prepare research report** once in Model Health. A separate local
+   worker reads the saved snapshot during or after market scans. The form
+   shows the number of candles processed and opens the report when it is saved.
 4. Expand a detection, inspect its context and supporting candle table, write
    a reason, then choose CONFIRM, REJECT or UNSURE.
 5. Zero detections is a valid outcome. No sample pattern is inserted to make
    the screen appear successful.
 6. Download the JSON report if desired. Saved reports can be reopened without
    rerunning the analysis. Previous review decisions remain in the history.
+
+If you leave the page, return to Model Health in the same browser tab to
+reconnect. If the application was restarted, look in **Saved reports** first.
+If the report is absent, select the same snapshot and holdout date and submit
+once. One report runs at a time and two more can wait. Repeating an active
+request with the same inputs opens its existing job.
+
+Opening `/api/v1/market-insights/research/prepare` in the address bar sends a
+GET and shows instructions (HTTP 405). Only the form's POST starts preparation.
+The repeated notification, health and Model Health GETs in CMD are routine
+background updates. The form displays the status of your specific report.
 
 ## Limits
 

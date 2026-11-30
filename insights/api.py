@@ -59,16 +59,61 @@ def create_app(service=None):
                 urlsplit(request.host_url).hostname in ('127.0.0.1','localhost','::1') and
                 request.headers.get('Origin',request.host_url.rstrip('/'))==request.host_url.rstrip('/'))
 
+    from insights.alpha.report_jobs import ReportJobs, ReportQueueFull
+    from insights.alpha.workbench import PreparationInputError
+
+    def run_report(dataset_id, holdout_start, progress):
+        from insights.alpha.workbench import prepare_saved
+        return prepare_saved(service, dataset_id, holdout_start, progress=progress)
+
+    report_jobs = ReportJobs(run_report)
+
+    @app.get('/api/v1/market-insights/research/prepare')
+    def research_prepare_help():
+        # Otherwise the GET catch-all serves the React dashboard for this URL.
+        if not research_local():
+            return jsonify(error='Local same-origin requests only'), 403
+        return jsonify(error='Open Model Health, select a snapshot and holdout date, then click Prepare research report.'), 405, {'Allow': 'POST, OPTIONS'}
+
     @app.post('/api/v1/market-insights/research/prepare')
     def research_prepare():
-        from insights.alpha.workbench import prepare_saved
+        from flask import url_for
+        from insights.alpha.workbench import WorkbenchStore
         if not research_local(): return jsonify(error='Local same-origin requests only'),403
         body=request.get_json(silent=True)
         if not isinstance(body,dict) or set(body)!={'dataset_id','holdout_start'}:
             return jsonify(error='Provide dataset_id and holdout_start'),400
-        try:return jsonify(prepare_saved(service,body['dataset_id'],body['holdout_start']))
-        except (ValueError,TypeError):return jsonify(error='Preparation needs an NSE cash snapshot, midnight IST holdout within its window, at least 30 research bars and at most 1000. No training started.'),400
-        except Exception:return jsonify(error='Research preparation failed; no model or signal changed'),503
+        try:
+            job = report_jobs.submit(body['dataset_id'], body['holdout_start'])
+        except PreparationInputError as exc:
+            return jsonify(error=str(exc)), 400
+        except ReportQueueFull:
+            return jsonify(error='Three research reports are already running or queued. Try again when one finishes.'), 429, {'Retry-After': '2'}
+        except RuntimeError:
+            return jsonify(error='Could not start the research worker. Please retry.'), 503
+        preferences = {p.strip().lower() for p in request.headers.get('Prefer', '').split(',')}
+        if 'respond-async' in preferences:
+            state = report_jobs.status(job.job_id)
+            code = 200 if state['status'] in ('READY', 'FAILED') else 202
+            return jsonify(state), code, {'Location': url_for('research_job', job_id=job.job_id),
+                                         'Cache-Control': 'no-store'}
+        # Older installed frontends and scripts expect the finished report on POST.
+        job.done.wait()
+        if job.error:
+            return jsonify(error=job.error), job.error_code
+        try:
+            return jsonify(WorkbenchStore().view(job.report_id))
+        except Exception:
+            return jsonify(error='The saved report could not be opened. Check Saved reports in Model Health.'), 503
+
+    @app.get('/api/v1/market-insights/research/jobs/<job_id>')
+    def research_job(job_id):
+        if not research_local():
+            return jsonify(error='Local same-origin requests only'), 403
+        state = report_jobs.status(job_id)
+        if state is None:
+            return jsonify(error='This job is no longer tracked. Check Saved reports or prepare it again.'), 404
+        return jsonify(state), 200, {'Cache-Control': 'no-store'}
 
     @app.get('/api/v1/market-insights/research/report/<report_id>')
     def research_report(report_id):
