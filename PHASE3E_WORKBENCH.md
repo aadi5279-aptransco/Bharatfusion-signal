@@ -1,0 +1,103 @@
+# Phase 3E: offline research preparation and human pattern review
+
+This update advances Phase 3; it does not complete the requested alpha engine.
+There is no approved model, probability, profitable backtest or live AI signal.
+
+## Implemented
+
+- Prepare saved NSE cash 5-minute snapshots without Dhan requests.
+- Replay the shared /patterns engine on successive past-only windows.
+- Exclude the reserved holdout period and uncertain CAS tail intervals.
+- Retain the first appearance of each geometry; no retrospective replacement.
+- Store immutable reports bound to dataset hash, configuration and source hash.
+- Inspect pattern context and 30 supporting OHLCV candles in Model Health.
+- Confirm, reject or mark uncertain with a reason; retain review corrections in
+  an append-only history. Repeating the same latest review is idempotent.
+- Reserve a holdout boundary per snapshot before replay; later requests cannot
+  move it to inspect that snapshot's reserved period.
+- Download reports and review history as JSON.
+- Keep training, promotion and order placement disabled.
+
+## Honest completion status
+
+| Requirement | Status |
+| --- | --- |
+| Snapshot capture, quarantine, immutable storage, CAS audit | Implemented within documented scope |
+| Shared-engine weak labels and human review queue | Implemented in this update |
+| Label/cost/purged-fold/logistic primitives | Implemented, not a validated end-to-end trained model |
+| Verified historical CAS identifiers and corporate actions | Missing source evidence/integration |
+| Point-in-time universe, eligibility, tick/lot/fee histories | Not certified |
+| Snapshot-to-verified outcomes and baseline training | Still pending |
+| Nifty, true random-entry and buy-and-hold comparisons | Still pending |
+| CNN/Transformer/tree models, regime models and bandits | Still pending |
+| Calibration, conformal intervals, CPCV, DSR/PBO | Still pending |
+| Automated outcome resolution/failure analysis/retraining | Still pending |
+| Champion/challenger paper-forward promotion/rollback | Still pending; requires elapsed market evidence |
+
+Human reviews concern pattern geometry only. They cannot certify broker data,
+instrument eligibility, costs or trade outcomes. No profitability claim follows
+from code tests or a confirmed geometry label.
+
+## Install on the existing Windows application
+
+1. Close the application using Logout / Exit.
+2. Download this branch ZIP and extract it separately from the installed app.
+3. Open the extracted folder containing insights, tools and web. Type cmd in
+   File Explorer's address bar and press Enter.
+4. Run:
+
+   ```bat
+   "H:\BharatSignal_Fusion_Ready\BharatSignal_Fusion_Insights\.venv\Scripts\python.exe" tools\install_fii_holdings_update.py --project "H:\BharatSignal_Fusion_Ready\BharatSignal_Fusion_Insights"
+   cd /d H:\BharatSignal_Fusion_Ready\BharatSignal_Fusion_Insights
+   PHASE3_CHECK.bat
+   ```
+
+5. Continue only if every suite reports OK and the final checks-passed message.
+6. Build and start, one command at a time:
+
+   ```bat
+   cd web
+   npm run build
+   cd ..
+   START_INSIGHTS.bat
+   ```
+
+7. Refresh the browser with Ctrl+F5. Open Model Health.
+
+No new full application backup is needed. The source updater retains its source
+backup behavior. Credentials and datasets.sqlite are not changed. New reports
+use research/workbench.sqlite under the existing application data directory.
+
+## Use the existing RELIANCE snapshot
+
+1. Under Research preparation and pattern review, select the 288-candle
+   RELIANCE snapshot ending 23 November 2026.
+2. Choose 23 November 2026 as the holdout start. That reserves that session;
+   the 18, 19 and 20 November research sessions should contribute 216 candles
+   if the snapshot matches the supplied screenshot.
+3. Click Prepare research report. If a background scan is busy, wait until it
+   finishes and retry. This action does not download candles or train a model.
+4. Expand a detection, inspect its context and supporting candle table, write
+   a reason, then choose CONFIRM, REJECT or UNSURE.
+5. Zero detections is a valid outcome. No sample pattern is inserted to make
+   the screen appear successful.
+6. Download the JSON report if desired. Saved reports can be reopened without
+   rerunning the analysis. Previous review decisions remain in the history.
+
+## Limits
+
+- At most 1,000 pre-holdout candles, 2,000 detections and a 300-bar rolling window.
+- Research only: entry, stop and target fields are deliberately absent/unapproved.
+- Default tick handling is diagnostic, not verified historical tick evidence.
+- A snapshot-specific holdout is not a global final model holdout across other
+  overlapping snapshots; model-level partition enforcement remains pending.
+- SQLite triggers prevent ordinary updates/deletes but are not tamper-proof
+  against an administrator rewriting the database.
+- Corporate actions and all other provenance blockers remain explicit.
+
+## Validation
+
+Run PHASE3_CHECK.bat for research, patterns and application regression checks.
+New cases cover holdout price exclusion, session-tail exclusion, first-seen
+deduplication, immutable reservations, review history, SQLite cleanup, API
+guards and lock release. The frontend is checked with npm run build.

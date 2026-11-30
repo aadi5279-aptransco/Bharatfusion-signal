@@ -3,10 +3,10 @@
 def health():
     return {
         'status': 'DATA VERIFICATION AND REPAIR — NO APPROVED MODEL',
-        'stage': '3D', 'champion': None, 'challenger': None,
+        'stage': '3E', 'champion': None, 'challenger': None,
         'orders_enabled': False, 'automatic_training': False,
         'fallback': 'Existing deterministic strategies remain unchanged',
-        'implemented': ['Published NSE equity holidays and explicit fresh-source repair','Read-only snapshot coverage and provenance audit','On-demand Dhan research snapshots with hashes and quarantine',
+        'implemented': ['Holdout-excluded snapshot pattern replay and append-only human review','Published NSE equity holidays and explicit fresh-source repair','Read-only snapshot coverage and provenance audit','On-demand Dhan research snapshots with hashes and quarantine',
                         'Offline logistic and candidate-selection diagnostic baselines',
                         'Next-bar ATR triple-barrier labels',
                         'Explicit dated fee schedules and liquidity slippage',
@@ -23,3 +23,4 @@ def health():
                     'Paper-forward champion/challenger promotion and rollback'],
         'metrics': None,
     }
+

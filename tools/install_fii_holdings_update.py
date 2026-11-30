@@ -22,7 +22,7 @@ def install(source, target):
         files+=sorted(p for p in (source/'patterns').rglob('*') if p.suffix in ('.py','.json','.md'))
     files.append(source/'tools'/'install_fii_holdings_update.py')
     files.append(source/'run_insights.py')
-    for name in ('PHASE0_CHECK.bat','PHASE0_DATA_CONTRACT.md','PHASE2_CHECK.bat','PHASE2_PATTERNS.md','PHASE3_CHECK.bat','PHASE3_RESEARCH.md','PHASE3B_DATASETS.md','PHASE3D_REPAIR.md','PHASE3D_SESSION_FIX.md'):
+    for name in ('PHASE0_CHECK.bat','PHASE0_DATA_CONTRACT.md','PHASE2_CHECK.bat','PHASE2_PATTERNS.md','PHASE3_CHECK.bat','PHASE3_RESEARCH.md','PHASE3B_DATASETS.md','PHASE3D_REPAIR.md','PHASE3D_SESSION_FIX.md','PHASE3E_WORKBENCH.md'):
         if (source/name).is_file():files.append(source/name)
     scheduler_test=source/'tests'/'test_staged_scheduler.py'
     if scheduler_test.is_file():files.append(scheduler_test)
@@ -54,3 +54,4 @@ if __name__=='__main__':
     args=parser.parse_args()
     try:install(Path(__file__).resolve().parents[1],args.project)
     except (OSError,ValueError) as exc:raise SystemExit('UPDATE STOPPED: '+str(exc))
+
