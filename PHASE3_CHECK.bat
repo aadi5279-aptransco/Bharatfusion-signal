@@ -5,7 +5,7 @@ if not exist ".venv\Scripts\python.exe" (
   echo Install application dependencies with INSTALL_INSIGHTS.bat first.
   exit /b 1
 )
-.venv\Scripts\python.exe -m unittest insights.tests.test_alpha_research insights.tests.test_alpha_datasets insights.tests.test_alpha_readiness insights.tests.test_alpha_repair -v
+.venv\Scripts\python.exe -m unittest insights.tests.test_alpha_research insights.tests.test_alpha_datasets insights.tests.test_alpha_readiness insights.tests.test_alpha_repair insights.tests.test_alpha_sessions -v
 if errorlevel 1 exit /b 1
 call PHASE2_CHECK.bat
 if errorlevel 1 exit /b 1
