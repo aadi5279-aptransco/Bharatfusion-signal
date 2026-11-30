@@ -60,6 +60,8 @@ def repair(service, dataset_id, now, store=None):
     if now.tzinfo is None or now<as_of: raise ValueError('Invalid repair clock')
     audit=assess(old)
     targets=[s for s in audit['sessions'] if s['missing_regular_bars']>0]
+    if not targets and audit.get('session_eligibility_required'):
+        return {'status':'SESSION_ELIGIBILITY_REQUIRED','message':'No gaps in the common continuous session. The 15:15-15:30 window needs dated CAS eligibility, not candle repair. No source requests or snapshot changes were made.'}
     if not targets:
         return {'status':'NO_COVERAGE_GAPS','message':'No regular-grid gaps to repair. Other provenance gates still apply.'}
     if not service._job_lock.acquire(blocking=False):
@@ -88,7 +90,8 @@ def repair(service, dataset_id, now, store=None):
             direct={t:r for t,r in sources.get(5,{}).items() if r['volume']>0}
             derived=aggregate(sources.get(1,{}))
             for t in sorted(set(direct)|set(derived)):
-                if t<start or t+timedelta(minutes=5)>as_of: continue
+                if (t<start or t+timedelta(minutes=5)>as_of
+                        or t.hour*60+t.minute+5>session.get('repair_close_minute',930)): continue
                 a,b=direct.get(t),derived.get(t)
                 if a and b and not equal(a,b):
                     report['conflicts']+=1;continue

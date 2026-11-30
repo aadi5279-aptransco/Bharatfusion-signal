@@ -11,17 +11,17 @@ from insights.alpha.readiness import assess
 from insights.alpha.repair import repair,aggregate,decode
 from insights.alpha.calendar import published_holiday
 
-NOW=datetime(2026,11,24,20,tzinfo=IST)
-DAY=datetime(2026,11,23,9,15,tzinfo=IST)
+NOW=datetime(2026,7,23,20,tzinfo=IST)
+DAY=datetime(2026,7,23,9,15,tzinfo=IST)
 ITEM={'id':'1','segment':'NSE_EQ','instrument':'EQUITY','symbol':'TEST'}
 
 def raw(interval,n):
     return dict(timestamp=[int((DAY+timedelta(minutes=interval*i)).timestamp()) for i in range(n)],
                 open=[100.]*n,high=[102.]*n,low=[99.]*n,close=[101.]*n,volume=[100.*interval]*n)
 
-def payload(n=72):
-    ix=pd.date_range(DAY,periods=n,freq='5min')
-    return prepare(pd.DataFrame(dict(open=100.,high=102.,low=99.,close=101.,volume=500.),index=ix),ITEM,NOW,2)
+def payload(n=72, day=DAY, now=NOW):
+    ix=pd.date_range(day,periods=n,freq='5min')
+    return prepare(pd.DataFrame(dict(open=100.,high=102.,low=99.,close=101.,volume=500.),index=ix),ITEM,now,2 if day.date()!=now.date() else 1)
 
 def svc(five=72,one=375):
     s=Mock();s._job_lock=threading.Lock()
@@ -30,18 +30,20 @@ def svc(five=72,one=375):
 
 class RepairTests(unittest.TestCase):
     def test_holiday_excluded_and_scope_limited(self):
-        r=assess(payload())
+        holiday=datetime(2026,11,24,20,tzinfo=IST)
+        r=assess(payload(day=holiday.replace(day=23,hour=9,minute=15),now=holiday))
         day=next(x for x in r['sessions'] if x['date']=='2026-11-24')
         self.assertEqual(day['classification'],'VERIFIED_HOLIDAY')
         self.assertEqual(day['expected_regular_bars'],0)
-        self.assertEqual(r['missing_in_observed_sessions'],3)
+        self.assertEqual(r['missing_in_observed_sessions'],0)
         self.assertNotIn('2026-11-24',r['weekdays_without_rows'])
         self.assertFalse(published_holiday({'segment':'BSE_EQ'},NOW.date()))
         self.assertFalse(published_holiday(ITEM,NOW.replace(year=2027).date()))
 
     def test_holiday_rows_are_conflict_not_approved(self):
-        p=payload()
-        p['rows'].append(dict(p['rows'][0],time=NOW.replace(hour=9,minute=15).isoformat()))
+        holiday=datetime(2026,11,24,20,tzinfo=IST)
+        p=payload(day=holiday.replace(day=23,hour=9,minute=15),now=holiday)
+        p['rows'].append(dict(p['rows'][0],time=holiday.replace(hour=9,minute=15).isoformat()))
         self.assertEqual(assess(p)['sessions'][-1]['classification'],'HOLIDAY_DATA_CONFLICT')
         self.assertFalse(assess(p)['training_ready'])
 
@@ -58,8 +60,8 @@ class RepairTests(unittest.TestCase):
             service.broker.history.assert_not_called()
             for call in service.broker.transport.request.call_args_list:
                 self.assertEqual(call.args[1],'/charts/intraday')
-                self.assertEqual(call.args[2]['fromDate'],'2026-11-23 00:00:00')
-                self.assertEqual(call.args[2]['toDate'],'2026-11-24 00:00:00')
+                self.assertEqual(call.args[2]['fromDate'],'2026-07-23 00:00:00')
+                self.assertEqual(call.args[2]['toDate'],'2026-07-24 00:00:00')
             self.assertFalse(service._job_lock.locked())
 
     def test_incomplete_one_minute_group_never_filled(self):
