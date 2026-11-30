@@ -42,7 +42,7 @@ def assess(payload):
             conditional = [opening + timedelta(minutes=5*i) for i in range((close_min-555)//5, (close_max-555)//5)]
             conditional = [t for t in conditional if t >= start and t+timedelta(minutes=5) <= end]
             expected = [t for t in grid if t >= start and t+timedelta(minutes=5) <= end]
-            if expected:
+            if expected or conditional:
                 present = sorted(t for t in expected if t in actual)
                 missing = [t for t in expected if t not in actual]
                 observed = bool(present)

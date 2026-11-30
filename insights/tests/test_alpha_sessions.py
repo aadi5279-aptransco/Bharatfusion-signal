@@ -84,3 +84,13 @@ class SessionTests(unittest.TestCase):
     def test_other_segments_do_not_inherit_cash_cas(self):
         for segment,kind in [('IDX_I','INDEX'),('NSE_FNO','FUTIDX'),('BSE_EQ','EQUITY')]:
             self.assertEqual(cash_session_bounds({'segment':segment,'instrument':kind},DAY.date())[:2],(930,930))
+
+    def test_window_start_inside_conditional_tail_keeps_review(self):
+        p=payload(day=DAY,now=DAY.replace(day=25,hour=15,minute=17))
+        p['manifest']['requested_days']=2
+        r=assess(p)
+        s=r['sessions'][0]
+        self.assertEqual(s['date'],'2026-11-23')
+        self.assertEqual(s['expected_regular_bars'],0)
+        self.assertEqual(s['conditional_bars'],2)
+        self.assertTrue(r['session_eligibility_required'])
