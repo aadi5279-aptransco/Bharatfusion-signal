@@ -192,6 +192,29 @@ class PriceReviewTests(unittest.TestCase):
         with patch('insights.alpha.report_check.inspect_report',side_effect=[summaries, {'report_id':DID,'issues':{}}]):
             self.assertEqual(compare_exports(old, old)['comparison'],'DIFFERENT_RESEARCH_REPORT')
 
+    def test_receipt_export_integrity_and_comparison(self):
+        from insights.alpha.report_check import compare_exports, inspect_export
+        from insights.alpha.workbench import digest
+        items = []
+        for row in self.rows:
+            entry = dict(row,version='nse-session-evidence-v2',holdout_evaluated=False,training_allowed=False)
+            entry.pop('receipt_id')
+            entry['receipt_id'] = digest(entry)
+            items.append(entry)
+        one, three = {'sessions':items[:1]}, {'sessions':items}
+        summary = inspect_export(one)
+        self.assertEqual((summary['result'],summary['sessions'][0]['missing']),('CONSISTENT_RECEIPTS',0))
+        self.assertEqual(compare_exports(one,three)['added_dates'],DAYS[1:])
+        self.assertEqual(compare_exports(three,three)['comparison'],'SAME_RECEIPTS')
+        proof = self.run_review()
+        self.assertEqual(inspect_export({'review':proof})['result'],'CONSISTENT_RECEIPTS')
+        self.assertEqual(compare_exports(one,{'review':proof})['comparison'],'DIFFERENT_EXPORT_TYPES_FOR_SAME_REPORT')
+        self.assertEqual(compare_exports(one,{'sessions':[]})['comparison'],'NO_SAVED_RECEIPTS')
+        with patch('insights.alpha.report_check.inspect_report',return_value={'report_id':RID,'issues':{}}):
+            self.assertEqual(compare_exports({'reviews':[]},one)['comparison'],'DIFFERENT_EXPORT_TYPES_FOR_SAME_REPORT')
+        tampered=dict(items[0],training_allowed=True)
+        self.assertEqual(inspect_export({'sessions':[tampered]})['result'],'REVIEW')
+
     def test_local_api_post_and_get_contracts(self):
         from insights.api import create_app
         client = create_app(Mock()).test_client()
