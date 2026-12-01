@@ -123,6 +123,42 @@ def create_app(service=None):
         except ValueError:return jsonify(error='Report missing or corrupt'),404
         except Exception:return jsonify(error='Research report unavailable'),503
 
+    import sqlite3
+    from threading import Lock
+    evidence_lock = Lock()
+
+    @app.route('/api/v1/market-insights/research/report/<report_id>/evidence', methods=['GET', 'POST'])
+    def session_evidence(report_id):
+        from insights.alpha.session_evidence import EvidenceStore, verify_day
+        from insights.alpha.workbench import WorkbenchStore
+        if not research_local():
+            return jsonify(error='Local same-origin requests only'), 403
+        if len(report_id) != 64 or any(c not in '0123456789abcdef' for c in report_id):
+            return jsonify(error='Invalid report ID.'), 400
+        if request.method in ('GET', 'HEAD'):
+            try:
+                WorkbenchStore().read(report_id)
+            except ValueError:
+                return jsonify(error='Report missing or corrupt.'), 404
+            try:
+                return jsonify(sessions=EvidenceStore().latest(report_id)), 200, {'Cache-Control': 'no-store'}
+            except (ValueError, OSError, sqlite3.Error):
+                return jsonify(error='Saved evidence could not be read.'), 503
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict) or set(body) != {'date'} or not isinstance(body['date'], str):
+            return jsonify(error='Provide one research session date.'), 400
+        if not evidence_lock.acquire(blocking=False):
+            return jsonify(error='Another NSE evidence request is running. Try again shortly.'), 409
+        try:
+            return jsonify(verify_day(report_id, body['date'])), 200, {'Cache-Control': 'no-store'}
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 400
+        except Exception:
+            app.logger.exception('Unable to store or verify research session evidence')
+            return jsonify(error='The historical evidence check failed. Check local storage and retry.'), 503
+        finally:
+            evidence_lock.release()
+
     @app.post('/api/v1/market-insights/research/review')
     def research_review():
         from insights.alpha.workbench import WorkbenchStore

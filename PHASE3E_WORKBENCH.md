@@ -96,6 +96,26 @@ GET and shows instructions (HTTP 405). Only the form's POST starts preparation.
 The repeated notification, health and Model Health GETs in CMD are routine
 background updates. The form displays the status of your specific report.
 
+## Phase 3F historical data verification
+
+1. Install from the tested revision with the Windows commands above. Run `PHASE3_CHECK.bat` and look for `Phase 3F offline checks passed.` Rebuild the web interface.
+2. Open **Model Health** and open an existing entry under **Saved reports**. Original reports and their holdout reservations are reusable.
+3. Under **Historical data verification**, select an observed research session and click **Check NSE records**. For the 288-candle RELIANCE example with a 23 November holdout, choose 18, 19 or 20 November 2026.
+4. Review the three results. **Cash-market bounds** matches the security ID and EQ series plus the ISIN, ticker or full company name. It compares the saved range and summed volume with NSE's final daily totals. Opening and closing auctions can contribute to those totals. Matching bounds alone cannot certify each five-minute candle.
+5. **Dated derivatives evidence** reports a traded stock future for that underlying and date when the NSE file supplies one. A missing trade leaves eligibility open. The official CAS flag, intraday halts, bans and surveillance are separate checks.
+6. **Corporate actions** checks the dated NSE EQ ex-date query using the matched ticker and ISIN. A matching filing needs adjustment review. An empty query is recorded as such. Loading an action does not establish its announcement time or Dhan's price adjustment basis.
+7. Expand **Source record** to see the requested URL and SHA-256 of returned bytes when available. Each explicit attempt saves a small receipt in `research/nse_session_evidence.sqlite`. Reopening a report reads saved checks. The selected date always precedes the holdout, and NSE end-of-day evidence is for retrospective research. There is no call to Dhan or automatic training.
+
+To check a downloaded JSON privately in CMD from the installed application folder, run:
+
+```bat
+.venv\Scripts\python.exe -m insights.alpha.report_check "%USERPROFILE%\Downloads\research-95150c6c.json"
+```
+
+The summary checks the saved report ID, counts, review references and the timing of chart excerpts. A consistent export can still contain weak pattern labels. Review notes are separate from the content hash. This command does not contact a server.
+
+Exchange publications: [NSE equity reports](https://www.nseindia.com/all-reports), [derivatives reports](https://www.nseindia.com/all-reports-derivatives), [corporate actions](https://www.nseindia.in/companies-listing/corporate-filings-actions), [CAS applicability FAQ](https://nsearchives.nseindia.com/web/mediaattachment/2026-10/FAQs_on_Closing_Auction_Session_CAS_in_the_CM_and_changes_in_FO_Segment_ver3_20261023220345.pdf).
+
 ## Limits
 
 - At most 1,000 pre-holdout candles, 2,000 detections and a 300-bar rolling window.

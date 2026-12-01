@@ -1,3 +1,4 @@
+import SessionEvidence from './session_evidence.js';
 import React,{useState,useRef,useEffect} from 'react';
 const e=React.createElement;
 const pendingKey = 'bharatsignal.research.prepareJob';
@@ -141,6 +142,7 @@ export default function ResearchWorkbench({datasets=[],reports=[]}){
    e('p',null,'Status: '+report.status+' · Training allowed: No · Holdout evaluated: No'),
    e('p',null,'Research candles: '+report.research_bars+' · Excluded session rows: '+report.excluded_session_rows),
    e('a',{href:'/api/v1/market-insights/research/report/'+report.report_id,download:'research-'+report.report_id.slice(0,8)+'.json'},'Download report and review history'),
+   e(SessionEvidence,{key:report.report_id,report,request}),
    e('details',null,e('summary',null,'Evidence still required'),e('ul',null,...report.blockers.map((b,i)=>e('li',{key:i},b)))),
    e('p',null,'Pattern detections: '+report.detections.length),
    ...shown.map(d=>e('details',{key:d.review_id,style:{padding:10,borderBottom:'1px solid #bbb'}},
