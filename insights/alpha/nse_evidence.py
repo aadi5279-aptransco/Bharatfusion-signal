@@ -183,12 +183,12 @@ def futures_result(raw, day, ticker):
     return dict(status='TRADED_STOCK_FUTURE' if matches else 'NO_TRADED_FUTURE_FOUND', expiries=sorted(matches))
 
 
-def actions_url(day, ticker):
-    short = day.strftime('%d-%m-%Y')
-    return ACTIONS + '?' + urlencode(dict(index='equities', symbol=ticker, from_date=short, to_date=short))
+def actions_url(day, ticker, *, end=None):
+    return ACTIONS + '?' + urlencode(dict(index='equities', symbol=ticker,
+        from_date=day.strftime('%d-%m-%Y'), to_date=(end or day).strftime('%d-%m-%Y')))
 
 
-def actions_result(raw, day, ticker, isin):
+def actions_result(raw, day, ticker, isin, *, end=None):
     try:
         rows = json.loads(raw)
     except (ValueError, UnicodeError):
@@ -204,9 +204,11 @@ def actions_result(raw, day, ticker, isin):
         except (KeyError, TypeError, ValueError):
             raise SourceError('An action has an unreadable ex-date.') from None
         purpose = row.get('subject')
-        if ex_date != day or not isinstance(purpose, str) or not purpose.strip():
+        if not day <= ex_date <= (end or day) or not isinstance(purpose, str) or not purpose.strip():
             raise SourceError('An action is outside the requested date or has no description.')
-        events.append({'ex_date': ex_date.isoformat(), 'purpose': purpose.strip()[:500]})
+        if len(purpose) > 500:
+            raise SourceError('The action description exceeds the supported length.')
+        events.append({'ex_date': ex_date.isoformat(), 'purpose': purpose.strip()})
     return dict(status='EX_DATE_REVIEW' if events else 'NO_RECORD_RETURNED', events=events)
 
 

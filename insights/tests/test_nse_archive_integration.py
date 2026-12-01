@@ -3,6 +3,8 @@ import hashlib
 import json
 import os
 import unittest
+from fractions import Fraction
+from insights.alpha.price_basis import share_factor
 from datetime import date
 
 from insights.alpha.nse_evidence import (actions_result, actions_url, archive_rows, archive_url,
@@ -33,3 +35,15 @@ class DatedNSEFiles(unittest.TestCase):
                       cash_hash=hashlib.sha256(cash_bytes).hexdigest(), cas=flag,
                       master_hash=hashlib.sha256(master_bytes).hexdigest(),
                       stock_future_expiries=derivative['expiries'], ex_date_screen=actions['status'])), flush=True)
+
+    def test_action_query_across_dates_and_known_bonus(self):
+        for start, end in [(date(2026,11,18), date(2026,11,20)), (date(2024,10,25), date(2024,10,29))]:
+            with self.subTest(start=start):
+                raw = download(actions_url(start, 'RELIANCE', end=end))
+                result = actions_result(raw, start, 'RELIANCE', 'INE002A01018', end=end)
+                if start.year == 2024:
+                    bonus = [e for e in result['events'] if e['ex_date'] == '2024-10-28']
+                    self.assertEqual(len(bonus), 1, result)
+                    self.assertEqual(share_factor(bonus[0]['purpose']), Fraction(2))
+                print('NSE_ACTION_WINDOW '+json.dumps(dict(start=start.isoformat(), end=end.isoformat(),
+                      events=result['events'], sha256=hashlib.sha256(raw).hexdigest())), flush=True)

@@ -1,3 +1,4 @@
+import {PriceBasis, CostPreview} from './price_basis.js';
 import React, {useEffect, useRef, useState} from 'react';
 const e = React.createElement;
 const price = new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR'});
@@ -82,5 +83,7 @@ export default function SessionEvidence({report, request}) {
    e(Check,{label:'Dated derivatives evidence.',result:receipt.stock_futures}),
    e(Check,{label:'Corporate actions.',result:receipt.corporate_actions}),
    e('a',{href:'/api/v1/market-insights/research/'+path,download:'nse-checks-'+report.report_id.slice(0,8)+'.json'},'Download saved session checks'),
-   e('p',null,'Retrospective research only. Special sessions, intraday halts, other trade permissions and price adjustments require separate evidence.')) : null);
+   e('p',null,'These daily totals include exchange activity outside the regular continuous window.')) : null,
+  e(PriceBasis,{key:report.report_id,report,receipts,request}),
+  receipt?.cash?.identity_match ? e(CostPreview,{key:report.report_id+'/'+day,reportId:report.report_id,day,request}) : null);
 }
