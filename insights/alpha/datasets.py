@@ -31,6 +31,10 @@ def prepare(frame, instrument, now, days):
     if len(frame)>20000:
         raise ValueError('Snapshot row limit exceeded')
     identity={k:str(instrument.get(k,'')) for k in ('id','segment','instrument','symbol')}
+    for field in ('ticker', 'isin'):
+        value = instrument.get(field)
+        if isinstance(value, str) and value.strip() and value.strip().upper() not in ('NAN', 'NONE', '-'):
+            identity[field] = value.strip().upper()
     if not all(identity[k] for k in ('id','segment','symbol')):
         raise ValueError('Incomplete instrument identity')
     rows=[];rejected=[];forming=0;previous=None;gaps=0

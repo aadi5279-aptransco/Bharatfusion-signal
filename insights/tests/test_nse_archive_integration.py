@@ -1,0 +1,35 @@
+"""Optional access to public, dated NSE files. Set BHARATSIGNAL_CHECK_NSE_ARCHIVES=1 to run."""
+import hashlib
+import json
+import os
+import unittest
+from datetime import date
+
+from insights.alpha.nse_evidence import (actions_result, actions_url, archive_rows, archive_url,
+    download, futures_result, master_result, master_url)
+
+
+@unittest.skipUnless(os.environ.get('BHARATSIGNAL_CHECK_NSE_ARCHIVES') == '1', 'Public NSE archives are opt-in.')
+class DatedNSEFiles(unittest.TestCase):
+    def test_reliance_cash_cas_futures_and_ex_dates(self):
+        for day_number in (18, 19, 20):
+            day = date(2026, 11, day_number)
+            with self.subTest(day=day):
+                cash_bytes = download(archive_url('CM', day))
+                rows = [r for r in archive_rows(cash_bytes, 'CM', day, {'ISIN','SctySrs','HghPric','LwPric','TtlTradgVol'})
+                        if (r['FinInstrmId'], r['SctySrs'], r['FinInstrmTp']) == ('2885', 'EQ', 'STK')]
+                self.assertEqual(len(rows), 1)
+                row = rows[0]
+                self.assertEqual((row['TckrSymb'], row['ISIN']), ('RELIANCE','INE002A01018'))
+                master_bytes = download(master_url(day))
+                flag = master_result(master_bytes, dict(ticker=row['TckrSymb'], isin=row['ISIN']), '2885')
+                self.assertEqual(flag['status'], 'CAS_ELIGIBLE', flag)
+                derivative = futures_result(download(archive_url('FO', day)), day, row['TckrSymb'])
+                self.assertEqual(derivative['status'], 'TRADED_STOCK_FUTURE')
+                actions = actions_result(download(actions_url(day, row['TckrSymb'])), day, row['TckrSymb'], row['ISIN'])
+                self.assertIn(actions['status'], ('NO_RECORD_RETURNED','EX_DATE_REVIEW'))
+                print('NSE_SESSION '+json.dumps(dict(date=day.isoformat(), ticker=row['TckrSymb'], isin=row['ISIN'],
+                      low=row['LwPric'], high=row['HghPric'], volume=row['TtlTradgVol'],
+                      cash_hash=hashlib.sha256(cash_bytes).hexdigest(), cas=flag,
+                      master_hash=hashlib.sha256(master_bytes).hexdigest(),
+                      stock_future_expiries=derivative['expiries'], ex_date_screen=actions['status'])), flush=True)
