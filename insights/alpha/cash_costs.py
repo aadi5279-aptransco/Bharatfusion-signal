@@ -46,7 +46,8 @@ def estimate(report_id, day, buy, sell, quantity, *, reports=None, sessions=None
         raise ValueError('Quantity must be a whole number from 1 to 1,00,00,000.')
     buy, sell = parse_price(buy), parse_price(sell)
     records = (sessions or EvidenceStore()).latest(report_id)
-    receipt = next((r for r in records if r['session_date'] == day and r['dataset_id'] == report['dataset_id']), None)
+    receipt = next((r for r in records if r['session_date'] == day and r['report_id'] == report_id
+                    and r['dataset_id'] == report['dataset_id']), None)
     cash = receipt['cash'] if receipt else {}
     if not (cash.get('identity_match') and cash.get('series') == 'EQ' and cash.get('isin', '').startswith('INE')):
         raise ValueError('Run Check NSE records for this date to identify an ordinary NSE EQ corporate share.')

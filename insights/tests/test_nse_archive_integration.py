@@ -4,11 +4,10 @@ import json
 import os
 import unittest
 from fractions import Fraction
-from insights.alpha.price_basis import share_factor
 from datetime import date
 
 from insights.alpha.nse_evidence import (actions_result, actions_url, archive_rows, archive_url,
-    download, futures_result, master_result, master_url)
+    download, futures_result, master_result, master_url, share_factor)
 
 
 @unittest.skipUnless(os.environ.get('BHARATSIGNAL_CHECK_NSE_ARCHIVES') == '1', 'Public NSE archives are opt-in.')

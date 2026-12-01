@@ -8,7 +8,8 @@ from unittest.mock import Mock, patch
 from urllib.parse import parse_qs, urlsplit
 
 from insights.alpha.cash_costs import estimate
-from insights.alpha.nse_evidence import SourceError, actions_result
+from urllib.request import Request
+from insights.alpha.nse_evidence import PublicRedirect, SourceError, actions_result, actions_url
 from insights.alpha.price_basis import build_review, compare_session, saved_review, share_factor
 from insights.alpha.session_evidence import EvidenceStore
 
@@ -162,6 +163,34 @@ class PriceReviewTests(unittest.TestCase):
         self.rows[1]['cash']['isin']='INF123456789'
         with self.assertRaisesRegex(ValueError,'ordinary'):
             self.costs(day=DAYS[1])
+
+    def test_same_day_no_retroactive_factor_and_multiple_events(self):
+        first = filing('Bonus 1:1','18-Nov-2026')
+        middle = filing('Bonus 2:1','19-Nov-2026')
+        self.set_event()
+        self.fetch.return_value = json.dumps([first, middle, filing()]).encode()
+        for i, purpose in [(0,'Bonus 1:1'),(1,'Bonus 2:1')]:
+            self.rows[i]['corporate_actions'] = dict(status='EX_DATE_REVIEW',events=[{'ex_date':DAYS[i],'purpose':purpose}])
+        result = self.run_review()
+        self.assertEqual([r['share_factor'] for r in result['sessions']], ['6','2','1'])
+        self.assertEqual(result['status'],'RAW_RANGES_ACROSS_ACTION')
+
+    def test_range_redirect_cannot_drop_the_filter(self):
+        url = actions_url(date(2026,11,18), 'EXAMPLE', end=date(2026,11,20))
+        with self.assertRaisesRegex(SourceError, 'scope'):
+            PublicRedirect().redirect_request(Request(url), None, 302, 'redirect', {}, url.split('?')[0])
+
+    def test_private_export_comparison_distinguishes_review_updates(self):
+        from insights.alpha.report_check import compare_exports
+        summaries = {'report_id':RID,'issues':{}}
+        old = {'reviews':[]}
+        reviewed = {'reviews':[{'review_id':'example','verdict':'UNSURE'}]}
+        with patch('insights.alpha.report_check.inspect_report',return_value=summaries):
+            self.assertEqual(compare_exports(old, old)['comparison'],'SAME_RESEARCH_AND_REVIEWS')
+            self.assertEqual(compare_exports(old, reviewed)['added_review_events'],1)
+            self.assertEqual(compare_exports(reviewed, old)['comparison'],'REVIEW_HISTORY_DIFFERS')
+        with patch('insights.alpha.report_check.inspect_report',side_effect=[summaries, {'report_id':DID,'issues':{}}]):
+            self.assertEqual(compare_exports(old, old)['comparison'],'DIFFERENT_RESEARCH_REPORT')
 
     def test_local_api_post_and_get_contracts(self):
         from insights.api import create_app

@@ -8,9 +8,10 @@ import math
 import re
 import zlib
 from datetime import date, datetime
+from fractions import Fraction
 from http.client import HTTPException
 from urllib.error import URLError
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from zipfile import BadZipFile, ZipFile
 
@@ -36,6 +37,9 @@ class PublicRedirect(HTTPRedirectHandler):
         source_path = urlsplit(req.full_url).path
         if source_path.endswith(('.zip', '.gz')) and source_path != target.path:
             raise SourceError('The dated archive redirected to a different filename.')
+        if source_path == urlsplit(ACTIONS).path:
+            if target.path != source_path or sorted(parse_qsl(target.query)) != sorted(parse_qsl(urlsplit(req.full_url).query)):
+                raise SourceError('The exchange redirect changed the scope of the corporate-action query.')
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
@@ -181,6 +185,24 @@ def futures_result(raw, day, ticker):
         if expiry >= day and number(row['TtlTradgVol']) > 0:
             matches.add(expiry.isoformat())
     return dict(status='TRADED_STOCK_FUTURE' if matches else 'NO_TRADED_FUTURE_FOUND', expiries=sorted(matches))
+
+
+def share_factor(purpose):
+    """New shares per old share. Only an entire, unambiguous description qualifies."""
+    bonus = re.fullmatch(r'bonus(?:\s+issue)?\s*[-:]?\s*(\d{1,7})\s*:\s*(\d{1,7})', purpose.strip(), re.I)
+    if bonus:
+        extra, held = map(int, bonus.groups())
+        if extra and held:
+            return Fraction(held + extra, held)
+        return None
+    amount = r'(?:rs\.?|re\.?|inr|₹)\s*(\d{1,7}(?:\.\d{1,4})?)(?:\s*/-)?(?:\s+per\s+(?:equity\s+)?share)?'
+    split = re.fullmatch(r'(?:face\s+value\s+split(?:\s*\(sub[- ]division\))?|stock\s+split)'
+                         r'\s*[-:]?\s*from\s+' + amount + r'\s+to\s+' + amount, purpose.strip(), re.I)
+    if split:
+        old, new = map(Fraction, split.groups())
+        if old > new > 0:
+            return old / new
+    return None
 
 
 def actions_url(day, ticker, *, end=None):

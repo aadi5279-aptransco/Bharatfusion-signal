@@ -134,7 +134,13 @@ Exchange publications: [NSE equity reports](https://www.nseindia.com/all-reports
 3. Review each session’s saved and exchange ranges. **Exchange ranges match** means both extremes agree on each complete continuous grid. A narrowed range, unsupported filing, changed ISIN, incomplete grid or conflicting source is flagged for review. For unambiguous bonuses and face-value splits the report checks both original and share-adjusted ranges to the last research date. The ex-date itself uses the new basis. Dividends, rights, reorganisations and ambiguous terms need individual review.
 4. **Download price review** exports the findings, source hash and linked session receipt IDs. The original research JSON retains its content ID. Reopening the price review reads the saved result. Checks that query NSE can run after market hours with internet access.
 5. Select a checked research date. In **Intraday cost estimate** enter hypothetical buy price, sell price and shares, then click **Estimate charges**. The UI shows gross P&L, the charge on each leg and P&L after charges. Slippage, auto square-off and personalised charges are outside this two-order illustration. The reviewed statutory window is 1 April to 1 December 2026. Historical account tariffs require a contract note.
-6. A matching daily range and the fee illustration do not unlock training. The next stage can use independently verified instrument eligibility, execution assumptions and realised outcomes.
+To compare two downloaded research JSON files privately, run the following in the installed folder. The first filename is the newer download.
+
+```bat
+.venv\Scripts\python.exe -m insights.alpha.report_check "%USERPROFILE%\Downloads\research-95150c6c(1).json" --compare "%USERPROFILE%\Downloads\research-95150c6c.json"
+```
+
+A matching daily range and the fee illustration do not unlock training. The next stage can use independently verified instrument eligibility, execution assumptions and realised outcomes.
 
 Sources for the cost estimate include [Dhan’s standard tariff](https://dhan.co/pricing/), the [dated NSE exchange and IPFT circular](https://nsearchives.nseindia.com/content/circulars/FA73061.pdf) and the [statutory STT circular](https://nsearchives.nseindia.com/content/circulars/FATAX73524.pdf).
 

@@ -28,13 +28,14 @@ function table(headings, rows) {
 export function PriceBasis({report, receipts, request}) {
   const [review, setReview] = useState(null);
   const [pending, setPending] = useState(true);
+  const [savedInputsChanged, setSavedInputsChanged] = useState(false);
   const [message, setMessage] = useState('');
   const active = useRef(false);
   const path = 'report/' + report.report_id + '/price-basis';
   useEffect(() => {
     let current = true;
     active.current = true;
-    request(path).then(data => { if (current) setReview(data.review); })
+    request(path).then(data => { if (current) { setReview(data.review); setSavedInputsChanged(data.session_checks_changed); } })
       .catch(error => { if (current) setMessage(error.message); })
       .finally(() => { if (current) setPending(false); });
     return () => { current = false; active.current = false; };
@@ -45,11 +46,11 @@ export function PriceBasis({report, receipts, request}) {
     setMessage('Checking NSE corporate actions across the research dates…');
     try {
       const data = await request(path, {});
-      if (active.current) { setReview(data); setMessage(''); }
+      if (active.current) { setReview(data); setSavedInputsChanged(false); setMessage(''); }
     } catch (error) { if (active.current) setMessage(error.message); }
     finally { if (active.current) setPending(false); }
   }
-  const changed = review?.receipt_id && receipts.some(r => review.input_receipts[r.session_date] !== r.receipt_id);
+  const changed = savedInputsChanged || (review?.receipt_id && receipts.some(r => review.input_receipts[r.session_date] !== r.receipt_id));
   const events = review?.action_window?.events;
   return h('section', null,
     h('h4', null, 'Price adjustment review'),

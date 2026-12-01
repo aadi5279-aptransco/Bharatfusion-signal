@@ -2,9 +2,8 @@
 from collections import Counter
 from datetime import date, datetime
 from fractions import Fraction
-import re
 
-from insights.alpha.nse_evidence import actions_result, actions_url, download, source_result
+from insights.alpha.nse_evidence import actions_result, actions_url, download, share_factor, source_result
 from insights.alpha.readiness import timestamp
 from insights.alpha.session_evidence import EvidenceStore
 from insights.alpha.workbench import WorkbenchStore
@@ -28,24 +27,6 @@ def session_inputs(report_id, report, store):
     receipts = {r['session_date']: r for r in store.latest(report_id)
                 if r['report_id'] == report_id and r['dataset_id'] == report['dataset_id']}
     return days, {day: receipts[day] for day in days if day in receipts}
-
-
-def share_factor(purpose):
-    """New shares per old share. Only an entire, unambiguous description qualifies."""
-    bonus = re.fullmatch(r'bonus(?:\s+issue)?\s*[-:]?\s*(\d{1,7})\s*:\s*(\d{1,7})', purpose.strip(), re.I)
-    if bonus:
-        extra, held = map(int, bonus.groups())
-        if extra and held:
-            return Fraction(held + extra, held)
-        return None
-    amount = r'(?:rs\.?|re\.?|inr|₹)\s*(\d{1,7}(?:\.\d{1,4})?)(?:\s*/-)?(?:\s+per\s+(?:equity\s+)?share)?'
-    split = re.fullmatch(r'(?:face\s+value\s+split(?:\s*\(sub[- ]division\))?|stock\s+split)'
-                         r'\s*[-:]?\s*from\s+' + amount + r'\s+to\s+' + amount, purpose.strip(), re.I)
-    if split:
-        old, new = map(Fraction, split.groups())
-        if old > new > 0:
-            return old / new
-    return None
 
 
 def compare_session(receipt, factor):
