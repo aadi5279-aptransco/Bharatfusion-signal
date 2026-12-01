@@ -101,10 +101,11 @@ background updates. The form displays the status of your specific report.
 1. Install from the tested revision with the Windows commands above. Run `PHASE3_CHECK.bat` and look for `Phase 3F offline checks passed.` Rebuild the web interface.
 2. Open **Model Health** and open an existing entry under **Saved reports**. Original reports and their holdout reservations are reusable.
 3. Under **Historical data verification**, select an observed research session and click **Check NSE records**. For the 288-candle RELIANCE example with a 23 November holdout, choose 18, 19 or 20 November 2026.
-4. Review the three results. **Cash-market bounds** matches the security ID and EQ series plus the ISIN, ticker or full company name. It compares the saved range and summed volume with NSE's final daily totals. Opening and closing auctions can contribute to those totals. Matching bounds alone cannot certify each five-minute candle.
-5. **Dated derivatives evidence** reports a traded stock future for that underlying and date when the NSE file supplies one. A missing trade leaves eligibility open. The official CAS flag, intraday halts, bans and surveillance are separate checks.
-6. **Corporate actions** checks the dated NSE EQ ex-date query using the matched ticker and ISIN. A matching filing needs adjustment review. An empty query is recorded as such. Loading an action does not establish its announcement time or Dhan's price adjustment basis.
-7. Expand **Source record** to see the requested URL and SHA-256 of returned bytes when available. Each explicit attempt saves a small receipt in `research/nse_session_evidence.sqlite`. Reopening a report reads saved checks. The selected date always precedes the holdout, and NSE end-of-day evidence is for retrospective research. There is no call to Dhan or automatic training.
+4. Review the four results. **Cash-market bounds** matches the security ID and EQ series plus the ISIN, ticker or full company name. It compares the saved range and summed volume with NSE's final daily totals. Opening and closing auctions can contribute to those totals. Matching bounds alone cannot certify each five-minute candle.
+5. **Closing-auction eligibility** checks `ElgbltyClsgAuctnSsn` in the dated NSE cash security master. It pairs the security ID, EQ series, ticker and ISIN with the cash bhavcopy. Under the split-session regime a full regular day has 72 five-minute slots for an eligible stock and 75 for an ineligible one. The receipt counts expected, present and missing slots within the actual capture window and lists extra timestamps separately. A missing or conflicting master keeps the November grid unresolved.
+6. **Dated derivatives evidence** reports a traded stock future for that underlying and date when the NSE file supplies one. A missing trade leaves eligibility open. Intraday halts, bans and surveillance require separate evidence.
+7. **Corporate actions** checks the dated NSE EQ ex-date query using the matched ticker and ISIN. A matching filing needs adjustment review. An empty query is recorded as such. Loading an action does not establish its announcement time or Dhan's price adjustment basis.
+8. Expand **Source record** to see the requested URL and SHA-256 of returned bytes when available. Each explicit attempt saves a small receipt in `research/nse_session_evidence.sqlite`. Reopening a report reads saved checks. **Download saved session checks** exports a small JSON with the latest receipt for each checked day. The selected date always precedes the holdout, and NSE end-of-day evidence is for retrospective research. There is no call to Dhan or automatic training.
 
 To check a downloaded JSON privately in CMD from the installed application folder, run:
 
@@ -114,7 +115,15 @@ To check a downloaded JSON privately in CMD from the installed application folde
 
 The summary checks the saved report ID, counts, review references and the timing of chart excerpts. A consistent export can still contain weak pattern labels. Review notes are separate from the content hash. This command does not contact a server.
 
-Exchange publications: [NSE equity reports](https://www.nseindia.com/all-reports), [derivatives reports](https://www.nseindia.com/all-reports-derivatives), [corporate actions](https://www.nseindia.in/companies-listing/corporate-filings-actions), [CAS applicability FAQ](https://nsearchives.nseindia.com/web/mediaattachment/2026-10/FAQs_on_Closing_Auction_Session_CAS_in_the_CM_and_changes_in_FO_Segment_ver3_20261023220345.pdf).
+To rerun the independent public source check on Windows, the following commands query the three November sessions with no broker credentials. The regular offline suite can run without network access.
+
+```bat
+set BHARATSIGNAL_CHECK_NSE_ARCHIVES=1
+.venv\Scripts\python.exe -m unittest insights.tests.test_nse_archive_integration -v
+set BHARATSIGNAL_CHECK_NSE_ARCHIVES=
+```
+
+Exchange publications: [NSE equity reports](https://www.nseindia.com/all-reports), [CAS security-master field specification](https://nsearchives.nseindia.com/content/circulars/CMTR73845.zip), [derivatives reports](https://www.nseindia.com/all-reports-derivatives), [corporate actions](https://www.nseindia.in/companies-listing/corporate-filings-actions), [CAS applicability FAQ](https://nsearchives.nseindia.com/web/mediaattachment/2026-10/FAQs_on_Closing_Auction_Session_CAS_in_the_CM_and_changes_in_FO_Segment_ver3_20261023220345.pdf).
 
 ## Limits
 

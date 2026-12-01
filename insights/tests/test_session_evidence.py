@@ -1,4 +1,5 @@
 import csv
+import gzip
 import io
 import json
 from copy import deepcopy
@@ -6,16 +7,17 @@ import sqlite3
 import tempfile
 import unittest
 from contextlib import closing
-from datetime import date
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from unittest.mock import Mock, patch
 from zipfile import ZipFile
 
 from insights.alpha.datasets import DatasetStore
-from insights.alpha.nse_evidence import actions_result, archive_url, cash_result, futures_result, SourceError
+from insights.alpha.nse_evidence import actions_result, archive_url, cash_result, futures_result, master_result, SourceError
 from insights.alpha.report_check import inspect_report
-from insights.alpha.session_evidence import EvidenceStore, verify_day
+from insights.alpha.session_evidence import EvidenceStore, session_grid, verify_day
 from insights.alpha.workbench import prepare_research, WorkbenchStore
+from insights.config import IST
 from insights.tests.test_alpha_workbench import CUTOFF, detection, payload
 
 DAY = date(2026,11,18)
@@ -51,6 +53,17 @@ def future(**changes):
     return row
 
 
+def master_file(flag='1', **changes):
+    row = dict(FinInstrmId='2885', TckrSymb='RELIANCE', SctySrs='EQ', ISIN=ISIN, ElgbltyClsgAuctnSsn=flag, DelFlg='N')
+    row.update(changes)
+    text = io.StringIO()
+    writer = csv.DictWriter(text, fieldnames=row)
+    writer.writeheader()
+    writer.writerow(dict(row, FinInstrmId='11139', SctySrs='AF', ElgbltyClsgAuctnSsn='0'))
+    writer.writerow(row)
+    return gzip.compress(text.getvalue().encode())
+
+
 class SessionEvidenceTests(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
@@ -63,7 +76,7 @@ class SessionEvidenceTests(unittest.TestCase):
         data['manifest']['instrument'] = dict(SECURITY)
         self.dataset_id = self.data.save(data)['dataset_id']
         self.report_id = self.reports.save(prepare_research(data, self.dataset_id, CUTOFF))['report_id']
-        self.fetch = Mock(side_effect=[market_file('CM',[cash()]), market_file('FO',[future()]), b'[]'])
+        self.fetch = Mock(side_effect=[market_file('CM',[cash()]), master_file(), market_file('FO',[future()]), b'[]'])
 
     def verify(self, day=DAY.isoformat()):
         return verify_day(self.report_id, day, reports=self.reports, datasets=self.data,
@@ -75,6 +88,9 @@ class SessionEvidenceTests(unittest.TestCase):
         self.assertIn('company name', result['cash']['identity_match'])
         self.assertEqual(result['cash']['isin'], ISIN)
         self.assertEqual(result['bars']['count'],45)
+        self.assertEqual(result['cas_master']['status'],'CAS_ELIGIBLE')
+        self.assertEqual(result['cas_master']['grid']['expected'],72)
+        self.assertEqual(result['cas_master']['grid']['present'],45)
         self.assertEqual(result['stock_futures']['expiries'],['2026-11-23'])
         self.assertEqual(result['corporate_actions']['status'],'NO_RECORD_RETURNED')
         self.assertEqual(len(result['cash']['sha256']),64)
@@ -111,7 +127,7 @@ class SessionEvidenceTests(unittest.TestCase):
                     market_file('CM',[cash()],member='wrong.csv'),market_file('CM',[cash(HghPric='nan')])):
             self.fetch.side_effect = [raw]
             self.assertEqual(self.verify()['cash']['status'],'UNAVAILABLE')
-        self.fetch.side_effect = [market_file('CM',[cash()]),SourceError('NSE could not be reached.'),b'[]']
+        self.fetch.side_effect = [market_file('CM',[cash()]),master_file(),SourceError('NSE could not be reached.'),b'[]']
         result=self.verify()
         self.assertEqual(result['stock_futures']['status'],'UNAVAILABLE')
         self.assertEqual(result['corporate_actions']['status'],'NO_RECORD_RETURNED')
@@ -158,7 +174,7 @@ class SessionEvidenceTests(unittest.TestCase):
             response=client.post(path,json={'date':DAY.isoformat()})
             self.assertEqual(response.status_code,200)
             self.assertEqual(client.get(path).json['sessions'],[response.json])
-            self.assertEqual(self.fetch.call_count,3)
+            self.assertEqual(self.fetch.call_count,4)
 
     def test_export_hash_counts_reviews_and_lookahead(self):
         data=self.data.read(self.dataset_id)
@@ -176,3 +192,29 @@ class SessionEvidenceTests(unittest.TestCase):
         changed['pattern_counts']={}
         checked=inspect_report(changed)
         self.assertEqual(len(checked['issues']),3)
+
+    def test_master_requires_exact_cash_identity_and_documented_flag(self):
+        matched = dict(ticker='RELIANCE',isin=ISIN)
+        self.assertEqual(master_result(master_file('0'),matched,'2885')['status'],'CAS_INELIGIBLE')
+        self.assertEqual(master_result(master_file(ISIN='INE111A01011'),matched,'2885')['status'],'IDENTITY_CONFLICT')
+        for raw in [master_file('2'),master_file(DelFlg='Y'),b'bad gzip']:
+            with self.assertRaises(SourceError):
+                master_result(raw,matched,'2885')
+        self.fetch.side_effect=[market_file('CM',[cash()]),SourceError('Master unavailable'),
+                                market_file('FO',[future()]),b'[]']
+        checked=self.verify()
+        self.assertEqual(checked['stock_futures']['status'],'TRADED_STOCK_FUTURE')
+        self.assertNotIn('grid',checked['cas_master'])
+        self.assertEqual(checked['cas_master']['status'],'UNAVAILABLE')
+
+    def test_regular_grids_clip_to_window_and_report_auction_tail_separately(self):
+        manifest=dict(as_of='2026-11-19T10:05:00+05:30',requested_days=1)
+        start=datetime(2026,11,18,10,5,tzinfo=IST)
+        times={start+timedelta(minutes=5*i) for i in range(65)}
+        cutoff=datetime(2026,11,19,tzinfo=IST)
+        early=session_grid(DAY,915,times,manifest,cutoff)
+        self.assertEqual((early['expected'],early['present'],early['missing']),(62,62,[]))
+        self.assertEqual(early['outside_grid'],['15:15','15:20','15:25'])
+        later=session_grid(DAY,930,times-{start},manifest,cutoff)
+        self.assertEqual((later['expected'],later['present'],later['missing']),(65,64,['10:05']))
+        self.assertEqual(later['outside_grid'],[])

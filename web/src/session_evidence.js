@@ -1,6 +1,10 @@
 import React, {useEffect, useRef, useState} from 'react';
 const e = React.createElement;
+const price = new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR'});
 const descriptions = {
+ CAS_ELIGIBLE: 'The dated NSE EQ master marks this security eligible for the closing auction.',
+ CAS_INELIGIBLE: 'The dated NSE EQ master marks this security ineligible for the closing auction.',
+ BEFORE_CAS_START: 'This session preceded the closing-auction regime.',
  BOUNDS_AGREE: 'Saved highs, lows and volume fit within the exchange daily totals.',
  BOUNDS_CONFLICT: 'The saved candles conflict with the exchange daily totals.',
  IDENTITY_UNVERIFIED: 'The dated cash identity could not be verified.',
@@ -18,8 +22,11 @@ function Check({label, result}) {
   e('strong',null,label+' '), descriptions[result.status] || result.status,
   result.reason ? e('p',null,result.reason) : null,
   result.identity_match ? e('p',null,result.ticker+' · '+result.isin+' · '+result.identity_match) : null,
-  result.daily_volume != null ? e('p',null,'Exchange low ₹'+result.daily_low+' · high ₹'+result.daily_high+' · volume '+result.daily_volume.toLocaleString('en-IN')) : null,
+  result.daily_volume != null ? e('p',null,'Exchange low '+price.format(result.daily_low)+' · high '+price.format(result.daily_high)+' · volume '+result.daily_volume.toLocaleString('en-IN')) : null,
   ...(result.issues||[]).map(issue=>e('p',{key:issue},issue)),
+  result.grid ? e('p',null,'Regular continuous close '+result.grid.regular_close_ist+' IST · expected in the capture window '+result.grid.expected+' · present '+result.grid.present+' · missing '+result.grid.missing.length,
+   result.grid.missing.length ? ' ('+result.grid.missing.join(', ')+')' : '',
+   result.grid.outside_grid.length ? ' · outside the verified grid '+result.grid.outside_grid.join(', ') : '') : null,
   result.expiries?.length ? e('p',null,'Matching expiries '+result.expiries.join(', ')) : null,
   ...(result.events||[]).map((event,i)=>e('p',{key:i},event.ex_date+' · '+event.purpose)),
   result.url ? e('details',null,e('summary',null,'Source record'),
@@ -60,17 +67,20 @@ export default function SessionEvidence({report, request}) {
  const receipt=receipts.find(r=>r.session_date===day);
  return e('section',null,
   e('h4',null,'Historical data verification'),
-  e('p',null,'Compare one research session with NSE records. The daily figures can include auction activity. Missing records and corporate actions need review.'),
+  e('p',null,'Check one observed session against dated NSE records. These checks supplement the audit recorded at snapshot capture. Daily totals can include auction activity.'),
   e('form',{onSubmit:verify},
    e('label',null,'Research session (IST) ',e('select',{value:day,disabled:busy||!days.length,onChange:ev=>{setDay(ev.target.value);setMessage('');}},
      ...days.map(d=>e('option',{value:d,key:d},d)))),
    e('button',{disabled:busy||!day,type:'submit'},'Check NSE records')),
   e('p',{role:'status'},message),
+  !days.length ? e('p',null,'This report has no observed session available before its holdout.') : null,
   receipt ? e('div',null,
    e('p',null,'Checked '+new Date(receipt.checked_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+' IST · '+receipt.bars.count+' saved candles'),
-   e('p',null,'Saved low ₹'+receipt.bars.low+' · high ₹'+receipt.bars.high+' · volume '+receipt.bars.volume.toLocaleString('en-IN')),
+   e('p',null,'Saved low '+price.format(receipt.bars.low)+' · high '+price.format(receipt.bars.high)+' · volume '+receipt.bars.volume.toLocaleString('en-IN')),
    e(Check,{label:'Cash-market bounds.',result:receipt.cash}),
+   receipt.cas_master ? e(Check,{label:'Closing-auction eligibility.',result:receipt.cas_master}) : null,
    e(Check,{label:'Dated derivatives evidence.',result:receipt.stock_futures}),
    e(Check,{label:'Corporate actions.',result:receipt.corporate_actions}),
-   e('p',null,'Retrospective research only. CAS flags, trade permissions and price adjustments still require separate evidence.')) : null);
+   e('a',{href:'/api/v1/market-insights/research/'+path,download:'nse-checks-'+report.report_id.slice(0,8)+'.json'},'Download saved session checks'),
+   e('p',null,'Retrospective research only. Special sessions, intraday halts, other trade permissions and price adjustments require separate evidence.')) : null);
 }

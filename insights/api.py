@@ -140,6 +140,8 @@ def create_app(service=None):
                 WorkbenchStore().read(report_id)
             except ValueError:
                 return jsonify(error='Report missing or corrupt.'), 404
+            except (OSError, sqlite3.Error):
+                return jsonify(error='Saved report storage is unavailable.'), 503
             try:
                 return jsonify(sessions=EvidenceStore().latest(report_id)), 200, {'Cache-Control': 'no-store'}
             except (ValueError, OSError, sqlite3.Error):

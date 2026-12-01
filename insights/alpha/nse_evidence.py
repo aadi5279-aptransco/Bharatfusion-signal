@@ -1,5 +1,6 @@
 """Dated public NSE records for retrospective research checks."""
 import csv
+import gzip
 import hashlib
 import io
 import json
@@ -32,11 +33,14 @@ class PublicRedirect(HTTPRedirectHandler):
         target = urlsplit(newurl)
         if target.scheme != 'https' or target.hostname not in PUBLIC_HOSTS:
             raise SourceError('The exchange redirected outside its public sites.')
+        source_path = urlsplit(req.full_url).path
+        if source_path.endswith(('.zip', '.gz')) and source_path != target.path:
+            raise SourceError('The dated archive redirected to a different filename.')
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
 def download(url):
-    limit = MAX_ARCHIVE if url.endswith('.zip') else 1024 * 1024
+    limit = MAX_ARCHIVE if url.endswith(('.zip', '.gz')) else 1024 * 1024
     request = Request(url, headers={'User-Agent': 'BharatSignal/1.0 (historical research)',
                                     'Accept': 'application/zip, application/json, */*'})
     try:
@@ -123,6 +127,46 @@ def cash_result(raw, day, item, bars):
     return dict(status='BOUNDS_CONFLICT' if issues else 'BOUNDS_AGREE', issues=issues,
                 identity_match=matched, ticker=ticker, isin=isin, series='EQ',
                 daily_low=low, daily_high=high, daily_volume=int(volume))
+
+
+def master_url(day):
+    return f'{ARCHIVE}/cm/NSE_CM_security_{day:%d%m%Y}.csv.gz'
+
+
+def master_result(raw, cash, security_id):
+    # NSE/CMTR/73845 Annexure A, MII field ElgbltyClsgAuctnSsn.
+    # A ticker can have multiple series with distinct security IDs and flags.
+    fields = {'FinInstrmId', 'TckrSymb', 'SctySrs', 'ISIN', 'ElgbltyClsgAuctnSsn', 'DelFlg'}
+    matches = []
+
+    def lines(stream):
+        size = 0
+        while line := stream.readline(131073):
+            size += len(line)
+            if len(line) > 131072 or size > MAX_CSV:
+                raise SourceError('The security master exceeds the size limit.')
+            yield line.decode('utf-8-sig')
+
+    try:
+        with gzip.GzipFile(fileobj=io.BytesIO(raw)) as stream:
+            reader = csv.DictReader(lines(stream))
+            if not fields.issubset(reader.fieldnames or ()):
+                raise SourceError('The dated security master has no documented CAS field or identity columns.')
+            for r in reader:
+                if (r['FinInstrmId'], r['SctySrs']) == (security_id, 'EQ'):
+                    matches.append(r)
+    except (OSError, EOFError, UnicodeError, csv.Error, zlib.error) as exc:
+        raise SourceError('The dated NSE security master could not be decoded.') from exc
+    if len(matches) != 1:
+        return dict(status='IDENTITY_UNVERIFIED', reason='Expected one matching security ID in the EQ series of the dated master.')
+    row = matches[0]
+    if (row['TckrSymb'], row['ISIN']) != (cash['ticker'], cash['isin']):
+        return dict(status='IDENTITY_CONFLICT', reason='The dated master and cash bhavcopy identify different securities.')
+    if row['DelFlg'] != 'N' or row['ElgbltyClsgAuctnSsn'] not in ('0', '1'):
+        raise SourceError('The cash master entry is deleted or has an unknown CAS flag.')
+    eligible = row['ElgbltyClsgAuctnSsn'] == '1'
+    return dict(status='CAS_ELIGIBLE' if eligible else 'CAS_INELIGIBLE', eligible=eligible,
+                field='ElgbltyClsgAuctnSsn', value=row['ElgbltyClsgAuctnSsn'])
 
 
 def futures_result(raw, day, ticker):
