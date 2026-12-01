@@ -47,6 +47,10 @@ def run():
         @app.before_request
         def background_data():
             path=request.path
+            if path.endswith('/europe-markets'):
+                return jsonify(markets=[])
+            if path.endswith('/notifications'):
+                return jsonify(alerts=[], unread=0)
             if path.endswith('/model-health'):
                 return jsonify(research_reports=[report])
             if path.startswith('/api/') and '/research/' not in path:
@@ -62,7 +66,10 @@ def run():
             browser=pw.chromium.launch(executable_path=chrome, args=['--no-sandbox'])
             page=browser.new_page()
             errors=[]
-            page.on('pageerror',lambda exc: errors.append(str(exc)))
+            def page_error(exc):
+                errors.append(str(exc))
+                print('Browser error:', exc, flush=True)
+            page.on('pageerror',page_error)
             page.goto('http://127.0.0.1:'+str(server.server_port))
 
             def open_report():
