@@ -207,6 +207,24 @@ class SessionEvidenceTests(unittest.TestCase):
         self.assertNotIn('grid',checked['cas_master'])
         self.assertEqual(checked['cas_master']['status'],'UNAVAILABLE')
 
+    def test_conflicting_chart_copies_are_excluded_from_volume(self):
+        data = self.data.read(self.dataset_id)
+        with patch('insights.alpha.workbench.scan', side_effect=detection):
+            report = prepare_research(data, self.dataset_id, CUTOFF)
+        first = report['detections'][0]
+        second = deepcopy(first)
+        second['review_id'] = 'c' * 64
+        second['chart_bars'][0]['volume'] += 1
+        report['detections'].append(second)
+        report['pattern_counts'][first['pattern']] += 1
+        saved = self.reports.save(report)
+        summary = inspect_report(self.reports.view(saved['report_id']))
+        self.assertEqual(summary['issues'], {'Overlapping chart excerpts disagree on OHLCV': 1})
+        self.assertEqual(summary['distinct_detection_closes'], 1)
+        session, = summary['chart_evidence_sessions']
+        self.assertEqual(session['candles'], 29)
+        self.assertEqual(session['volume'], sum(b['volume'] for b in first['chart_bars'][1:]))
+
     def test_regular_grids_clip_to_window_and_report_auction_tail_separately(self):
         manifest=dict(as_of='2026-11-19T10:05:00+05:30',requested_days=1)
         start=datetime(2026,11,18,10,5,tzinfo=IST)

@@ -113,7 +113,7 @@ To check a downloaded JSON privately in CMD from the installed application folde
 .venv\Scripts\python.exe -m insights.alpha.report_check "%USERPROFILE%\Downloads\research-95150c6c.json"
 ```
 
-The summary checks the saved report ID, counts, review references and the timing of chart excerpts. A consistent export can still contain weak pattern labels. Review notes are separate from the content hash. This command does not contact a server.
+The summary checks the saved report ID, counts, review references and the timing of chart excerpts. It groups matching five-minute bars across overlapping excerpts before summing volume and flags conflicting copies. Only the candles represented by detections can be reconstructed from an export. A consistent export can still contain weak pattern labels. Review notes are separate from the content hash. This command does not contact a server.
 
 To rerun the independent public source check on Windows, the following commands query the three November sessions with no broker credentials. The regular offline suite can run without network access.
 

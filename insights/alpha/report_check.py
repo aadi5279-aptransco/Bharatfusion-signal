@@ -2,6 +2,7 @@
 from collections import Counter
 from datetime import timedelta
 import json
+import math
 from pathlib import Path
 
 from insights.alpha.readiness import timestamp
@@ -25,8 +26,14 @@ def inspect_report(export):
         raise ValueError('Invalid research candle count.')
     patterns = Counter()
     ids = set()
+    detection_closes = set()
+    candles = {}
+    conflicting = set()
+    invalid = set()
+    interval = timedelta(minutes=5)
     for row in export['detections']:
         when = timestamp(row['available_at'])
+        detection_closes.add(when)
         patterns[row['pattern']] += 1
         rid = row['review_id']
         if rid in ids or row.get('source_dataset_id') != export['dataset_id']:
@@ -37,12 +44,40 @@ def inspect_report(export):
         if type(row['bar_index']) is not int or not 0 <= row['bar_index'] < total:
             issues['Detection falls outside the research candle count'] += 1
         times = [timestamp(bar['time']) for bar in row['chart_bars']]
-        if not times or times != sorted(set(times)) or times[-1]+timedelta(minutes=5) > when:
+        if not times or times != sorted(set(times)) or times[-1]+interval > when:
             issues['Chart context is unordered, empty or extends beyond the detection'] += 1
+        for t, bar in zip(times, row['chart_bars']):
+            if t + interval > when or t + interval >= cutoff:
+                continue
+            values = tuple(bar.get(field) for field in ('open','high','low','close','volume'))
+            if not all(type(v) in (float, int) and math.isfinite(v) for v in values):
+                invalid.add(t)
+                continue
+            opening, high, low, closing, volume = values
+            if not (0 < low <= min(opening, closing) <= max(opening, closing) <= high and volume > 0):
+                invalid.add(t)
+                continue
+            if candles.setdefault(t, values) != values:
+                conflicting.add(t)
         if row.get('confirmed') is not False or any(row.get(k) is not None for k in ('entry','stop','target')):
             issues['Research geometry has unexpected trade fields'] += 1
     if dict(patterns) != export.get('pattern_counts'):
         issues['Pattern totals differ from the detection list'] += 1
+    if conflicting:
+        issues['Overlapping chart excerpts disagree on OHLCV'] = len(conflicting)
+    if invalid:
+        issues['Invalid OHLCV in chart excerpts'] = len(invalid)
+    if len(candles.keys() | invalid) > total:
+        issues['Chart excerpts contain more distinct bars than the research window'] += 1
+    sessions = {}
+    for t in sorted(candles.keys() - conflicting - invalid):
+        _, high, low, _, volume = candles[t]
+        day = t.date().isoformat()
+        s = sessions.setdefault(day, dict(date=day, candles=0, low=low, high=high, volume=0))
+        s['candles'] += 1
+        s['low'] = min(s['low'], low)
+        s['high'] = max(s['high'], high)
+        s['volume'] += volume
     reviews = export.get('reviews', [])
     last = {}
     for row in reviews:
@@ -52,6 +87,7 @@ def inspect_report(export):
             last[row['review_id']] = row['verdict']
     return dict(report_id=export['report_id'], symbol=export['instrument']['symbol'], status=export['status'],
                 research_bars=total, holdout_start=cutoff.isoformat(), holdout_evaluated=export['holdout_evaluated'],
+                distinct_detection_closes=len(detection_closes), chart_evidence_sessions=list(sessions.values()),
                 detections=sum(patterns.values()), pattern_counts=dict(patterns), review_events=len(reviews),
                 reviewed_detections=len(last), latest_verdicts=dict(Counter(last.values())),
                 issues=dict(issues), result='REVIEW' if issues else 'CONSISTENT_EXPORT')
