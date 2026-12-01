@@ -1,4 +1,4 @@
-# Phase 3E: offline research preparation and human pattern review
+# Phase 3 research workbench and historical data verification
 
 This update advances Phase 3; it does not complete the requested alpha engine.
 There is no approved model, probability, profitable backtest or live AI signal.
@@ -18,14 +18,15 @@ There is no approved model, probability, profitable backtest or live AI signal.
 - Download reports and review history as JSON.
 - Keep training, promotion and order placement disabled.
 
-## Honest completion status
+## Phase 3 development status
 
 | Requirement | Status |
 | --- | --- |
 | Snapshot capture, quarantine, immutable storage, CAS audit | Implemented within documented scope |
 | Shared-engine weak labels and human review queue | Implemented in this update |
 | Label/cost/purged-fold/logistic primitives | Implemented, not a validated end-to-end trained model |
-| Verified historical CAS identifiers and corporate actions | Missing source evidence/integration |
+| Historical closing-auction eligibility | Checks the dated NSE EQ security master and counts the expected five-minute candles for the capture window |
+| Historical corporate actions | Checks dated NSE ex-date filings. The broker’s price-adjustment basis and point-in-time announcement history still need independent verification |
 | Point-in-time universe, eligibility, tick/lot/fee histories | Not certified |
 | Snapshot-to-verified outcomes and baseline training | Still pending |
 | Nifty, true random-entry and buy-and-hold comparisons | Still pending |
@@ -52,11 +53,12 @@ from code tests or a confirmed geometry label.
    PHASE3_CHECK.bat
    ```
 
-5. Continue only if every suite reports OK and the final checks-passed message.
+5. Wait for `Phase 3F offline checks passed.` at the end of the test run.
 6. Build and start, one command at a time:
 
    ```bat
    cd web
+   npm ci --no-audit --no-fund
    npm run build
    cd ..
    START_INSIGHTS.bat
@@ -134,7 +136,7 @@ Exchange publications: [NSE equity reports](https://www.nseindia.com/all-reports
   overlapping snapshots; model-level partition enforcement remains pending.
 - SQLite triggers prevent ordinary updates/deletes but are not tamper-proof
   against an administrator rewriting the database.
-- Corporate actions and all other provenance blockers remain explicit.
+- Per-day receipts record dated corporate-action query results. Historical adjustment factors, the point-in-time universe, trading eligibility and trading costs still require independent verification.
 
 ## Validation
 
