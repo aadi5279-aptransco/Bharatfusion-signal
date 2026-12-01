@@ -26,8 +26,9 @@ There is no approved model, probability, profitable backtest or live AI signal.
 | Shared-engine weak labels and human review queue | Implemented in this update |
 | Label/cost/purged-fold/logistic primitives | Implemented, not a validated end-to-end trained model |
 | Historical closing-auction eligibility | Checks the dated NSE EQ security master and counts the expected five-minute candles for the capture window |
-| Historical corporate actions | Checks dated NSE ex-date filings. The broker’s price-adjustment basis and point-in-time announcement history still need independent verification |
-| Point-in-time universe, eligibility, tick/lot/fee histories | Not certified |
+| Historical corporate actions | Compares the full research-window filing query with saved session checks and tests raw and mechanical split/bonus price ranges. Announcement timestamps and dividend-adjusted returns require further evidence |
+| Cash intraday costs | A date-bounded estimate shows charges on an ordinary NSE EQ round trip under Dhan’s published standard tariff. Contract-note reconciliation is pending. |
+| Point-in-time universe, eligibility and tick/lot histories | Further verification required |
 | Snapshot-to-verified outcomes and baseline training | Still pending |
 | Nifty, true random-entry and buy-and-hold comparisons | Still pending |
 | CNN/Transformer/tree models, regime models and bandits | Still pending |
@@ -53,7 +54,7 @@ from code tests or a confirmed geometry label.
    PHASE3_CHECK.bat
    ```
 
-5. Wait for `Phase 3F offline checks passed.` at the end of the test run.
+5. Wait for `Phase 3G offline checks passed.` at the end of the test run.
 6. Build and start, one command at a time:
 
    ```bat
@@ -66,8 +67,7 @@ from code tests or a confirmed geometry label.
 
 7. Refresh the browser with Ctrl+F5. Open Model Health.
 
-No new full application backup is needed. The source updater retains its source
-backup behavior. Credentials and datasets.sqlite are not changed. New reports
+The updater backs up the previous versions of changed source files. An identical reinstall uses no additional backup space. Credentials and datasets.sqlite are not changed. New reports
 use research/workbench.sqlite under the existing application data directory.
 
 ## Use the existing RELIANCE snapshot
@@ -100,7 +100,7 @@ background updates. The form displays the status of your specific report.
 
 ## Phase 3F historical data verification
 
-1. Install from the tested revision with the Windows commands above. Run `PHASE3_CHECK.bat` and look for `Phase 3F offline checks passed.` Rebuild the web interface.
+1. Install from the tested revision with the Windows commands above. Run `PHASE3_CHECK.bat` and look for `Phase 3G offline checks passed.` Rebuild the web interface.
 2. Open **Model Health** and open an existing entry under **Saved reports**. Original reports and their holdout reservations are reusable.
 3. Under **Historical data verification**, select an observed research session and click **Check NSE records**. For the 288-candle RELIANCE example with a 23 November holdout, choose 18, 19 or 20 November 2026.
 4. Review the four results. **Cash-market bounds** matches the security ID and EQ series plus the ISIN, ticker or full company name. It compares the saved range and summed volume with NSE's final daily totals. Opening and closing auctions can contribute to those totals. Matching bounds alone cannot certify each five-minute candle.
@@ -126,6 +126,23 @@ set BHARATSIGNAL_CHECK_NSE_ARCHIVES=
 ```
 
 Exchange publications: [NSE equity reports](https://www.nseindia.com/all-reports), [CAS security-master field specification](https://nsearchives.nseindia.com/content/circulars/CMTR73845.zip), [derivatives reports](https://www.nseindia.com/all-reports-derivatives), [corporate actions](https://www.nseindia.in/companies-listing/corporate-filings-actions), [CAS applicability FAQ](https://nsearchives.nseindia.com/web/mediaattachment/2026-10/FAQs_on_Closing_Auction_Session_CAS_in_the_CM_and_changes_in_FO_Segment_ver3_20261023220345.pdf).
+
+## Phase 3G price adjustments and intraday charges
+
+1. In **Model Health → Saved reports**, open your existing research report. The 3F session checks already saved on this PC are reusable.
+2. Under **Historical data verification**, use **Check NSE records** for any research dates still missing a matched EQ identity. Then click **Review price adjustments**. It checks corporate actions across the entire interval from the first observed date through the last research date. This includes intervening dates without candles.
+3. Review each session’s saved and exchange ranges. **Exchange ranges match** means both extremes agree on each complete continuous grid. A narrowed range, unsupported filing, changed ISIN, incomplete grid or conflicting source is flagged for review. For unambiguous bonuses and face-value splits the report checks both original and share-adjusted ranges to the last research date. The ex-date itself uses the new basis. Dividends, rights, reorganisations and ambiguous terms need individual review.
+4. **Download price review** exports the findings, source hash and linked session receipt IDs. The original research JSON retains its content ID. Reopening the price review reads the saved result. Checks that query NSE can run after market hours with internet access.
+5. Select a checked research date. In **Intraday cost estimate** enter hypothetical buy price, sell price and shares, then click **Estimate charges**. The UI shows gross P&L, the charge on each leg and P&L after charges. Slippage, auto square-off and personalised charges are outside this two-order illustration. The reviewed statutory window is 1 April to 1 December 2026. Historical account tariffs require a contract note.
+To compare two downloaded research JSON files privately, run the following in the installed folder. The first filename is the newer download. The checker recognises the original research report, a session-check bundle and a price review. Different export types can refer to the same report. Only two research exports can establish a change to human review history.
+
+```bat
+.venv\Scripts\python.exe -m insights.alpha.report_check "%USERPROFILE%\Downloads\research-95150c6c(1).json" --compare "%USERPROFILE%\Downloads\research-95150c6c.json"
+```
+
+A matching daily range and the fee illustration do not unlock training. The next stage can use independently verified instrument eligibility, execution assumptions and realised outcomes.
+
+Sources for the cost estimate include [Dhan’s standard tariff](https://dhan.co/pricing/), the [dated NSE exchange and IPFT circular](https://nsearchives.nseindia.com/content/circulars/FA73061.pdf) and the [statutory STT circular](https://nsearchives.nseindia.com/content/circulars/FATAX73524.pdf).
 
 ## Limits
 

@@ -1,6 +1,6 @@
 """Print a private, read-only consistency check for a downloaded Phase 3 report."""
 from collections import Counter
-from datetime import timedelta
+from datetime import date, timedelta
 import json
 import math
 from pathlib import Path
@@ -93,19 +93,119 @@ def inspect_report(export):
                 issues=dict(issues), result='REVIEW' if issues else 'CONSISTENT_EXPORT')
 
 
+def inspect_evidence(export):
+    """Check the append-only receipt envelope; source bytes are verified separately."""
+    prices = 'review' in export
+    kind = 'PRICE_REVIEW' if prices else 'SESSION_CHECKS'
+    if prices:
+        records = [] if export['review'] is None else [export['review']]
+    else:
+        records = export.get('sessions')
+    if not isinstance(records, list) or len(records) > 31:
+        raise ValueError('Expected a list of up to 31 saved session checks.')
+    issues = Counter()
+    receipts, rows, identities = {}, [], set()
+    for evidence in records:
+        if not isinstance(evidence, dict):
+            raise ValueError('Expected a saved receipt object.')
+        expected = ('nse-price-basis-v1',) if prices else ('nse-session-evidence-v1','nse-session-evidence-v2')
+        if evidence.get('version') not in expected:
+            raise ValueError('Unrecognised evidence version.')
+        receipt_id = evidence.get('receipt_id')
+        if not receipt_id or digest({k:v for k,v in evidence.items() if k != 'receipt_id'}) != receipt_id:
+            issues['Receipt content differs from its saved hash'] += 1
+        report_id, dataset_id = evidence.get('report_id'), evidence.get('dataset_id')
+        for key in (report_id, dataset_id):
+            if not isinstance(key, str) or len(key) != 64 or any(c not in '0123456789abcdef' for c in key):
+                raise ValueError('Invalid report or dataset ID in receipt.')
+        identities.add((report_id,dataset_id))
+        day = evidence['session_date']
+        if date.fromisoformat(day).isoformat() != day:
+            raise ValueError('Invalid session date in receipt.')
+        if day in receipts:
+            issues['Multiple latest receipts for one date'] += 1
+        if evidence.get('training_allowed') is not False or evidence.get('holdout_evaluated') is not False:
+            issues['Unexpected training or holdout flag in receipt'] += 1
+        if prices:
+            if not evidence['from_date'] <= day < timestamp(evidence['holdout_start']).date().isoformat():
+                issues['Price review window crosses its holdout or is invalid'] += 1
+            rows.append(dict(date=day, from_date=evidence['from_date'], status=evidence['status']))
+        else:
+            grid = (evidence.get('cas_master') or {}).get('grid') or {}
+            rows.append(dict(date=day, bars=evidence['bars']['count'], cash=evidence['cash']['status'],
+                             expected=grid.get('expected'), present=grid.get('present'),
+                             missing=len(grid['missing']) if 'missing' in grid else None))
+        receipts[day] = receipt_id
+    if len(identities) > 1:
+        issues['Receipt bundle mixes reports or datasets'] += 1
+    return dict(export_type=kind, report_id=next(iter(identities))[0] if len(identities)==1 else None,
+                receipts=receipts, sessions=rows, issues=dict(issues),
+                result='REVIEW' if issues else 'CONSISTENT_RECEIPTS' if records else 'NO_SAVED_RECEIPTS')
+
+
+def inspect_export(export):
+    if isinstance(export, dict) and 'version' not in export and ('sessions' in export or 'review' in export):
+        return inspect_evidence(export)
+    return inspect_report(export)
+
+
+def compare_exports(previous, current):
+    first, last = inspect_export(previous), inspect_export(current)
+    old_type = first.get('export_type', 'RESEARCH_REPORT')
+    new_type = last.get('export_type', 'RESEARCH_REPORT')
+    if old_type != 'RESEARCH_REPORT' or new_type != 'RESEARCH_REPORT':
+        delta = dict(previous_type=old_type, current_type=new_type, current=last)
+        if first['issues'] or last['issues']:
+            delta.update(comparison='INCONSISTENT_EXPORT', previous_issues=first['issues'])
+        elif not first['report_id'] or not last['report_id']:
+            delta['comparison'] = 'NO_SAVED_RECEIPTS'
+        elif first['report_id'] != last['report_id']:
+            delta['comparison'] = 'DIFFERENT_RESEARCH_REPORT'
+        elif old_type != new_type:
+            delta['comparison'] = 'DIFFERENT_EXPORT_TYPES_FOR_SAME_REPORT'
+        else:
+            old, new = first['receipts'], last['receipts']
+            delta.update(comparison='SAME_RECEIPTS' if old == new else 'RECEIPTS_CHANGED',
+                         added_dates=sorted(new.keys()-old.keys()), absent_dates=sorted(old.keys()-new.keys()),
+                         rechecked_dates=sorted(d for d in new.keys()&old.keys() if new[d] != old[d]))
+        return delta
+    same_report = first['report_id'] == last['report_id']
+    old_history, new_history = previous.get('reviews', []), current.get('reviews', [])
+    delta = dict(same_report=same_report, previous_report_id=first['report_id'],
+                 current_report_id=last['report_id'], previous_review_events=len(old_history),
+                 current_review_events=len(new_history), current=last)
+    if first['issues'] or last['issues']:
+        delta.update(comparison='INCONSISTENT_EXPORT', previous_issues=first['issues'])
+    elif not same_report:
+        delta['comparison'] = 'DIFFERENT_RESEARCH_REPORT'
+    elif old_history == new_history:
+        delta['comparison'] = 'SAME_RESEARCH_AND_REVIEWS'
+    elif new_history[:len(old_history)] == old_history:
+        delta.update(comparison='REVIEW_HISTORY_EXTENDED', added_review_events=len(new_history)-len(old_history))
+    else:
+        delta['comparison'] = 'REVIEW_HISTORY_DIFFERS'
+    return delta
+
+
+def read_export(path):
+    if path.stat().st_size > 64*1024*1024:
+        raise ValueError('Report exceeds the supported 64 MiB limit.')
+    return json.loads(path.read_text(encoding='utf-8-sig'))
+
+
 def main():
     import argparse
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('report', type=Path)
-    path = parser.parse_args().report
+    parser.add_argument('--compare', type=Path, metavar='EARLIER_EXPORT', help='Compare the research and chronological review history privately.')
+    args = parser.parse_args()
     try:
-        if path.stat().st_size > 64*1024*1024:
-            raise ValueError('Report exceeds the supported 64 MiB limit.')
-        result = inspect_report(json.loads(path.read_text(encoding='utf-8-sig')))
+        current = read_export(args.report)
+        result = compare_exports(read_export(args.compare), current) if args.compare else inspect_export(current)
     except (OSError, KeyError, TypeError, ValueError, AttributeError) as exc:
         parser.exit(2, 'Report could not be checked: ' + str(exc) + '\n')
     print(json.dumps(result, indent=2))
-    return 1 if result['issues'] else 0
+    return 1 if result.get('issues') or result.get('comparison') == 'INCONSISTENT_EXPORT' else 0
 
 
 if __name__ == '__main__':

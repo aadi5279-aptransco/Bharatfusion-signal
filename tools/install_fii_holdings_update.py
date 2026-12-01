@@ -34,7 +34,15 @@ def install(source, target):
         installed_manifest=(target/'web'/'package.json').read_bytes().splitlines()
         if bundled_manifest==installed_manifest:
             files.append(lockfile)
-    plan=[(p,p.relative_to(source),target/p.relative_to(source)) for p in files]
+    plan = []
+    for src in files:
+        relative = src.relative_to(source)
+        dest = target / relative
+        if not dest.is_file() or src.read_bytes() != dest.read_bytes():
+            plan.append((src, relative, dest))
+    if not plan:
+        print('The installed source files are already up to date.')
+        return None
     backup=target/'update_backups'/('fii-holdings-'+datetime.now().strftime('%Y%m%d-%H%M%S-%f'))
     backup.mkdir(parents=True,exist_ok=False)
     for _,relative,dest in plan:

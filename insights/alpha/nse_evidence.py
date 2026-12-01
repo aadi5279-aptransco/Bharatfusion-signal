@@ -8,9 +8,10 @@ import math
 import re
 import zlib
 from datetime import date, datetime
+from fractions import Fraction
 from http.client import HTTPException
 from urllib.error import URLError
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from zipfile import BadZipFile, ZipFile
 
@@ -36,6 +37,9 @@ class PublicRedirect(HTTPRedirectHandler):
         source_path = urlsplit(req.full_url).path
         if source_path.endswith(('.zip', '.gz')) and source_path != target.path:
             raise SourceError('The dated archive redirected to a different filename.')
+        if source_path == urlsplit(ACTIONS).path:
+            if target.path != source_path or sorted(parse_qsl(target.query)) != sorted(parse_qsl(urlsplit(req.full_url).query)):
+                raise SourceError('The exchange redirect changed the scope of the corporate-action query.')
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
@@ -183,12 +187,30 @@ def futures_result(raw, day, ticker):
     return dict(status='TRADED_STOCK_FUTURE' if matches else 'NO_TRADED_FUTURE_FOUND', expiries=sorted(matches))
 
 
-def actions_url(day, ticker):
-    short = day.strftime('%d-%m-%Y')
-    return ACTIONS + '?' + urlencode(dict(index='equities', symbol=ticker, from_date=short, to_date=short))
+def share_factor(purpose):
+    """New shares per old share. Only an entire, unambiguous description qualifies."""
+    bonus = re.fullmatch(r'bonus(?:\s+issue)?\s*[-:]?\s*(\d{1,7})\s*:\s*(\d{1,7})', purpose.strip(), re.I)
+    if bonus:
+        extra, held = map(int, bonus.groups())
+        if extra and held:
+            return Fraction(held + extra, held)
+        return None
+    amount = r'(?:rs\.?|re\.?|inr|₹)\s*(\d{1,7}(?:\.\d{1,4})?)(?:\s*/-)?(?:\s+per\s+(?:equity\s+)?share)?'
+    split = re.fullmatch(r'(?:face\s+value\s+split(?:\s*\(sub[- ]division\))?|stock\s+split)'
+                         r'\s*[-:]?\s*from\s+' + amount + r'\s+to\s+' + amount, purpose.strip(), re.I)
+    if split:
+        old, new = map(Fraction, split.groups())
+        if old > new > 0:
+            return old / new
+    return None
 
 
-def actions_result(raw, day, ticker, isin):
+def actions_url(day, ticker, *, end=None):
+    return ACTIONS + '?' + urlencode(dict(index='equities', symbol=ticker,
+        from_date=day.strftime('%d-%m-%Y'), to_date=(end or day).strftime('%d-%m-%Y')))
+
+
+def actions_result(raw, day, ticker, isin, *, end=None):
     try:
         rows = json.loads(raw)
     except (ValueError, UnicodeError):
@@ -204,9 +226,11 @@ def actions_result(raw, day, ticker, isin):
         except (KeyError, TypeError, ValueError):
             raise SourceError('An action has an unreadable ex-date.') from None
         purpose = row.get('subject')
-        if ex_date != day or not isinstance(purpose, str) or not purpose.strip():
+        if not day <= ex_date <= (end or day) or not isinstance(purpose, str) or not purpose.strip():
             raise SourceError('An action is outside the requested date or has no description.')
-        events.append({'ex_date': ex_date.isoformat(), 'purpose': purpose.strip()[:500]})
+        if len(purpose) > 500:
+            raise SourceError('The action description exceeds the supported length.')
+        events.append({'ex_date': ex_date.isoformat(), 'purpose': purpose.strip()})
     return dict(status='EX_DATE_REVIEW' if events else 'NO_RECORD_RETURNED', events=events)
 
 

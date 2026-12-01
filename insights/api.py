@@ -161,6 +161,46 @@ def create_app(service=None):
         finally:
             evidence_lock.release()
 
+    @app.route('/api/v1/market-insights/research/report/<report_id>/price-basis', methods=['GET', 'POST'])
+    def report_price_basis(report_id):
+        from insights.alpha.price_basis import build_review, saved_review
+        if not research_local():
+            return jsonify(error='Local same-origin requests only.'), 403
+        if request.method != 'POST':
+            try:
+                return jsonify(saved_review(report_id)), 200, {'Cache-Control': 'no-store'}
+            except ValueError as exc:
+                return jsonify(error=str(exc)), 400
+            except (OSError, sqlite3.Error):
+                return jsonify(error='Saved price review is unavailable.'), 503
+        if request.get_json(silent=True) != {}:
+            return jsonify(error='Dates and source identity are taken from the saved report.'), 400
+        if not evidence_lock.acquire(blocking=False):
+            return jsonify(error='Another NSE evidence check is in progress. Retry when it finishes.'), 409
+        try:
+            return jsonify(build_review(report_id)), 200, {'Cache-Control': 'no-store'}
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 400
+        except (OSError, sqlite3.Error):
+            return jsonify(error='Could not read or save the price review.'), 503
+        finally:
+            evidence_lock.release()
+
+    @app.post('/api/v1/market-insights/research/report/<report_id>/cost-preview')
+    def report_cost_preview(report_id):
+        from insights.alpha.cash_costs import estimate
+        if not research_local():
+            return jsonify(error='Local same-origin requests only.'), 403
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict) or set(body) != {'day', 'buy', 'sell', 'quantity'}:
+            return jsonify(error='Provide a session, buy price, sell price and quantity.'), 400
+        try:
+            return jsonify(estimate(report_id, **body)), 200, {'Cache-Control': 'no-store'}
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 400
+        except (OSError, sqlite3.Error):
+            return jsonify(error='Saved session evidence is unavailable.'), 503
+
     @app.post('/api/v1/market-insights/research/review')
     def research_review():
         from insights.alpha.workbench import WorkbenchStore

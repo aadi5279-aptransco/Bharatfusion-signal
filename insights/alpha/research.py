@@ -63,17 +63,22 @@ class Fees:
             raise ValueError('Invalid fill')
         if not self.valid_from <= day <= self.valid_until:
             raise ValueError('Fee schedule does not cover fill date')
-        turnover = price * quantity
-        brokerage = money(min(turnover * self.brokerage_rate, self.brokerage_cap) + self.brokerage_flat)
-        exchange = money(turnover * self.exchange)
-        sebi = money(turnover * self.sebi)
-        ipft = money(turnover * self.ipft)
-        dp = self.delivery_sell_fee if side == -1 else 0.0
+        # Keep paise and whole-rupee half-up boundaries exact on each order.
+        turnover = Decimal(str(price)) * quantity
+        def charge(rate):
+            return turnover * Decimal(str(rate))
+        brokerage = money(min(charge(self.brokerage_rate), Decimal(str(self.brokerage_cap)))
+                          + Decimal(str(self.brokerage_flat)))
+        exchange = money(charge(self.exchange))
+        sebi = money(charge(self.sebi))
+        ipft = money(charge(self.ipft))
+        dp = money(self.delivery_sell_fee if side == -1 else 0)
+        gst_base = sum(Decimal(str(fee)) for fee in (brokerage, exchange, sebi, ipft, dp))
         result = dict(brokerage=brokerage, exchange=exchange, sebi=sebi, ipft=ipft,
-                      stt=money(turnover * (self.stt_buy if side == 1 else self.stt_sell), True),
-                      stamp=money(turnover * self.stamp_buy, True) if side == 1 else 0.0,
-                      dp=money(dp), gst=money((brokerage + exchange + sebi + ipft + dp) * self.gst))
-        result['total'] = money(sum(result.values()))
+                      stt=money(charge(self.stt_buy if side == 1 else self.stt_sell), True),
+                      stamp=money(charge(self.stamp_buy), True) if side == 1 else 0.0,
+                      dp=dp, gst=money(gst_base * Decimal(str(self.gst))))
+        result['total'] = money(sum(Decimal(str(fee)) for fee in result.values()))
         return result
 
 
