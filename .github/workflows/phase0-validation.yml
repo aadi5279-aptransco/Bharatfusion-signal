@@ -34,65 +34,64 @@ jobs:
           python-version: '3.12'
       - name: Install application test dependencies
         run: python -m pip install -r requirements-insights.txt -r requirements-orderflow.txt
-      - name: Inspect dated public NSE source formats for this development run
+      - name: Verify public RELIANCE records and inspect the NSE CAS specification
         shell: bash
         run: |
           python - <<'PY'
+          from concurrent.futures import ThreadPoolExecutor
+          import csv,gzip,hashlib,io,subprocess,tempfile,zipfile
           from datetime import date
-          import csv,gzip,hashlib,io,json,zipfile
-          from insights.alpha.nse_evidence import download,archive_rows,archive_url,futures_result,actions_result,actions_url
-          day=date(2026,11,20)
-          def record(kind, fn):
+          from urllib.request import Request,urlopen
+          from xml.etree import ElementTree as ET
+          from insights.alpha.nse_evidence import archive_rows,archive_url,download,futures_result,actions_url,actions_result
+          for day in [date(2026,11,n) for n in (18,19,20)]:
               try:
-                  print(kind, fn(), flush=True)
+                  raw=download(archive_url('CM',day))
+                  stock,=[r for r in archive_rows(raw,'CM',day,{'SctySrs','ISIN','LwPric','HghPric','TtlTradgVol'}) if r['FinInstrmId']=='2885' and r['SctySrs']=='EQ']
+                  print('DAY_CASH',day,[stock[k] for k in ('TckrSymb','ISIN','LwPric','HghPric','TtlTradgVol')],hashlib.sha256(raw).hexdigest(),flush=True)
+                  print('DAY_FO',day,futures_result(download(archive_url('FO',day)),day,stock['TckrSymb']),flush=True)
+                  print('DAY_ACTIONS',day,actions_result(download(actions_url(day,stock['TckrSymb'])),day,stock['TckrSymb'],stock['ISIN']),flush=True)
               except Exception as exc:
-                  print(kind, type(exc).__name__, str(exc)[:200], flush=True)
-          def cash():
-              raw=download(archive_url('CM',day))
-              found=[row for row in archive_rows(raw,'CM',day,{'ISIN','SctySrs','FinInstrmNm'}) if row['FinInstrmId']=='2885' and row['SctySrs']=='EQ']
-              return dict(identity=[(r['TckrSymb'],r['ISIN'],r['FinInstrmNm']) for r in found],sha256=hashlib.sha256(raw).hexdigest())
-          record('PUBLIC_CASH', cash)
-          record('PUBLIC_FUTURES', lambda: futures_result(download(archive_url('FO',day)),day,'RELIANCE'))
-          record('PUBLIC_ACTIONS', lambda: actions_result(download(actions_url(day,'RELIANCE')),day,'RELIANCE','INE002A01018'))
-          def master():
-              from urllib.request import urlopen
-              url='https://nsearchives.nseindia.com/content/cm/NSE_CM_security_20112026.csv.gz'
-              with urlopen(url,timeout=10) as r: raw=r.read(8000000)
-              with gzip.open(io.BytesIO(raw),'rt',encoding='utf-8-sig') as f:
-                  reader=csv.DictReader(f)
-                  names=reader.fieldnames
-                  rows=[r for r in reader if r.get('TckrSymb')=='RELIANCE' and r.get('SctySrs')=='EQ']
-              return {'columns':names,'match':[r for r in rows[:1]],'sha256':hashlib.sha256(raw).hexdigest()}
-          record('PUBLIC_MASTER',master)
-          def annex():
-              from urllib.request import urlopen
-              from xml.etree import ElementTree as ET
-              import os,subprocess,tempfile
-              url='https://nsearchives.nseindia.com/content/circulars/CMTR73845.zip'
-              with urlopen(url,timeout=10) as r: raw=r.read(8000000)
-              results=[]
-              with zipfile.ZipFile(io.BytesIO(raw)) as z:
-                  print('ANNEX_MEMBERS',z.namelist())
-                  for name in z.namelist():
-                      if name.lower().endswith('.pdf'):
-                          with tempfile.NamedTemporaryFile(suffix='.pdf') as f:
-                              f.write(z.read(name));f.flush()
-                              txt=subprocess.check_output(['pdftotext','-layout',f.name,'-']).decode()
-                              lines=txt.splitlines()
-                              for i,line in enumerate(lines):
-                                  if any(word in line.lower() for word in ('rsvd','eligible','indicator','indicator value','field number','reserved','cas ')):
-                                      results.extend(lines[max(0,i-1):i+2])
-                      if name.lower().endswith('.xlsx'):
-                          with zipfile.ZipFile(io.BytesIO(z.read(name))) as x:
-                              for part in x.namelist():
-                                  if part.startswith('xl/') and part.endswith('.xml') and ('sharedStrings' in part or '/worksheets/sheet' in part):
-                                      root=ET.fromstring(x.read(part))
-                                      words=[n.text for n in root.iter() if n.tag.endswith('}t') and n.text]
-                                      for i,v in enumerate(words):
-                                          if any(word in v.lower() for word in ('rsvd','reserved','cas ','auction')):
-                                              results.extend(words[max(0,i-1):i+3])
-              return list(dict.fromkeys(results))[:90]
-          record('PUBLIC_ANNEX',annex)
+                  print('SOURCE_REVIEW',day,repr(exc),flush=True)
+          def inspect(path):
+              hosts=('nsearchives.nseindia.com','nsearchives.nseindia.in')
+              for host in hosts:
+                  url='https://'+host+'/content/'+path
+                  try:
+                      request=Request(url,headers={'User-Agent':'BharatSignal/1.0 (historical research)','Accept':'*/*'})
+                      with urlopen(request,timeout=15) as response:
+                          raw=response.read(6000000)
+                      print('NSE_ARCHIVE',url,len(raw),hashlib.sha256(raw).hexdigest(),flush=True)
+                      if path.endswith('.gz'):
+                          with gzip.open(io.BytesIO(raw),'rt',encoding='utf-8-sig') as f:
+                              reader=csv.DictReader(f)
+                              rows=[r for r in reader if 'RELIANCE' in (r.get('TckrSymb'),r.get('TradgSymb'),r.get('Symb'))]
+                              print('MASTER_FIELDS',reader.fieldnames,flush=True)
+                              print('MASTER_ROW',rows[:1],flush=True)
+                      else:
+                          with zipfile.ZipFile(io.BytesIO(raw)) as z:
+                              print('MEMBERS',z.namelist(),flush=True)
+                              for member in z.namelist():
+                                  if member.lower().endswith('.pdf'):
+                                      with tempfile.NamedTemporaryFile(suffix='.pdf') as f:
+                                          f.write(z.read(member));f.flush()
+                                          lines=subprocess.check_output(['pdftotext','-layout',f.name,'-']).decode().splitlines()
+                                          for i,line in enumerate(lines):
+                                              if any(term in line.lower() for term in ('rsvd','reserved','cas eligible','field number','identifier','indicator for','cas indicator','mii security','clsgauctn')):
+                                                  print('ANNEX_TEXT',' '.join(lines[max(0,i-2):i+4]),flush=True)
+                                  if member.lower().endswith(('.xlsx','.xlsm')):
+                                      with zipfile.ZipFile(io.BytesIO(z.read(member))) as x:
+                                          for part in x.namelist():
+                                              if part=='xl/sharedStrings.xml' or part.startswith('xl/worksheets/sheet') and part.endswith('.xml'):
+                                                  words=[e.text for e in ET.fromstring(x.read(part)).iter() if e.tag.endswith('}t') and e.text]
+                                                  for i,word in enumerate(words):
+                                                      if any(term in word.lower() for term in ('rsvd','reserved','auction','cas indicator','cas eligible')):
+                                                          print('ANNEX_SHEET',words[max(0,i-2):i+4],flush=True)
+                      return
+                  except Exception as exc:
+                      print('PUBLIC_SOURCE_ERROR',url,repr(exc),flush=True)
+          with ThreadPoolExecutor(max_workers=2) as pool:
+              list(pool.map(inspect,('cm/NSE_CM_security_20112026.csv.gz','circulars/CMTR73845.zip')))
           PY
       - name: Compile data adapter
         run: python -m compileall -q insights patterns
