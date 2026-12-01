@@ -27,6 +27,13 @@ def install(source, target):
     scheduler_test=source/'tests'/'test_staged_scheduler.py'
     if scheduler_test.is_file():files.append(scheduler_test)
     files+=sorted(p for p in (source/'web'/'src').rglob('*') if p.suffix in ('.js','.css'))
+    # A locally customized manifest keeps its own dependency resolution.
+    lockfile=source/'web'/'package-lock.json'
+    if lockfile.is_file():
+        bundled_manifest=(source/'web'/'package.json').read_bytes().splitlines()
+        installed_manifest=(target/'web'/'package.json').read_bytes().splitlines()
+        if bundled_manifest==installed_manifest:
+            files.append(lockfile)
     plan=[(p,p.relative_to(source),target/p.relative_to(source)) for p in files]
     backup=target/'update_backups'/('fii-holdings-'+datetime.now().strftime('%Y%m%d-%H%M%S-%f'))
     backup.mkdir(parents=True,exist_ok=False)

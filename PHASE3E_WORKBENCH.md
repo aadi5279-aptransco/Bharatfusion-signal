@@ -107,10 +107,10 @@ background updates. The form displays the status of your specific report.
 7. **Corporate actions** checks the dated NSE EQ ex-date query using the matched ticker and ISIN. A matching filing needs adjustment review. An empty query is recorded as such. Loading an action does not establish its announcement time or Dhan's price adjustment basis.
 8. Expand **Source record** to see the requested URL and SHA-256 of returned bytes when available. Each explicit attempt saves a small receipt in `research/nse_session_evidence.sqlite`. Reopening a report reads saved checks. **Download saved session checks** exports a small JSON with the latest receipt for each checked day. The selected date always precedes the holdout, and NSE end-of-day evidence is for retrospective research. There is no call to Dhan or automatic training.
 
-To check a downloaded JSON privately in CMD from the installed application folder, run:
+To check a downloaded JSON privately in CMD from the installed application folder, replace the example filename with your downloaded report and run:
 
 ```bat
-.venv\Scripts\python.exe -m insights.alpha.report_check "%USERPROFILE%\Downloads\research-95150c6c.json"
+.venv\Scripts\python.exe -m insights.alpha.report_check "%USERPROFILE%\Downloads\research-example.json"
 ```
 
 The summary checks the saved report ID, counts, review references and the timing of chart excerpts. It groups matching five-minute bars across overlapping excerpts before summing volume and flags conflicting copies. Only the candles represented by detections can be reconstructed from an export. A consistent export can still contain weak pattern labels. Review notes are separate from the content hash. This command does not contact a server.
