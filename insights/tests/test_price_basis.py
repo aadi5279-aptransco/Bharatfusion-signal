@@ -21,7 +21,7 @@ ISIN = 'INE000A01012'
 
 def receipt(day):
     return dict(report_id=RID, dataset_id=DID, session_date=day, receipt_id=day,
-                cash=dict(ticker='EXAMPLE', isin=ISIN, series='EQ', identity_match='EQ and ISIN',
+                cash=dict(status='BOUNDS_AGREE', ticker='EXAMPLE', isin=ISIN, series='EQ', identity_match='EQ and ISIN',
                           daily_low=100, daily_high=120, daily_volume=9000),
                 bars=dict(count=72, low=100, high=120, volume=6000),
                 cas_master=dict(grid=dict(expected=72, present=72, regular_close_ist='15:15',
