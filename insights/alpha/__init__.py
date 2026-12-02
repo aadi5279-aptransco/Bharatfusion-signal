@@ -3,10 +3,11 @@
 def health():
     return {
         'status': 'DATA VERIFICATION AND REPAIR — NO APPROVED MODEL',
-        'stage': '3I', 'champion': None, 'challenger': None,
+        'stage': '3J', 'champion': None, 'challenger': None,
         'orders_enabled': False, 'automatic_training': False,
         'fallback': 'Existing deterministic strategies remain unchanged',
-        'implemented': ['Historical rule, random-entry, passive-equity and Nifty comparisons with a separate-period logistic benchmark',
+        'implemented': ['Historical rule stress tests for costs, execution delay, size, ATR exits and dependence on individual trades or sessions',
+                        'Historical rule, random-entry, passive-equity and Nifty comparisons with a separate-period logistic benchmark',
                         'Historical equity replay against dated eligibility with simulated net outcomes',
                         'Exchange price-basis checks and dated intraday charges',
                         'Dated NSE EQ identity, CAS grid, traded-futures and ex-date checks for saved research sessions','Holdout-excluded snapshot pattern replay and append-only human review','Published NSE equity holidays and explicit fresh-source repair','Read-only snapshot coverage and provenance audit','On-demand Dhan research snapshots with hashes and quarantine',
@@ -19,7 +20,7 @@ def health():
         'blocked_by': ['Point-in-time corporate-action and universe verification',
                        'Dated instrument eligibility and cost schedules',
                        'Historical dataset provenance approval'],
-        'pending': ['Broader samples, advanced challengers and performance stress tests',
+        'pending': ['Multi-security validation, regime coverage and challenger model stress tests',
                     'CPCV, calibration and conformal uncertainty',
                     'Advanced model benchmarking and failure analysis',
                     'Paper-forward champion/challenger promotion and rollback'],

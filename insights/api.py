@@ -7,6 +7,10 @@ from insights.config import IST,API_BIND
 from insights.service import InsightsService,DISCLAIMER
 
 
+def _content_id(value):
+    return isinstance(value, str) and len(value) == 64 and all(c in '0123456789abcdef' for c in value)
+
+
 def create_app(service=None):
     from flask import Flask,request,jsonify,send_from_directory
     path=Path(__file__).resolve().parent.parent/'web'/'dist'
@@ -133,7 +137,7 @@ def create_app(service=None):
         from insights.alpha.workbench import WorkbenchStore
         if not research_local():
             return jsonify(error='Local same-origin requests only'), 403
-        if len(report_id) != 64 or any(c not in '0123456789abcdef' for c in report_id):
+        if not _content_id(report_id):
             return jsonify(error='Invalid report ID.'), 400
         if request.method in ('GET', 'HEAD'):
             try:
@@ -218,8 +222,11 @@ def create_app(service=None):
         if not research_local():
             return jsonify(error='Local same-origin requests only.'),403
         if request.method!='POST':
+            receipt = request.args.get('receipt')
+            if receipt is not None and not _content_id(receipt):
+                return jsonify(error='Invalid benchmark receipt.'),400
             try:
-                result=saved(report_id)
+                result=saved(report_id) if receipt is None else saved(report_id, receipt_id=receipt)
                 if request.args.get('download')=='1':
                     result={k:result[k] for k in ('export_type','comparison','inputs_changed')}
                 return jsonify(result),200,{'Cache-Control':'no-store'}
@@ -231,7 +238,7 @@ def create_app(service=None):
         if not isinstance(body,dict) or set(body)!={'reference_report_id'}:
             return jsonify(error='Provide the earlier report ID, or null for a single report.'),400
         reference=body['reference_report_id']
-        if reference is not None and (not isinstance(reference,str) or len(reference)!=64 or any(c not in '0123456789abcdef' for c in reference)):
+        if reference is not None and not _content_id(reference):
             return jsonify(error='Invalid earlier report ID.'),400
         if not evidence_lock.acquire(blocking=False):
             return jsonify(error='Another historical check is in progress. Retry when it finishes.'),409
@@ -241,6 +248,37 @@ def create_app(service=None):
             return jsonify(error=str(exc)),400
         except (OSError,sqlite3.Error):
             return jsonify(error='Could not read or save the historical comparison.'),503
+        finally:
+            evidence_lock.release()
+
+    @app.route('/api/v1/market-insights/research/report/<report_id>/stress', methods=['GET','POST'])
+    def report_stress(report_id):
+        from insights.alpha.report_stress import run, saved
+        if not research_local():
+            return jsonify(error='Local same-origin requests only.'), 403
+        if not _content_id(report_id):
+            return jsonify(error='Invalid report ID.'), 400
+        if request.method != 'POST':
+            receipt = request.args.get('receipt')
+            if receipt is not None and not _content_id(receipt):
+                return jsonify(error='Invalid stress report receipt.'), 400
+            try:
+                return jsonify(saved(report_id, receipt)), 200, {'Cache-Control':'no-store'}
+            except ValueError as exc:
+                return jsonify(error=str(exc)), 400
+            except (OSError, sqlite3.Error):
+                return jsonify(error='The saved stress test could not be opened.'), 503
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict) or set(body) != {'benchmark_id'} or not _content_id(body['benchmark_id']):
+            return jsonify(error='Select one saved benchmark comparison.'), 400
+        if not evidence_lock.acquire(blocking=False):
+            return jsonify(error='Another historical check is running. Retry when it finishes.'), 409
+        try:
+            return jsonify(run(report_id, body['benchmark_id'])), 200, {'Cache-Control':'no-store'}
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 400
+        except (OSError, sqlite3.Error):
+            return jsonify(error='Could not read the local evidence or save the stress test.'), 503
         finally:
             evidence_lock.release()
 

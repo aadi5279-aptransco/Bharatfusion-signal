@@ -54,12 +54,22 @@ class EvidenceStore:
                 query = ('SELECT id,payload FROM checks WHERE rowid IN '
                          '(SELECT MAX(rowid) FROM checks WHERE report=? GROUP BY day) ORDER BY day')
             rows = db.execute(query,(report_id,)).fetchall()
-        receipts = []
-        for key, encoded in rows:
-            if sha256(encoded.encode()).hexdigest() != key:
-                raise ValueError('Saved evidence failed its integrity check.')
-            receipts.append(dict(json.loads(encoded), receipt_id=key))
-        return receipts
+        return [self._decode(key, encoded) for key, encoded in rows]
+
+    @staticmethod
+    def _decode(key, encoded):
+        if sha256(encoded.encode()).hexdigest() != key:
+            raise ValueError('Saved evidence failed its integrity check.')
+        return dict(json.loads(encoded), receipt_id=key)
+
+    def read_receipt(self, report_id, key):
+        """Export the exact version displayed, even if a newer run finishes in another tab."""
+        if self.path.is_file():
+            with closing(sqlite3.connect(self.path.resolve().as_uri()+'?mode=ro', uri=True, timeout=8)) as db:
+                row = db.execute('SELECT payload FROM checks WHERE report=? AND id=?', (report_id, key)).fetchone()
+            if row is not None:
+                return self._decode(key, row[0])
+        raise ValueError('This receipt was not found for the selected report.')
 
 
 def session_grid(day, close_minute, observed, manifest, cutoff):
