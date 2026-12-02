@@ -46,3 +46,20 @@ class DatedNSEFiles(unittest.TestCase):
                     self.assertEqual(share_factor(bonus[0]['purpose']), Fraction(2))
                 print('NSE_ACTION_WINDOW '+json.dumps(dict(start=start.isoformat(), end=end.isoformat(),
                       events=result['events'], sha256=hashlib.sha256(raw).hexdigest())), flush=True)
+
+    def test_dated_equity_eligibility_inputs(self):
+        import csv, gzip, io
+        from datetime import timedelta
+        for n in (18, 19, 20):
+            day = date(2026, 11, n)
+            prior = day - timedelta(days=1)
+            raw = download(master_url(day))
+            row = next(r for r in csv.DictReader(io.StringIO(gzip.decompress(raw).decode('utf-8-sig')))
+                       if (r['FinInstrmId'], r['SctySrs']) == ('2885', 'EQ'))
+            print('PUBLIC_EQUITY_MASTER '+json.dumps(dict(date=str(day), row=row)), flush=True)
+            url = 'https://nsearchives.nseindia.com/archives/equities/mkt/REG1_IND' + prior.strftime('%d%m%y') + '.csv'
+            reg = download(url)
+            lines = reg.decode('utf-8-sig').splitlines()
+            selected = [line for line in lines if 'INE002A01018' in line or ',RELIANCE,' in line]
+            print('PUBLIC_SURVEILLANCE '+json.dumps(dict(date=str(prior), headers=lines[:2], matched=selected[:2], sha256=hashlib.sha256(reg).hexdigest())), flush=True)
+            self.assertTrue(selected)
