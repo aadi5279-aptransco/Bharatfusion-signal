@@ -129,14 +129,18 @@ def cash_result(raw, day, item, bars):
     low, high, volume = (number(row[k]) for k in ('LwPric', 'HghPric', 'TtlTradgVol'))
     if not 0 < low <= high or volume <= 0 or not volume.is_integer():
         raise SourceError('The dated cash row has no usable traded range or total volume.')
-    issues = []
-    if bars['low'] < low or bars['high'] > high:
-        issues.append('Saved prices extend outside the exchange daily low or high.')
-    if bars['volume'] > volume:
-        issues.append('Saved intraday volume exceeds the exchange whole-day volume.')
-    return dict(status='BOUNDS_CONFLICT' if issues else 'BOUNDS_AGREE', issues=issues,
-                identity_match=matched, ticker=ticker, isin=isin, series='EQ',
+    cash = dict(identity_match=matched, ticker=ticker, isin=isin, series='EQ',
                 daily_low=low, daily_high=high, daily_volume=int(volume))
+    return compare_cash_bounds(cash, bars)
+
+
+def compare_cash_bounds(cash, bars):
+    issues = []
+    if bars['low'] < cash['daily_low'] or bars['high'] > cash['daily_high']:
+        issues.append('Saved prices extend outside the exchange daily low or high.')
+    if bars['volume'] > cash['daily_volume']:
+        issues.append('Saved intraday volume exceeds the exchange whole-day volume.')
+    return dict(cash, status='BOUNDS_CONFLICT' if issues else 'BOUNDS_AGREE', issues=issues)
 
 
 def master_url(day):

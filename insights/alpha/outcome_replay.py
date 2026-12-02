@@ -2,6 +2,7 @@
 from collections import Counter
 from dataclasses import asdict, replace
 from datetime import time, timedelta
+from math import isclose
 from statistics import mean
 
 from patterns import Bar, Context, PatternConfig, scan
@@ -38,6 +39,10 @@ def replay_bars(rows, day, rules, close_ist):
         start, closed = timestamp(row['time']), timestamp(row['closed_at'])
         if start != opening+i*step or closed != start+step or row['volume'] <= 0:
             raise ValueError('The saved candles have a gap, duplicate or unusable volume.')
+        tick = rules['tick']
+        if any(not isclose(row[k]/tick,round(row[k]/tick),rel_tol=0,abs_tol=1e-4)
+               for k in ('open','high','low','close')):
+            raise ValueError('Saved prices are off the dated NSE tick grid.')
         touched = row['low'] <= rules['lower'] or row['high'] >= rules['upper']
         bars.append(Bar(start, closed, row['open'], row['high'], row['low'], row['close'],
                         row['volume'], circuit_locked=touched))

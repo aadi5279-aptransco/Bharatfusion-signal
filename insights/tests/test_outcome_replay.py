@@ -157,7 +157,8 @@ class OutcomeTests(unittest.TestCase):
 
     def test_grid_circuit_and_untraded_fill(self):
         rows=session_rows()
-        for invalid in [rows[:-1], rows[:4]+[rows[3]]+rows[5:], [dict(rows[0],volume=0)]+rows[1:]]:
+        for invalid in [rows[:-1], rows[:4]+[rows[3]]+rows[5:], [dict(rows[0],volume=0)]+rows[1:],
+                        [dict(rows[0],high=131.02)]+rows[1:]]:
             with self.assertRaises(ValueError):replay_bars(invalid,DAY,RULES,'15:15')
         bars = replay_bars(rows,DAY,dict(RULES,upper=131),'15:15')
         self.assertTrue(bars[0].circuit_locked)
@@ -202,6 +203,33 @@ class OutcomeTests(unittest.TestCase):
             kw['fetch'].reset_mock()
             self.assertEqual(run_day(rid,DAY,**kw)['status'],'REPLAY_BLOCKED')
             kw['fetch'].assert_not_called()
+
+    def test_failed_retry_then_success_reopens_the_original_success(self):
+        with TemporaryDirectory() as tmp:
+            rid,kw=install_fixture(Path(tmp))
+            original=run_day(rid,DAY,**kw)
+            kw['fetch']=Mock(side_effect=SourceError('Temporary failure'))
+            blocked=run_day(rid,DAY,**kw)
+            self.assertEqual(kw['output'].latest(rid),[blocked])
+            kw['fetch']=public_source
+            restored=run_day(rid,DAY,**kw)
+            self.assertEqual(original,restored)
+            self.assertEqual(kw['output'].latest(rid),[restored])
+            with closing(sqlite3.connect(kw['output'].path)) as db:
+                self.assertEqual(db.execute('SELECT COUNT(*) FROM checks').fetchone()[0],2)
+
+    def test_legacy_receipts_read_and_migrate_without_changes(self):
+        with TemporaryDirectory() as tmp:
+            rid,kw=install_fixture(Path(tmp))
+            path=kw['sessions'].path
+            original=kw['sessions'].latest(rid)
+            with closing(sqlite3.connect(path)) as db, db:
+                db.execute('DROP TABLE current_check')
+            self.assertEqual(kw['sessions'].latest(rid),original)
+            copy=dict(original[0],session_date='2026-11-19')
+            copy.pop('receipt_id')
+            second=kw['sessions'].save(copy)
+            self.assertEqual(kw['sessions'].latest(rid),original+[second])
 
     def test_api_local_read_only_and_date_validation(self):
         from insights.api import create_app

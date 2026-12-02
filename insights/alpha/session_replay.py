@@ -46,7 +46,12 @@ def run_day(report_id, day, *, reports=None, datasets=None, sessions=None, outpu
         return output.save(result)
     receipts = [r for r in sessions.latest(report_id) if r['session_date']==day and r['dataset_id']==dataset_id]
     receipt = receipts[0] if receipts else None
-    if not receipt or any(receipt.get(k,{}).get('status')=='UNAVAILABLE' for k in ('cash','cas_master','corporate_actions')):
+    grid = receipt.get('cas_master',{}).get('grid',{}) if receipt else {}
+    # Earlier receipts measured only the 72-bar common window on some 75-bar days.
+    old_short_window = (grid.get('regular_close_ist')=='15:30' and grid.get('present')==75
+                        and receipt['bars']['count']==72)
+    if not receipt or old_short_window or any(receipt.get(k,{}).get('status')=='UNAVAILABLE'
+                                               for k in ('cash','cas_master','corporate_actions')):
         receipt = verify_day(report_id, day, reports=reports, datasets=datasets, evidence=sessions, fetch=fetch)
     result['session_receipt'] = receipt['receipt_id']
     cash = receipt['cash']

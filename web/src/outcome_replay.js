@@ -39,7 +39,7 @@ export default function OutcomeReplay({reportId, day, request}) {
         h('div',null,h('p',null,run.confirmed_closes+' confirmed signal times · '+run.resolved+' simulated trades · Net after estimated charges '+money(run.net_inr)),
           !run.confirmed_closes && h('p',null,'No pattern met the confirmation rules for this session.'),
           run.outcomes?.length>0 && h('div',{style:{overflowX:'auto'}},h('table',null,
-            h('thead',null,h('tr',null,...['Signal IST','Patterns','Direction','Entry IST','Entry','Stop','Target','Exit IST','Exit','Outcome','Charges','Net'].map(v=>h('th',{key:v},v)))),
+            h('thead',null,h('tr',null,...['Signal IST','Patterns','Direction','Entry IST','Entry','Stop','Target','Exit bar close IST','Exit','Outcome','Charges','Net'].map(v=>h('th',{key:v},v)))),
             h('tbody',null,...run.outcomes.map(r=>h('tr',{key:r.known_at},...[
               clock(r.known_at),r.patterns.join(', '),r.direction,clock(r.start),money(r.entry),money(r.stop),money(r.target),
               clock(r.end),money(r.exit),reasons[r.outcome||r.status]||r.status,money(r.fees_inr),money(r.net_inr)
