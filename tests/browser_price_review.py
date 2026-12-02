@@ -53,6 +53,13 @@ def run():
         setup.enter_context(patch(bench+'replay_store',return_value=replay_inputs['output']))
         setup.enter_context(patch(bench+'benchmark_store',return_value=EvidenceStore(directory/'bench.sqlite')))
         benchmark_sources=setup.enter_context(patch(bench+'download',side_effect=sources))
+        stress='insights.alpha.report_stress.'
+        setup.enter_context(patch(stress+'WorkbenchStore',return_value=reports))
+        setup.enter_context(patch(stress+'DatasetStore',return_value=replay_inputs['datasets']))
+        setup.enter_context(patch(stress+'EvidenceStore',return_value=sessions))
+        setup.enter_context(patch(stress+'replay_store',return_value=replay_inputs['output']))
+        setup.enter_context(patch(stress+'benchmark_store',return_value=EvidenceStore(directory/'bench.sqlite')))
+        setup.enter_context(patch(stress+'stress_store',return_value=EvidenceStore(directory/'stress.sqlite')))
         app = create_app(Mock())
 
         @app.before_request
@@ -113,6 +120,18 @@ def run():
             comparison=json.loads(benchmark_file.value.path().read_text())['comparison']
             assert comparison['report_id']==replay_id and comparison['mode']=='SINGLE_REPORT_DIAGNOSTIC'
             assert comparison['random']['paths']==64 and comparison['holdout_evaluated'] is False
+            page.get_by_role('button',name='Run stress tests').click()
+            expect(page.get_by_text('Stress test saved.',exact=True)).to_be_visible()
+            expect(page.get_by_role('rowheader',name='Double charges',exact=True).first).to_be_visible()
+            page.get_by_text('Session results and concentration',exact=True).click()
+            expect(page.get_by_role('columnheader',name='Net excluding this session')).to_be_visible()
+            page.get_by_text('Gains and losses on completed trades',exact=True).click()
+            page.get_by_label('Group results by').select_option('patterns')
+            with page.expect_download() as stress_file:
+                page.get_by_text('Download stress report',exact=True).click()
+            result=json.loads(stress_file.value.path().read_text())['stress_report']
+            assert result['benchmark_id']==comparison['receipt_id'] and result['preset_count']==12
+            assert result['scenarios'][0]['net_inr']==comparison['rule']['net_inr']
             page.reload()
             page.get_by_role('button',name='Model Health').click()
             page.get_by_text('Saved reports',exact=True).click()
@@ -129,12 +148,13 @@ def run():
             page.get_by_role('button',name='Open '+replay_id[:8]).click()
             expect(page.get_by_role('cell',name='Stop',exact=True)).to_be_visible()
             expect(page.get_by_text('Single-report diagnostic',exact=False)).to_be_visible()
+            expect(page.get_by_text('Download stress report',exact=True)).to_be_visible()
             assert benchmark_sources.call_count==2
             assert archives.call_count==2
             fetch.assert_called_once()
             assert not errors, errors
             browser.close()
-        print('Production UI passed. Price review, two-leg charges, missing replay preparation, simulated stop, benchmark comparison, downloads and refresh all verified.')
+        print('Production UI passed. Verified price reviews, replay, benchmarks, stress scenarios, breakdowns, exact receipt downloads and offline reopen.')
 
 
 if __name__=='__main__':

@@ -159,23 +159,30 @@ def run(report_id,reference_report_id=None,*,reports=None,datasets=None,sessions
     return output.save(summary)
 
 
-def saved(report_id):
+def inputs_changed(result, instrument, reports, datasets, sessions, replays):
+    try:
+        protect_dates(result['days']+result['reference_days'],instrument,reports,datasets)
+    except ValueError:
+        return True
+    for key,days in result['input_receipts'].items():
+        records=cached_inputs(key,sessions)
+        outcomes=cached_inputs(key,replays)
+        if any(outcomes.get(d,{}).get('receipt_id')!=ids['replay'] or
+               records.get(d,{}).get('receipt_id')!=ids['session'] for d,ids in days.items()):
+            return True
+    return False
+
+
+def saved(report_id, *, receipt_id=None):
     reports=WorkbenchStore()
     report=reports.read(report_id)
-    results=benchmark_store().latest(report_id)
-    result=results[-1] if results else None
-    changed=False
-    if result:
-        try:
-            protect_dates(result['days']+result['reference_days'],report['instrument'],reports,DatasetStore())
-        except ValueError:
-            changed=True
-        for key,days in result['input_receipts'].items():
-            sessions=cached_inputs(key,EvidenceStore())
-            replays=cached_inputs(key,replay_store())
-            if any(replays.get(d,{}).get('receipt_id')!=ids['replay'] or
-                   sessions.get(d,{}).get('receipt_id')!=ids['session'] for d,ids in days.items()):
-                changed=True
+    store=benchmark_store()
+    if receipt_id is None:
+        results=store.latest(report_id)
+        result=results[-1] if results else None
+    else:
+        result=store.read_receipt(report_id,receipt_id)
+    changed=bool(result and inputs_changed(result,report['instrument'],reports,DatasetStore(),EvidenceStore(),replay_store()))
     options=[{'report_id':r['report_id'],'symbol':r['instrument']['symbol'],'holdout_start':r['holdout_start']}
              for r in reports.inventory() if r['report_id']!=report_id and
              r['instrument'].get('id')==report['instrument'].get('id') and r['holdout_start']<report['holdout_start']]

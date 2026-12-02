@@ -153,7 +153,38 @@ def inspect_evidence(export):
                 result='REVIEW' if issues else 'CONSISTENT_RECEIPTS' if records else 'NO_SAVED_RECEIPTS')
 
 
+def inspect_stress(export):
+    from insights.alpha.replay_stress import SCENARIOS, VERSION
+    record = export.get('stress_report')
+    kind = 'REPLAY_STRESS_TEST'
+    if record is None:
+        return dict(export_type=kind, report_id=None, receipts={}, issues={}, result='NO_SAVED_RECEIPTS')
+    if not isinstance(record, dict) or record.get('version') != VERSION:
+        raise ValueError('Unrecognised stress test version.')
+    issues = {}
+    if digest({k:v for k,v in record.items() if k!='receipt_id'}) != record.get('receipt_id'):
+        issues['Stress test content differs from its saved hash'] = 1
+    if any(record.get(k) is not False for k in ('training_allowed','holdout_evaluated','promotion_allowed')):
+        issues['Unexpected stress test permission flags'] = 1
+    days = record['days']
+    if (not days or sorted(set(days)) != days or days[-1] != record['session_date'] or
+            days[-1] >= timestamp(record['holdout_start']).date().isoformat() or
+            set(days) != set(record['input_receipts']) or [s['date'] for s in record['sessions']] != days):
+        issues['Research dates disagree with the saved session evidence or holdout'] = 1
+    if [s['key'] for s in record['scenarios']] != [s.key for s in SCENARIOS]:
+        issues['Preset scenarios differ from the registered stress test'] = 1
+    if any(s.get('unresolved',0) and s.get('net_inr') is not None for s in record['scenarios']):
+        issues['Full-period net reported for unresolved fills'] = 1
+    if export.get('inputs_changed'):
+        issues['Saved benchmark inputs have changed'] = 1
+    return dict(export_type=kind, report_id=record['report_id'], benchmark_id=record['benchmark_id'], issues=issues,
+                receipts={record['session_date']:record.get('receipt_id')},
+                result='REVIEW' if issues else 'CONSISTENT_RECEIPTS')
+
+
 def inspect_export(export):
+    if isinstance(export,dict) and export.get('export_type')=='REPLAY_STRESS_TEST':
+        return inspect_stress(export)
     if isinstance(export,dict) and export.get('export_type')=='RESEARCH_BENCHMARK':
         record=export.get('comparison')
         if record is None:
@@ -163,7 +194,7 @@ def inspect_export(export):
         issues={}
         if digest({k:v for k,v in record.items() if k!='receipt_id'})!=record.get('receipt_id'):
             issues['Benchmark content differs from its receipt hash']=1
-        if record['holdout_evaluated'] is not False or record['promotion_allowed'] is not False:
+        if any(record.get(k) is not False for k in ('holdout_evaluated','training_allowed','promotion_allowed')):
             issues['Unexpected benchmark permission flags']=1
         for dates,cutoff in ((record['days'],record['holdout_start']),(record['reference_days'],record['reference_holdout_start'])):
             if dates and (not cutoff or any(d>=timestamp(cutoff).date().isoformat() for d in dates)):
@@ -190,6 +221,15 @@ def compare_exports(previous, current):
             delta['comparison'] = 'NO_SAVED_RECEIPTS'
         elif first['report_id'] != last['report_id']:
             delta['comparison'] = 'DIFFERENT_RESEARCH_REPORT'
+        elif {old_type,new_type} == {'REPLAY_STRESS_TEST','RESEARCH_BENCHMARK'}:
+            from insights.alpha.report_stress import matches_account
+            benchmark, stress = (previous,current) if old_type=='RESEARCH_BENCHMARK' else (current,previous)
+            comparison, test = benchmark['comparison'], stress['stress_report']
+            match = (test['benchmark_id']==comparison['receipt_id'] and test['days']==comparison['days']
+                     and test['dataset_id']==comparison['dataset_id'] and test['holdout_start']==comparison['holdout_start']
+                     and test['input_receipts']==comparison['input_receipts'][test['report_id']]
+                     and matches_account(test['scenarios'][0],comparison['rule']))
+            delta['comparison'] = 'MATCHING_BENCHMARK' if match else 'MISMATCHED_BENCHMARK'
         elif old_type != new_type:
             delta['comparison'] = 'DIFFERENT_EXPORT_TYPES_FOR_SAME_REPORT'
         else:
@@ -234,7 +274,7 @@ def main():
     except (OSError, KeyError, TypeError, ValueError, AttributeError) as exc:
         parser.exit(2, 'Report could not be checked: ' + str(exc) + '\n')
     print(json.dumps(result, indent=2))
-    return 1 if result.get('issues') or result.get('comparison') == 'INCONSISTENT_EXPORT' else 0
+    return 1 if result.get('issues') or result.get('comparison') in ('INCONSISTENT_EXPORT','MISMATCHED_BENCHMARK') else 0
 
 
 if __name__ == '__main__':

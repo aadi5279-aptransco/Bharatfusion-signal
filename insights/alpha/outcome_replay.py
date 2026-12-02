@@ -64,10 +64,12 @@ def candidates(bars, tick):
                       rule_score=max(p.score for p in fresh))
 
 
-def simulate(bars, rules, *, signals=None):
+def simulate(bars, rules, *, signals=None, quantity=QUANTITY, config=LABELS, entry_delay_bars=0):
     tick, lot = rules['tick'], rules['lot']
-    if QUANTITY % lot:
+    if type(quantity) is not int or quantity <= 0 or quantity % lot:
         raise ValueError('The simulated share quantity must be divisible by the dated board lot.')
+    if type(entry_delay_bars) is not int or entry_delay_bars not in (0, 1):
+        raise ValueError('Use the next open or one additional five-minute bar of entry delay.')
     busy_until = None
     rows = []
     counts = Counter()
@@ -76,7 +78,8 @@ def simulate(bars, rules, *, signals=None):
         item = dict(decision)
         signal = bars[i].closed_at
         final_close = signal.replace(hour=EXIT_BY.hour, minute=EXIT_BY.minute, second=0, microsecond=0)
-        remaining = (final_close-signal)//timedelta(minutes=5)
+        fill_clock = signal + timedelta(minutes=5*entry_delay_bars)
+        remaining = (final_close-fill_clock)//timedelta(minutes=5)
         if item['direction']=='CONFLICT':
             state = 'OPPOSITE_SIGNALS'
         elif remaining < 1:
@@ -87,22 +90,24 @@ def simulate(bars, rules, *, signals=None):
             prefix = bars[:i+1]
             atr = atr_series(prefix, PATTERNS.atr_period)[-1]
             side = 1 if item['direction']=='BUY' else -1
-            candidate = Candidate(item['known_at'], signal, side, atr, QUANTITY, tick,
+            # A delayed order keeps the original signal, ATR and known volume.
+            candidate = Candidate(item['known_at'], fill_clock, side, atr, quantity, tick,
                                   mean(b.volume for b in prefix[-PATTERNS.volume_period:]), True, lot)
-            horizon = min(remaining, LABELS.horizon)
-            result = label(candidate, bars[i+1:i+1+horizon], TARIFF, final_close, replace(LABELS, horizon=horizon))
+            horizon = min(remaining, config.horizon)
+            first = i + 1 + entry_delay_bars
+            result = label(candidate, bars[first:first+horizon], TARIFF, final_close, replace(config, horizon=horizon))
             state = result['status']
             if state == 'RESOLVED' and not all(rules['lower'] < result[k] < rules['upper'] for k in ('entry','exit')):
                 state = 'OPERATING_RANGE_REVIEW'
             if state == 'RESOLVED':
                 item.update(result)
                 fees = money(result['fees']['entry']['total']+result['fees']['exit']['total'])
-                gross = money(side*(result['exit']-result['entry'])*QUANTITY)
-                item.update(fees_inr=fees, net_inr=money(gross-fees), gross_inr=gross, quantity=QUANTITY)
+                gross = money(side*(result['exit']-result['entry'])*quantity)
+                item.update(fees_inr=fees, net_inr=money(gross-fees), gross_inr=gross, quantity=quantity)
                 busy_until = timestamp(result['end'])
             elif state != 'REJECTED_CAPACITY':
                 # Unknown exit: reserve its whole possible window rather than reuse the position.
-                busy_until = signal+timedelta(minutes=5*horizon)
+                busy_until = fill_clock+timedelta(minutes=5*horizon)
         item['status'] = state
         counts[state] += 1
         rows.append(item)

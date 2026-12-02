@@ -1,4 +1,5 @@
 import React, {useEffect, useRef, useState} from 'react';
+import ReplayStress from './replay_stress.js';
 
 const h=React.createElement;
 const money=x=>x==null?'—':new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR'}).format(x);
@@ -39,6 +40,7 @@ export default function ResearchBenchmarks({reportId,request}){
   const [reference,setReference]=useState('');
   const [options,setOptions]=useState([]);
   const [result,setResult]=useState(null);
+  const [stale,setStale]=useState(false);
   const [needed,setNeeded]=useState([]);
   const [issues,setIssues]=useState([]);
   const [busy,setBusy]=useState(true);
@@ -52,6 +54,7 @@ export default function ResearchBenchmarks({reportId,request}){
       setOptions(s.references);
       if(s.comparison){
         setResult(s.comparison);
+        setStale(s.inputs_changed);
         setReference(s.comparison.reference_report_id||'');
         if(s.inputs_changed)setMessage('Saved inputs changed. Run the comparison again.');
       }
@@ -76,7 +79,7 @@ export default function ResearchBenchmarks({reportId,request}){
       const r=await request(path,{reference_report_id:reference||null});
       if(!active.current)return;
       setNeeded(r.needed||[]);setIssues(r.issues||[]);
-      if(r.status==='COMPARISON_SAVED'){setResult(r);setMessage('Comparison saved.');}
+      if(r.status==='COMPARISON_SAVED'){setResult(r);setStale(false);setMessage('Comparison saved.');}
       else setMessage(r.status==='REPLAY_INPUTS_NEEDED'?'Verified replays required for '+r.needed.map(x=>x.date).join(', '):'Comparison blocked.');
     }catch(e){if(active.current)setMessage(e.message);}
     finally{if(active.current)setBusy(false);}
@@ -89,5 +92,6 @@ export default function ResearchBenchmarks({reportId,request}){
     needed.length>0 && issues.length===0 && h('button',{type:'button',disabled:busy,onClick:()=>compare(true)},'Prepare missing replays and compare'),
     message && h('p',{role:'status'},message), ...issues.map((v,i)=>h('p',{key:i},v)),
     result && h(React.Fragment,null,h(Results,{r:result}),
-      h('a',{href:'/api/v1/market-insights/research/'+path+'?download=1',download:'benchmarks-'+reportId.slice(0,8)+'.json'},'Download benchmark comparison')));
+      h('a',{href:'/api/v1/market-insights/research/'+path+'?download=1&receipt='+result.receipt_id,download:'benchmarks-'+reportId.slice(0,8)+'.json'},'Download benchmark comparison'),
+      !stale && h(ReplayStress,{key:result.receipt_id,reportId,benchmarkId:result.receipt_id,request})));
 }

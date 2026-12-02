@@ -30,7 +30,7 @@ export default function ModelHealth({data={}}){
   }catch(ex){if(live.current)setMessage(ex.message);}finally{if(live.current)setBusy(false);}
  };
  return e('section',{className:'panel',style:{padding:24}},
-  e('h2',null,'Phase 3I · Model Health — research benchmarks'),
+  e('h2',null,'Phase 3J · Model Health — historical stress tests'),
   e('p',null,data.status||'Waiting for model health status…'),
   e('p',null,'No approved AI probabilities or performance statistics are available. Existing strategy signals are not AI-validated.'),
   e('p',null,'Champion: ',data.champion||'None',' · Automatic training: ',data.automatic_training?'Enabled':'Disabled'),
