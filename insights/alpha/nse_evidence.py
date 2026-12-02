@@ -29,13 +29,17 @@ class SourceError(ValueError):
     """Safe reason for a failed public-source check."""
 
 
+class MissingArchive(SourceError):
+    """An explicit exchange HTTP 404 for a particular dated file."""
+
+
 class PublicRedirect(HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         target = urlsplit(newurl)
         if target.scheme != 'https' or target.hostname not in PUBLIC_HOSTS:
             raise SourceError('The exchange redirected outside its public sites.')
         source_path = urlsplit(req.full_url).path
-        if source_path.endswith(('.zip', '.gz')) and source_path != target.path:
+        if source_path.endswith(('.zip', '.gz', '.csv')) and source_path != target.path:
             raise SourceError('The dated archive redirected to a different filename.')
         if source_path == urlsplit(ACTIONS).path:
             if target.path != source_path or sorted(parse_qsl(target.query)) != sorted(parse_qsl(urlsplit(req.full_url).query)):
@@ -52,6 +56,8 @@ def download(url):
             raw = response.read(limit + 1)
     except (OSError, HTTPException, URLError) as exc:
         code = getattr(exc, 'code', None)
+        if code == 404:
+            raise MissingArchive('NSE returned HTTP 404') from None
         raise SourceError('NSE returned HTTP ' + str(code) if code else 'NSE could not be reached.') from None
     if not raw or len(raw) > limit:
         raise SourceError('The exchange response was empty or exceeded the size limit.')
@@ -123,24 +129,26 @@ def cash_result(raw, day, item, bars):
     low, high, volume = (number(row[k]) for k in ('LwPric', 'HghPric', 'TtlTradgVol'))
     if not 0 < low <= high or volume <= 0 or not volume.is_integer():
         raise SourceError('The dated cash row has no usable traded range or total volume.')
-    issues = []
-    if bars['low'] < low or bars['high'] > high:
-        issues.append('Saved prices extend outside the exchange daily low or high.')
-    if bars['volume'] > volume:
-        issues.append('Saved intraday volume exceeds the exchange whole-day volume.')
-    return dict(status='BOUNDS_CONFLICT' if issues else 'BOUNDS_AGREE', issues=issues,
-                identity_match=matched, ticker=ticker, isin=isin, series='EQ',
+    cash = dict(identity_match=matched, ticker=ticker, isin=isin, series='EQ',
                 daily_low=low, daily_high=high, daily_volume=int(volume))
+    return compare_cash_bounds(cash, bars)
+
+
+def compare_cash_bounds(cash, bars):
+    issues = []
+    if bars['low'] < cash['daily_low'] or bars['high'] > cash['daily_high']:
+        issues.append('Saved prices extend outside the exchange daily low or high.')
+    if bars['volume'] > cash['daily_volume']:
+        issues.append('Saved intraday volume exceeds the exchange whole-day volume.')
+    return dict(cash, status='BOUNDS_CONFLICT' if issues else 'BOUNDS_AGREE', issues=issues)
 
 
 def master_url(day):
     return f'{ARCHIVE}/cm/NSE_CM_security_{day:%d%m%Y}.csv.gz'
 
 
-def master_result(raw, cash, security_id):
-    # NSE/CMTR/73845 Annexure A, MII field ElgbltyClsgAuctnSsn.
-    # A ticker can have multiple series with distinct security IDs and flags.
-    fields = {'FinInstrmId', 'TckrSymb', 'SctySrs', 'ISIN', 'ElgbltyClsgAuctnSsn', 'DelFlg'}
+def master_rows(raw, security_id, required):
+    fields = {'FinInstrmId', 'TckrSymb', 'SctySrs', 'ISIN', 'DelFlg'} | required
     matches = []
 
     def lines(stream):
@@ -155,12 +163,18 @@ def master_result(raw, cash, security_id):
         with gzip.GzipFile(fileobj=io.BytesIO(raw)) as stream:
             reader = csv.DictReader(lines(stream))
             if not fields.issubset(reader.fieldnames or ()):
-                raise SourceError('The dated security master has no documented CAS field or identity columns.')
+                raise SourceError('The dated security master is missing required market or identity fields.')
             for r in reader:
                 if (r['FinInstrmId'], r['SctySrs']) == (security_id, 'EQ'):
                     matches.append(r)
     except (OSError, EOFError, UnicodeError, csv.Error, zlib.error) as exc:
         raise SourceError('The dated NSE security master could not be decoded.') from exc
+    return matches
+
+
+def master_result(raw, cash, security_id):
+    # NSE/CMTR/73845 Annexure A. Different series can have different CAS flags.
+    matches = master_rows(raw, security_id, {'ElgbltyClsgAuctnSsn'})
     if len(matches) != 1:
         return dict(status='IDENTITY_UNVERIFIED', reason='Expected one matching security ID in the EQ series of the dated master.')
     row = matches[0]

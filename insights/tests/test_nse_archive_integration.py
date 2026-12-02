@@ -46,3 +46,20 @@ class DatedNSEFiles(unittest.TestCase):
                     self.assertEqual(share_factor(bonus[0]['purpose']), Fraction(2))
                 print('NSE_ACTION_WINDOW '+json.dumps(dict(start=start.isoformat(), end=end.isoformat(),
                       events=result['events'], sha256=hashlib.sha256(raw).hexdigest())), flush=True)
+
+    def test_dated_equity_eligibility_inputs(self):
+        from insights.alpha.replay_eligibility import eligibility
+        identity = dict(ticker='RELIANCE',isin='INE002A01018')
+        expected_ranges = {18:(1230.3,1503.7), 19:(1226.7,1499.3), 20:(1238.1,1513.1)}
+        for n, price_range in expected_ranges.items():
+            day = date(2026,11,n)
+            with self.subTest(day=day):
+                result = eligibility(day, identity, '2885', download)
+                self.assertEqual(result['issues'], [], result)
+                self.assertEqual(result['source_date'], str(date(2026,11,n-1)))
+                master = result['master']
+                self.assertEqual((master['tick'],master['lot']),(.1,1))
+                self.assertEqual((master['lower'],master['upper']),price_range)
+                notice = result['surveillance']
+                self.assertEqual((notice['status'],notice['trading_status'],notice['flagged']),('SURVEILLANCE_CLEAR','A',{}))
+                print('NSE_REPLAY_ELIGIBILITY '+json.dumps(result),flush=True)

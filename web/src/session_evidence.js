@@ -1,3 +1,4 @@
+import OutcomeReplay from './outcome_replay.js';
 import {PriceBasis, CostPreview} from './price_basis.js';
 import React, {useEffect, useRef, useState} from 'react';
 const e = React.createElement;
@@ -84,6 +85,7 @@ export default function SessionEvidence({report, request}) {
    e(Check,{label:'Corporate actions.',result:receipt.corporate_actions}),
    e('a',{href:'/api/v1/market-insights/research/'+path,download:'nse-checks-'+report.report_id.slice(0,8)+'.json'},'Download saved session checks'),
    e('p',null,'These daily totals include exchange activity outside the regular continuous window.')) : null,
+  day ? e(OutcomeReplay,{key:report.report_id+'/'+day,reportId:report.report_id,day,request}) : null,
   e(PriceBasis,{key:report.report_id,report,receipts,request}),
   receipt?.cash?.identity_match ? e(CostPreview,{key:report.report_id+'/'+day,reportId:report.report_id,day,request}) : null);
 }

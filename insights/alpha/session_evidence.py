@@ -9,7 +9,7 @@ import sqlite3
 from insights.alpha.calendar import published_holiday
 from insights.alpha.datasets import DatasetStore, canonical
 from insights.alpha.nse_evidence import (actions_result, actions_url, archive_url,
-    cash_result, download, futures_result, master_result, master_url, source_result)
+    cash_result, compare_cash_bounds, download, futures_result, master_result, master_url, source_result)
 from insights.alpha.readiness import timestamp
 from insights.alpha.sessions import CAS_START, cash_session_bounds
 from insights.alpha.workbench import WorkbenchStore
@@ -25,12 +25,20 @@ class EvidenceStore:
         receipt_id = sha256(encoded.encode()).hexdigest()
         self.path.parent.mkdir(parents=True, exist_ok=True)
         with closing(sqlite3.connect(self.path, timeout=8)) as db, db:
+            db.execute('BEGIN IMMEDIATE')
             db.execute('CREATE TABLE IF NOT EXISTS checks (id TEXT PRIMARY KEY, report TEXT NOT NULL, day TEXT NOT NULL, payload TEXT NOT NULL)')
             db.execute('CREATE INDEX IF NOT EXISTS checks_by_report ON checks(report, day)')
             for action in ('UPDATE', 'DELETE'):
                 db.execute(f"CREATE TRIGGER IF NOT EXISTS no_check_{action} BEFORE {action} ON checks BEGIN SELECT RAISE(ABORT,'immutable evidence'); END")
+            if not db.execute("SELECT 1 FROM sqlite_master WHERE name='current_check' AND type='table'").fetchone():
+                db.execute('CREATE TABLE current_check (report TEXT, day TEXT, receipt TEXT NOT NULL, PRIMARY KEY(report,day))')
+                db.execute('INSERT INTO current_check SELECT report,day,id FROM checks '
+                           'WHERE rowid IN (SELECT MAX(rowid) FROM checks GROUP BY report,day)')
             db.execute('INSERT OR IGNORE INTO checks VALUES (?,?,?,?)',
                        (receipt_id, result['report_id'], result['session_date'], encoded))
+            db.execute('INSERT INTO current_check VALUES (?,?,?) ON CONFLICT(report,day) DO UPDATE '
+                       'SET receipt=excluded.receipt WHERE receipt<>excluded.receipt',
+                       (result['report_id'], result['session_date'], receipt_id))
         return dict(result, receipt_id=receipt_id)
 
     def latest(self, report_id):
@@ -39,9 +47,13 @@ class EvidenceStore:
         with closing(sqlite3.connect(self.path.resolve().as_uri()+'?mode=ro', uri=True, timeout=8)) as db:
             if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='checks'").fetchone():
                 return []
-            rows = db.execute('SELECT id,payload FROM checks WHERE rowid IN '
-                              '(SELECT MAX(rowid) FROM checks WHERE report=? GROUP BY day) ORDER BY day',
-                              (report_id,)).fetchall()
+            if db.execute("SELECT 1 FROM sqlite_master WHERE name='current_check' AND type='table'").fetchone():
+                query = ('SELECT c.id,c.payload FROM checks c JOIN current_check p ON c.id=p.receipt '
+                         'AND c.day=p.day AND c.report=p.report WHERE c.report=? ORDER BY c.day')
+            else:
+                query = ('SELECT id,payload FROM checks WHERE rowid IN '
+                         '(SELECT MAX(rowid) FROM checks WHERE report=? GROUP BY day) ORDER BY day')
+            rows = db.execute(query,(report_id,)).fetchall()
         receipts = []
         for key, encoded in rows:
             if sha256(encoded.encode()).hexdigest() != key:
@@ -80,7 +92,7 @@ def verify_day(report_id, day_text, *, reports=None, datasets=None, evidence=Non
         raise ValueError('A matching NSE cash five-minute snapshot on a regular research date is required.')
     early, late, _, _ = cash_session_bounds(item, day)
     observed = set()
-    selected = []
+    common, full = [], []
     for row in data['rows']:
         start = timestamp(row['time'])
         if start.date() != day:
@@ -88,13 +100,18 @@ def verify_day(report_id, day_text, *, reports=None, datasets=None, evidence=Non
         close = timestamp(row['closed_at'])
         if close < cutoff and close.date() == day:
             observed.add(start)
-            if start.hour*60+start.minute >= 555 and close.hour*60+close.minute <= early:
-                selected.append(row)
-    if not selected:
+            end_minute = close.hour*60 + close.minute
+            if start.hour*60+start.minute >= 555 and end_minute <= late:
+                full.append(row)
+                if end_minute <= early:
+                    common.append(row)
+    if not common:
         raise ValueError('No replayed candles are available for this date.')
-    bars = dict(count=len(selected), first=selected[0]['time'], last=selected[-1]['time'],
-                low=min(r['low'] for r in selected), high=max(r['high'] for r in selected),
-                volume=sum(r['volume'] for r in selected))
+    def extremes(selected):
+        return dict(count=len(selected), first=selected[0]['time'], last=selected[-1]['time'],
+                    low=min(r['low'] for r in selected), high=max(r['high'] for r in selected),
+                    volume=sum(r['volume'] for r in selected))
+    bars = extremes(common)
     fetch = fetch or download
     cash = source_result(archive_url('CM', day), lambda raw: cash_result(raw, day, item, bars), fetch)
     master = {'status': 'WAITING_FOR_CASH_IDENTITY'}
@@ -108,6 +125,9 @@ def verify_day(report_id, day_text, *, reports=None, datasets=None, evidence=Non
             master = {'status': 'BEFORE_CAS_START'}
         if 'eligible' in master or early == late:
             close_minute = early if master.get('eligible') or early == late else late
+            if close_minute > early and len(full) != len(common):
+                bars = extremes(full)
+                cash = compare_cash_bounds(cash,bars)
             master['grid'] = session_grid(day, close_minute, observed, data['manifest'], cutoff)
         future = source_result(archive_url('FO', day), lambda raw: futures_result(raw, day, ticker), fetch)
         actions = source_result(actions_url(day, ticker), lambda raw: actions_result(raw, day, ticker, cash['isin']), fetch)

@@ -82,6 +82,24 @@ class SessionEvidenceTests(unittest.TestCase):
         return verify_day(self.report_id, day, reports=self.reports, datasets=self.data,
                           evidence=self.evidence, fetch=self.fetch)
 
+    def test_full_non_cas_session_includes_the_last_three_bars(self):
+        data=self.data.read(self.dataset_id)
+        start=datetime.combine(DAY,datetime.min.time(),tzinfo=IST).replace(hour=9,minute=15)
+        step=timedelta(minutes=5)
+        data['rows']=[dict(time=(start+i*step).isoformat(),closed_at=(start+(i+1)*step).isoformat(),
+                           open=100,high=105 if i<72 else 108,low=98,close=100,volume=1000)
+                      for i in range(75)]
+        self.dataset_id=self.data.save(data)['dataset_id']
+        report=dict(self.reports.read(self.report_id),dataset_id=self.dataset_id)
+        self.report_id=self.reports.save(report)['report_id']
+        self.fetch.side_effect=[market_file('CM',[cash(HghPric='106')]),master_file('0'),
+                                market_file('FO',[future()]),b'[]']
+        verified=self.verify()
+        self.assertEqual(verified['cas_master']['grid']['regular_close_ist'],'15:30')
+        self.assertEqual(verified['bars']['high'],108)
+        self.assertEqual(verified['bars']['count'],75)
+        self.assertEqual(verified['cash']['status'],'BOUNDS_CONFLICT')
+
     def test_legacy_identity_and_containment(self):
         result = self.verify()
         self.assertEqual(result['cash']['status'], 'BOUNDS_AGREE')

@@ -96,7 +96,8 @@ def inspect_report(export):
 def inspect_evidence(export):
     """Check the append-only receipt envelope; source bytes are verified separately."""
     prices = 'review' in export
-    kind = 'PRICE_REVIEW' if prices else 'SESSION_CHECKS'
+    outcomes = export.get('export_type') == 'HISTORICAL_REPLAYS'
+    kind = 'HISTORICAL_REPLAYS' if outcomes else 'PRICE_REVIEW' if prices else 'SESSION_CHECKS'
     if prices:
         records = [] if export['review'] is None else [export['review']]
     else:
@@ -109,6 +110,8 @@ def inspect_evidence(export):
         if not isinstance(evidence, dict):
             raise ValueError('Expected a saved receipt object.')
         expected = ('nse-price-basis-v1',) if prices else ('nse-session-evidence-v1','nse-session-evidence-v2')
+        if outcomes:
+            expected = ('nse-cash-pattern-replay-v1',)
         if evidence.get('version') not in expected:
             raise ValueError('Unrecognised evidence version.')
         receipt_id = evidence.get('receipt_id')
@@ -126,7 +129,14 @@ def inspect_evidence(export):
             issues['Multiple latest receipts for one date'] += 1
         if evidence.get('training_allowed') is not False or evidence.get('holdout_evaluated') is not False:
             issues['Unexpected training or holdout flag in receipt'] += 1
-        if prices:
+        if outcomes:
+            if day >= timestamp(evidence['holdout_start']).date().isoformat():
+                issues['Replay date crosses the reserved holdout'] += 1
+            resolved = [r for r in evidence.get('outcomes',[]) if r['status']=='RESOLVED']
+            if evidence['status']=='REPLAY_COMPLETE' and len(resolved)!=evidence.get('resolved'):
+                issues['Resolved replay count differs from the outcome rows'] += 1
+            rows.append(dict(date=day,status=evidence['status'],resolved=len(resolved),net_inr=evidence.get('net_inr')))
+        elif prices:
             if not evidence['from_date'] <= day < timestamp(evidence['holdout_start']).date().isoformat():
                 issues['Price review window crosses its holdout or is invalid'] += 1
             rows.append(dict(date=day, from_date=evidence['from_date'], status=evidence['status']))

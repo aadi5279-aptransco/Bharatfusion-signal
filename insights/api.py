@@ -186,6 +186,32 @@ def create_app(service=None):
         finally:
             evidence_lock.release()
 
+    @app.route('/api/v1/market-insights/research/report/<report_id>/outcomes', methods=['GET', 'POST'])
+    def historical_outcomes(report_id):
+        from insights.alpha.session_replay import run_day, saved
+        if not research_local():
+            return jsonify(error='Local same-origin requests only.'), 403
+        if request.method != 'POST':
+            try:
+                return jsonify(saved(report_id)), 200, {'Cache-Control': 'no-store'}
+            except ValueError as exc:
+                return jsonify(error=str(exc)), 400
+            except (OSError, sqlite3.Error):
+                return jsonify(error='Saved replays are unavailable.'), 503
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict) or set(body) != {'date'} or not isinstance(body['date'], str):
+            return jsonify(error='Select one research session date.'), 400
+        if not evidence_lock.acquire(blocking=False):
+            return jsonify(error='Another historical check is running. Retry after it finishes.'), 409
+        try:
+            return jsonify(run_day(report_id, body['date'])), 200, {'Cache-Control': 'no-store'}
+        except ValueError as exc:
+            return jsonify(error=str(exc)), 400
+        except (OSError, sqlite3.Error):
+            return jsonify(error='Could not read or save the historical replay.'), 503
+        finally:
+            evidence_lock.release()
+
     @app.post('/api/v1/market-insights/research/report/<report_id>/cost-preview')
     def report_cost_preview(report_id):
         from insights.alpha.cash_costs import estimate

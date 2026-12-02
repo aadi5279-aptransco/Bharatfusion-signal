@@ -16,7 +16,8 @@ function rememberJob(id) {
 }
 async function request(path, body, asyncPrepare = false) {
  const controller = new AbortController();
- const timer = setTimeout(() => controller.abort(), path.startsWith('report/') ? 60000 : 15000);
+ const waitMs = body && path.endsWith('/outcomes') ? 180000 : path.startsWith('report/') ? 60000 : 15000;
+ const timer = setTimeout(() => controller.abort(), waitMs);
  const options = {signal: controller.signal, cache: 'no-store'};
  if (body) {
   options.method = 'POST';

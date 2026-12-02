@@ -54,7 +54,7 @@ from code tests or a confirmed geometry label.
    PHASE3_CHECK.bat
    ```
 
-5. Wait for `Phase 3G offline checks passed.` at the end of the test run.
+5. Wait for `Phase 3H offline checks passed.` at the end of the test run.
 6. Build and start, one command at a time:
 
    ```bat
@@ -100,7 +100,7 @@ background updates. The form displays the status of your specific report.
 
 ## Phase 3F historical data verification
 
-1. Install from the tested revision with the Windows commands above. Run `PHASE3_CHECK.bat` and look for `Phase 3G offline checks passed.` Rebuild the web interface.
+1. Install from the tested revision with the Windows commands above. Run `PHASE3_CHECK.bat` and look for `Phase 3H offline checks passed.` Rebuild the web interface.
 2. Open **Model Health** and open an existing entry under **Saved reports**. Original reports and their holdout reservations are reusable.
 3. Under **Historical data verification**, select an observed research session and click **Check NSE records**. For the 288-candle RELIANCE example with a 23 November holdout, choose 18, 19 or 20 November 2026.
 4. Review the four results. **Cash-market bounds** matches the security ID and EQ series plus the ISIN, ticker or full company name. It compares the saved range and summed volume with NSE's final daily totals. Opening and closing auctions can contribute to those totals. Matching bounds alone cannot certify each five-minute candle.
@@ -144,10 +144,24 @@ A matching daily range and the fee illustration do not unlock training. The next
 
 Sources for the cost estimate include [Dhan’s standard tariff](https://dhan.co/pricing/), the [dated NSE exchange and IPFT circular](https://nsearchives.nseindia.com/content/circulars/FA73061.pdf) and the [statutory STT circular](https://nsearchives.nseindia.com/content/circulars/FATAX73524.pdf).
 
+## Phase 3H historical equity outcome replay
+
+1. Follow the Windows update procedure above. In the installed folder run `PHASE3_CHECK.bat` and rebuild the web interface. The updater backs up only the installed source files it replaces.
+2. Open **Model Health → Saved reports**, then open your existing report. Under **Historical data verification** select a pre-holdout research session.
+3. Under **Historical outcome replay** click **Verify eligibility and replay**. The first run uses the internet to check public NSE files. An existing session receipt is reused, and missing session evidence is fetched on demand. The market can be closed.
+4. Read each row for its pattern names, direction, signal and fill times in IST, simulated entry, stop, target, exit, reason, estimated charges and net rupees. A completed session with zero confirmations has no simulated return. **Replay blocked** gives the specific data issue. Reopening a saved replay works offline. **Download saved replays** includes the latest saved result for every checked date in that report.
+5. To check a downloaded outcomes file, run `.venv\Scripts\python.exe -m insights.alpha.report_check "%USERPROFILE%\Downloads\outcomes-XXXXXXXX.json"` from the installed folder. Substitute the report ID prefix from the filename.
+
+The session must have a complete dated NSE cash grid, matching unadjusted daily price extremes and a clear ex-date check. The prior session’s normal-market master supplies the tick, board lot and initial operating range. The prior regulatory file must identify an active EQ listing with clear indicators. Market-wide F&O position bans apply to derivatives. This simulator covers cash equity. NSE can revise operating ranges during the day. Candles touching the initial range are treated conservatively. Historical order-book depth, broker MIS availability, account-specific charges and actual fills are unknown.
+
+The shared deterministic engine sees candles through each decision time, with a fresh warm-up each session. Multiple confirmed patterns in one direction share a single candidate. Opposite directions or an open position skip the new entry. The 100-share simulation uses the next five-minute open, adverse slippage of 2 bps plus 20 bps times the square root of volume participation, a 1% participation cap and tick-rounded ATR barriers. These are standardised research exits. The exit timestamp identifies the close of the candle containing the simulated exit. The simulator uses the stop first if one candle touches both barriers. After at most 12 bars it exits at the close, with a shorter window near the 15:05 IST deadline. An unsupported fill or inadequate candle liquidity leaves the outcome unresolved. End-of-day exchange records are used only to validate the research input.
+
+NSE describes the following-session applicability of REG1 in its [surveillance circular](https://nsearchives.nseindia.com/content/circulars/SURV67801.pdf). Dhan publishes its cash square-off timing in its [risk policy](https://dhan.co/risk-management-policy/).
+
 ## Limits
 
 - At most 1,000 pre-holdout candles, 2,000 detections and a 300-bar rolling window.
-- Research only: entry, stop and target fields are deliberately absent/unapproved.
+- The original weak-label report leaves entry, stop and target empty. The separate replay receipt carries simulated levels for confirmed candidates.
 - Default tick handling is diagnostic, not verified historical tick evidence.
 - A snapshot-specific holdout is not a global final model holdout across other
   overlapping snapshots; model-level partition enforcement remains pending.
