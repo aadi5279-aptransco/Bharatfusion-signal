@@ -48,23 +48,18 @@ class DatedNSEFiles(unittest.TestCase):
                       events=result['events'], sha256=hashlib.sha256(raw).hexdigest())), flush=True)
 
     def test_dated_equity_eligibility_inputs(self):
-        import csv, gzip, io
-        from datetime import timedelta
-        for n in (18, 19, 20):
-            day = date(2026, 11, n)
-            prior = day - timedelta(days=1)
-            raw = download(master_url(day))
-            row = next(r for r in csv.DictReader(io.StringIO(gzip.decompress(raw).decode('utf-8-sig')))
-                       if (r['FinInstrmId'], r['SctySrs']) == ('2885', 'EQ'))
-            print('PUBLIC_EQUITY_MASTER '+json.dumps(dict(date=str(day), row=row)), flush=True)
-            url = 'https://nsearchives.nseindia.in/content/cm/REG1_IND'+prior.strftime('%d%m%y')+'.csv'
-            reg = download(url)
-            reader=csv.DictReader(io.StringIO(reg.decode('utf-8-sig')))
-            relevant=[r for r in reader if r.get('Symbol','').strip()=='RELIANCE']
-            print('PUBLIC_REG_ROW '+json.dumps(dict(prior=str(prior), rows=relevant, sha256=hashlib.sha256(reg).hexdigest())),flush=True)
-            prior_raw=download(master_url(prior))
-            prior_row=next(r for r in csv.DictReader(io.StringIO(gzip.decompress(prior_raw).decode('utf-8-sig'))) if r['FinInstrmId']=='2885')
-            cash_raw=download(archive_url('CM',day))
-            cash=next(r for r in archive_rows(cash_raw,'CM',day,set()) if r['FinInstrmId']=='2885')
-            print('PUBLIC_RULE_ROW '+json.dumps(dict(day=str(day), prior=str(prior), prior_master={k:prior_row[k] for k in ('BidIntrvl','NewBrdLotQty','SctyStsNrmlMkt','PrtdToTrad','ElgbltyNrmlMkt','PricRg','DelFlg','ISIN','ElgbltyClsgAuctnSsn')}, prior_sha=hashlib.sha256(prior_raw).hexdigest(), close_fields={k:v for k,v in cash.items() if 'pric' in k.lower() or 'cls' in k.lower()})),flush=True)
-            self.assertTrue(relevant)
+        from insights.alpha.replay_eligibility import eligibility
+        identity = dict(ticker='RELIANCE',isin='INE002A01018')
+        expected_ranges = {18:(1230.3,1503.7), 19:(1226.7,1499.3), 20:(1238.1,1513.1)}
+        for n, price_range in expected_ranges.items():
+            day = date(2026,11,n)
+            with self.subTest(day=day):
+                result = eligibility(day, identity, '2885', download)
+                self.assertEqual(result['issues'], [], result)
+                self.assertEqual(result['source_date'], str(date(2026,11,n-1)))
+                master = result['master']
+                self.assertEqual((master['tick'],master['lot']),(.1,1))
+                self.assertEqual((master['lower'],master['upper']),price_range)
+                notice = result['surveillance']
+                self.assertEqual((notice['status'],notice['trading_status'],notice['flagged']),('SURVEILLANCE_CLEAR','A',{}))
+                print('NSE_REPLAY_ELIGIBILITY '+json.dumps(result),flush=True)

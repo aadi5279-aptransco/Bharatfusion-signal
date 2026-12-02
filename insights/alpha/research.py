@@ -113,10 +113,13 @@ class LabelConfig:
     impact_bps: float = 20.0
     max_participation: float = .01
     max_bar_gap: timedelta = timedelta(minutes=5)
+    round_barriers: bool = False
+    require_traded_fills: bool = False
 
     def __post_init__(self):
         finite(self.stop_atr, self.target_atr, self.base_slippage_bps, self.impact_bps, self.max_participation)
-        if (min(self.stop_atr, self.target_atr) <= 0 or type(self.horizon) is not int
+        if (type(self.round_barriers) is not bool or type(self.require_traded_fills) is not bool
+                or min(self.stop_atr, self.target_atr) <= 0 or type(self.horizon) is not int
                 or self.horizon < 1 or min(self.base_slippage_bps, self.impact_bps) < 0
                 or not 0 < self.max_participation <= 1 or self.max_bar_gap <= timedelta(0)):
             raise ValueError('Invalid label configuration')
@@ -164,10 +167,17 @@ def label(candidate: Candidate, future: Sequence[Bar], fees: Fees,
         return float(raw.to_integral_value(rounding=ROUND_CEILING if side == 1 else ROUND_FLOOR) * Decimal(str(candidate.tick)))
     sign = candidate.direction
     entry = fill(first.open, sign)
+    if cfg.require_traded_fills and not first.low <= entry <= first.high:
+        return dict(status='UNSUPPORTED_FILL', signal_id=candidate.signal_id)
     risk = cfg.stop_atr * candidate.atr
     stop = entry - sign * risk
     target = entry + sign * cfg.target_atr * candidate.atr
-    if min(entry, stop, target) <= 0:
+    if cfg.round_barriers:
+        from patterns.math import rounded
+        stop = rounded(stop, candidate.tick, sign == -1)
+        target = rounded(target, candidate.tick, sign == 1)
+        risk = abs(entry-stop)
+    if min(entry, stop, target, risk) <= 0:
         raise ValueError('Non-positive price barrier')
     from itertools import chain
     for i, b in enumerate(chain((first,), iterator)):
@@ -186,6 +196,8 @@ def label(candidate: Candidate, future: Sequence[Bar], fees: Fees,
         else:
             continue
         exit_price = fill(raw_exit, -sign)
+        if cfg.require_traded_fills and not b.low <= exit_price <= b.high:
+            return dict(status='UNSUPPORTED_FILL', signal_id=candidate.signal_id)
         if exit_price <= 0:
             raise ValueError('Slippage creates a non-positive fill')
         entry_fee = fees.leg(entry, candidate.quantity, sign, first.time.astimezone(ZoneInfo('Asia/Kolkata')).date())
