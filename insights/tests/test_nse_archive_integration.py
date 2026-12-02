@@ -65,6 +65,6 @@ class DatedNSEFiles(unittest.TestCase):
             prior_raw=download(master_url(prior))
             prior_row=next(r for r in csv.DictReader(io.StringIO(gzip.decompress(prior_raw).decode('utf-8-sig'))) if r['FinInstrmId']=='2885')
             cash_raw=download(archive_url('CM',day))
-            cash=next(r for r in archive_rows(cash_raw,'CM',day,{'PrvsClsgPric','ClsngPric'}) if r['FinInstrmId']=='2885')
-            print('PUBLIC_RULE_ROW '+json.dumps(dict(day=str(day), prior=str(prior), prior_master={k:prior_row[k] for k in ('BidIntrvl','NewBrdLotQty','SctyStsNrmlMkt','PrtdToTrad','ElgbltyNrmlMkt','PricRg','DelFlg','ISIN','ElgbltyClsgAuctnSsn')}, prior_sha=hashlib.sha256(prior_raw).hexdigest(), close=cash['ClsngPric'], previous_close=cash['PrvsClsgPric'])),flush=True)
+            cash=next(r for r in archive_rows(cash_raw,'CM',day,set()) if r['FinInstrmId']=='2885')
+            print('PUBLIC_RULE_ROW '+json.dumps(dict(day=str(day), prior=str(prior), prior_master={k:prior_row[k] for k in ('BidIntrvl','NewBrdLotQty','SctyStsNrmlMkt','PrtdToTrad','ElgbltyNrmlMkt','PricRg','DelFlg','ISIN','ElgbltyClsgAuctnSsn')}, prior_sha=hashlib.sha256(prior_raw).hexdigest(), close_fields={k:v for k,v in cash.items() if 'pric' in k.lower() or 'cls' in k.lower()})),flush=True)
             self.assertTrue(relevant)
