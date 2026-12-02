@@ -34,9 +34,9 @@ def create_app(service=None):
         if origin and origin!=request.host_url.rstrip('/'):
             return jsonify(error='Same-origin requests only'),403
         body=request.get_json(silent=True)
-        if not isinstance(body,dict) or set(body)!={'symbol','days'}:
-            return jsonify(error='Provide symbol and days'),400
-        try:return jsonify(capture(service,body['symbol'],body['days'],datetime.now(IST)))
+        if not isinstance(body,dict) or set(body) not in ({'symbol','days'},{'symbol','days','end_date'}):
+            return jsonify(error='Provide a symbol, calendar days and optional historical end date.'),400
+        try:return jsonify(capture(service,body['symbol'],body['days'],datetime.now(IST),end_date=body.get('end_date')))
         except ValueError as exc:return jsonify(error=str(exc)[:160]),400
         except Exception:return jsonify(error='Snapshot failed; check Dhan data access and local storage. No dataset was certified.'),503
     @app.post('/api/v1/market-insights/research/repair')
@@ -209,6 +209,38 @@ def create_app(service=None):
             return jsonify(error=str(exc)), 400
         except (OSError, sqlite3.Error):
             return jsonify(error='Could not read or save the historical replay.'), 503
+        finally:
+            evidence_lock.release()
+
+    @app.route('/api/v1/market-insights/research/report/<report_id>/benchmarks', methods=['GET','POST'])
+    def report_benchmarks(report_id):
+        from insights.alpha.report_benchmarks import run, saved
+        if not research_local():
+            return jsonify(error='Local same-origin requests only.'),403
+        if request.method!='POST':
+            try:
+                result=saved(report_id)
+                if request.args.get('download')=='1':
+                    result={k:result[k] for k in ('export_type','comparison','inputs_changed')}
+                return jsonify(result),200,{'Cache-Control':'no-store'}
+            except ValueError as exc:
+                return jsonify(error=str(exc)),400
+            except (OSError,sqlite3.Error):
+                return jsonify(error='The saved benchmark could not be opened.'),503
+        body=request.get_json(silent=True)
+        if not isinstance(body,dict) or set(body)!={'reference_report_id'}:
+            return jsonify(error='Provide the earlier report ID, or null for a single report.'),400
+        reference=body['reference_report_id']
+        if reference is not None and (not isinstance(reference,str) or len(reference)!=64 or any(c not in '0123456789abcdef' for c in reference)):
+            return jsonify(error='Invalid earlier report ID.'),400
+        if not evidence_lock.acquire(blocking=False):
+            return jsonify(error='Another historical check is in progress. Retry when it finishes.'),409
+        try:
+            return jsonify(run(report_id,reference)),200,{'Cache-Control':'no-store'}
+        except ValueError as exc:
+            return jsonify(error=str(exc)),400
+        except (OSError,sqlite3.Error):
+            return jsonify(error='Could not read or save the historical comparison.'),503
         finally:
             evidence_lock.release()
 

@@ -154,6 +154,25 @@ def inspect_evidence(export):
 
 
 def inspect_export(export):
+    if isinstance(export,dict) and export.get('export_type')=='RESEARCH_BENCHMARK':
+        record=export.get('comparison')
+        if record is None:
+            return dict(export_type='RESEARCH_BENCHMARK',report_id=None,receipts={},issues={},result='NO_SAVED_RECEIPTS')
+        if not isinstance(record,dict) or record.get('version')!='cash-benchmarks-v1':
+            raise ValueError('Unknown historical benchmark format.')
+        issues={}
+        if digest({k:v for k,v in record.items() if k!='receipt_id'})!=record.get('receipt_id'):
+            issues['Benchmark content differs from its receipt hash']=1
+        if record['holdout_evaluated'] is not False or record['promotion_allowed'] is not False:
+            issues['Unexpected benchmark permission flags']=1
+        for dates,cutoff in ((record['days'],record['holdout_start']),(record['reference_days'],record['reference_holdout_start'])):
+            if dates and (not cutoff or any(d>=timestamp(cutoff).date().isoformat() for d in dates)):
+                issues['Benchmark dates cross a reserved holdout']=1
+        if record['reference_days'] and max(record['reference_days'])>=min(record['days']):
+            issues['Earlier and evaluation sample dates overlap']=1
+        return dict(export_type='RESEARCH_BENCHMARK',report_id=record['report_id'],issues=issues,
+                    receipts={record['session_date']:record.get('receipt_id')},mode=record['mode'],
+                    result='REVIEW' if issues else 'CONSISTENT_RECEIPTS')
     if isinstance(export, dict) and 'version' not in export and ('sessions' in export or 'review' in export):
         return inspect_evidence(export)
     return inspect_report(export)

@@ -3,13 +3,14 @@ import React,{useEffect,useState,useRef} from 'react';
 const e=React.createElement;
 export default function ModelHealth({data={}}){
  const [symbol,setSymbol]=useState('RELIANCE'),[days,setDays]=useState(7),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[datasets,setDatasets]=useState([]);
+ const [endDate,setEndDate]=useState('');
  const live=useRef(true);
  useEffect(()=>{live.current=true;return()=>{live.current=false;};},[]);
  useEffect(()=>{setDatasets(data.datasets||[]);},[data]);
  const capture=async event=>{
   event.preventDefault();if(busy)return;setBusy(true);setMessage('Downloading and validating completed 5-minute candles…');
   try{
-   const r=await fetch('/api/v1/market-insights/research/capture',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({symbol:symbol.trim(),days:Number(days)})});
+   const r=await fetch('/api/v1/market-insights/research/capture',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({symbol:symbol.trim(),days:Number(days),...(endDate?{end_date:endDate}:{})})});
    const d=await r.json();if(!r.ok)throw Error(d.error||'Snapshot request failed');
    if(!live.current)return;
    if(d.status==='BUSY'){setMessage(d.message);return;}
@@ -29,7 +30,7 @@ export default function ModelHealth({data={}}){
   }catch(ex){if(live.current)setMessage(ex.message);}finally{if(live.current)setBusy(false);}
  };
  return e('section',{className:'panel',style:{padding:24}},
-  e('h2',null,'Phase 3H · Model Health — historical outcome replay'),
+  e('h2',null,'Phase 3I · Model Health — research benchmarks'),
   e('p',null,data.status||'Waiting for model health status…'),
   e('p',null,'No approved AI probabilities or performance statistics are available. Existing strategy signals are not AI-validated.'),
   e('p',null,'Champion: ',data.champion||'None',' · Automatic training: ',data.automatic_training?'Enabled':'Disabled'),
@@ -38,7 +39,9 @@ export default function ModelHealth({data={}}){
   e('form',{onSubmit:capture},
    e('label',null,'Symbol ',e('input',{value:symbol,onChange:ev=>setSymbol(ev.target.value),maxLength:64,required:true,disabled:busy})),
    e('label',null,' Calendar days ',e('input',{type:'number',min:1,max:30,value:days,onChange:ev=>setDays(ev.target.value),required:true,disabled:busy})),
+   e('label',null,' Historical end date (optional) ',e('input',{type:'date',value:endDate,onChange:ev=>setEndDate(ev.target.value),disabled:busy})),
    e('button',{type:'submit',disabled:busy},busy?'Saving…':'Save Dhan snapshot')),
+  endDate && e('p',{className:'small'},'Dhan is queried when you save. This snapshot uses a market-data cutoff of 3:40 pm IST on the selected date.'),
   e('p',{role:'status'},message),
   e('h3',null,'Saved snapshots'),
   datasets.length?e('div',{style:{overflowX:'auto'}},e('table',null,

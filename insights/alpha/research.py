@@ -125,6 +125,14 @@ class LabelConfig:
             raise ValueError('Invalid label configuration')
 
 
+def adverse_fill(price, side, slip, tick):
+    """Apply a fractional execution cost and round to the adverse tick."""
+    from decimal import ROUND_CEILING, ROUND_FLOOR
+    step = Decimal(str(tick))
+    raw = Decimal(str(price * (1 + side * slip))) / step
+    return float(raw.to_integral_value(rounding=ROUND_CEILING if side==1 else ROUND_FLOOR) * step)
+
+
 def label(candidate: Candidate, future: Sequence[Bar], fees: Fees,
           as_of: datetime, cfg: LabelConfig = LabelConfig()):
     """Market entry at first next bar open; ATR barriers anchored to actual fill.
@@ -161,12 +169,8 @@ def label(candidate: Candidate, future: Sequence[Bar], fees: Fees,
     if first is None:
         return dict(status='PENDING', signal_id=candidate.signal_id)
     # Round execution against the trader, including stop/target fills.
-    from decimal import ROUND_CEILING, ROUND_FLOOR
-    def fill(price, side):
-        raw = Decimal(str(price * (1 + side * slip))) / Decimal(str(candidate.tick))
-        return float(raw.to_integral_value(rounding=ROUND_CEILING if side == 1 else ROUND_FLOOR) * Decimal(str(candidate.tick)))
     sign = candidate.direction
-    entry = fill(first.open, sign)
+    entry = adverse_fill(first.open, sign, slip, candidate.tick)
     if cfg.require_traded_fills and not first.low <= entry <= first.high:
         return dict(status='UNSUPPORTED_FILL', signal_id=candidate.signal_id)
     risk = cfg.stop_atr * candidate.atr
@@ -195,7 +199,7 @@ def label(candidate: Candidate, future: Sequence[Bar], fees: Fees,
             raw_exit, reason = b.close, 'TIME'
         else:
             continue
-        exit_price = fill(raw_exit, -sign)
+        exit_price = adverse_fill(raw_exit, -sign, slip, candidate.tick)
         if cfg.require_traded_fills and not b.low <= exit_price <= b.high:
             return dict(status='UNSUPPORTED_FILL', signal_id=candidate.signal_id)
         if exit_price <= 0:
