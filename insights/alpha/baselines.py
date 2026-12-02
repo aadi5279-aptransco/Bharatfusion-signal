@@ -24,7 +24,7 @@ class Event:
                 or not self.features or any(not isfinite(x) for x in (*self.features,self.net_r))):
             raise ValueError('Invalid or future-dated event evidence')
 
-def fit(train,iterations=300):
+def fit_logistic(train,iterations=300):
     """Fixed L2 logistic regression; standardizer fitted on training only."""
     p=len(train[0].features);n=len(train)
     mean=[sum(e.features[j] for e in train)/n for j in range(p)]
@@ -41,10 +41,15 @@ def fit(train,iterations=300):
             error=sigmoid(sum(a*b for a,b in zip(row,beta)))-int(event.net_r>0)
             for j in range(p+1):grad[j]+=weight*error*row[j]/total
         beta=[b-.05*(g+(.01*b if j else 0)) for j,(b,g) in enumerate(zip(beta,grad))]
-    def predict(event):
-        row=[1.]+[(v-mean[j])/scale[j] for j,v in enumerate(event.features)]
+    def predict(features):
+        row=[1.]+[(v-mean[j])/scale[j] for j,v in enumerate(features)]
         return sigmoid(sum(a*b for a,b in zip(row,beta)))
     return predict
+
+def fit(train,iterations=300):
+    predict = fit_logistic(train,iterations)
+    return lambda event: predict(event.features)
+
 
 def metrics(values):
     return {'count':len(values),'mean_net_r':sum(values)/len(values) if values else None,

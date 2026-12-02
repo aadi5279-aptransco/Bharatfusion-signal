@@ -72,7 +72,7 @@ def install_fixture(root):
     sessions, output = EvidenceStore(root/'sessions.sqlite'), EvidenceStore(root/'outcomes.sqlite')
     rows = session_rows()
     # The reserved row has no price fields. Accessing it to compute a label would fail.
-    payload = dict(manifest=dict(instrument=IDENTITY,timeframe='5m'), rows=rows+[{'time':'2026-11-23T09:15:00+05:30'}])
+    payload = dict(manifest=dict(instrument=IDENTITY,timeframe='5m',as_of='2026-11-23T17:00:00+05:30',requested_days=7), rows=rows+[{'time':'2026-11-23T09:15:00+05:30'}])
     did = data.save(payload)['dataset_id']
     report = reports.save(dict(instrument=IDENTITY, dataset_id=did, holdout_start='2026-11-23T00:00:00+05:30',
         status='PREPARED_RESEARCH_ONLY', research_bars=72, excluded_session_rows=0, blockers=[], detections=[],

@@ -1,3 +1,4 @@
+import ResearchBenchmarks from './research_benchmarks.js';
 import SessionEvidence from './session_evidence.js';
 import React,{useState,useRef,useEffect} from 'react';
 const e=React.createElement;
@@ -16,7 +17,7 @@ function rememberJob(id) {
 }
 async function request(path, body, asyncPrepare = false) {
  const controller = new AbortController();
- const waitMs = body && path.endsWith('/outcomes') ? 180000 : path.startsWith('report/') ? 60000 : 15000;
+ const waitMs = body && (path.endsWith('/outcomes') || path.endsWith('/benchmarks')) ? 180000 : path.startsWith('report/') ? 60000 : 15000;
  const timer = setTimeout(() => controller.abort(), waitMs);
  const options = {signal: controller.signal, cache: 'no-store'};
  if (body) {
@@ -144,6 +145,7 @@ export default function ResearchWorkbench({datasets=[],reports=[]}){
    e('p',null,'Research candles: '+report.research_bars+' · Excluded session rows: '+report.excluded_session_rows),
    e('a',{href:'/api/v1/market-insights/research/report/'+report.report_id,download:'research-'+report.report_id.slice(0,8)+'.json'},'Download report and review history'),
    e(SessionEvidence,{key:report.report_id,report,request}),
+   e(ResearchBenchmarks,{key:'bench-'+report.report_id,reportId:report.report_id,request}),
    e('details',null,e('summary',null,'Evidence still required'),e('ul',null,...report.blockers.map((b,i)=>e('li',{key:i},b)))),
    e('p',null,'Pattern detections: '+report.detections.length+' across '+new Set(report.detections.map(d=>d.available_at)).size+
      ' candle closes · '+new Set((report.reviews||[]).map(r=>r.review_id)).size+' detections reviewed'),

@@ -64,14 +64,16 @@ def candidates(bars, tick):
                       rule_score=max(p.score for p in fresh))
 
 
-def simulate(bars, rules):
+def simulate(bars, rules, *, signals=None):
     tick, lot = rules['tick'], rules['lot']
     if QUANTITY % lot:
         raise ValueError('The simulated share quantity must be divisible by the dated board lot.')
     busy_until = None
     rows = []
     counts = Counter()
-    for i, item in candidates(bars, tick):
+    sequence = candidates(bars, tick) if signals is None else signals
+    for i, decision in sequence:
+        item = dict(decision)
         signal = bars[i].closed_at
         final_close = signal.replace(hour=EXIT_BY.hour, minute=EXIT_BY.minute, second=0, microsecond=0)
         remaining = (final_close-signal)//timedelta(minutes=5)

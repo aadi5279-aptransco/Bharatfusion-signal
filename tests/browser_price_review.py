@@ -18,6 +18,7 @@ from insights.alpha.workbench import WorkbenchStore
 from insights.api import create_app
 from insights.tests.test_outcome_replay import install_fixture
 from insights.tests.test_price_basis import DAYS, DID, receipt
+from insights.tests.test_research_benchmarks import sources
 
 
 def run():
@@ -38,15 +39,20 @@ def run():
             row.update(report_id=rid, checked_at=day+'T17:00:00+05:30', stock_futures={'status':'NO_TRADED_FUTURE_FOUND'})
             row['cash']['status']='BOUNDS_AGREE'
             sessions.save(row)
-        for module in ('workbench','price_basis','cash_costs','session_replay'):
+        for module in ('workbench','price_basis','cash_costs','session_replay','report_benchmarks'):
             setup.enter_context(patch('insights.alpha.'+module+'.WorkbenchStore', return_value=reports))
-        for module in ('session_evidence','price_basis','cash_costs','session_replay'):
+        for module in ('session_evidence','price_basis','cash_costs','session_replay','report_benchmarks'):
             setup.enter_context(patch('insights.alpha.'+module+'.EvidenceStore', return_value=sessions))
         setup.enter_context(patch('insights.alpha.price_basis.review_store', return_value=prices))
         fetch=setup.enter_context(patch('insights.alpha.price_basis.download', return_value=b'[]'))
         setup.enter_context(patch('insights.alpha.session_replay.DatasetStore',return_value=replay_inputs['datasets']))
         setup.enter_context(patch('insights.alpha.session_replay.replay_store',return_value=replay_inputs['output']))
         archives=setup.enter_context(patch('insights.alpha.session_replay.download',side_effect=replay_inputs['fetch']))
+        bench='insights.alpha.report_benchmarks.'
+        setup.enter_context(patch(bench+'DatasetStore',return_value=replay_inputs['datasets']))
+        setup.enter_context(patch(bench+'replay_store',return_value=replay_inputs['output']))
+        setup.enter_context(patch(bench+'benchmark_store',return_value=EvidenceStore(directory/'bench.sqlite')))
+        benchmark_sources=setup.enter_context(patch(bench+'download',side_effect=sources))
         app = create_app(Mock())
 
         @app.before_request
@@ -98,7 +104,19 @@ def run():
             open_report()
             expect(page.get_by_text('Exchange ranges match',exact=True)).to_be_visible()
             page.get_by_role('button',name='Open '+replay_id[:8]).click()
-            page.get_by_role('button',name='Verify eligibility and replay').click()
+            page.get_by_role('button',name='Compare benchmarks').click()
+            page.get_by_role('button',name='Prepare missing replays and compare').click()
+            expect(page.get_by_text('Single-report diagnostic',exact=False)).to_be_visible()
+            expect(page.get_by_text('Nifty 50 price index',exact=False)).to_be_visible()
+            with page.expect_download() as benchmark_file:
+                page.get_by_text('Download benchmark comparison',exact=True).click()
+            comparison=json.loads(benchmark_file.value.path().read_text())['comparison']
+            assert comparison['report_id']==replay_id and comparison['mode']=='SINGLE_REPORT_DIAGNOSTIC'
+            assert comparison['random']['paths']==64 and comparison['holdout_evaluated'] is False
+            page.reload()
+            page.get_by_role('button',name='Model Health').click()
+            page.get_by_text('Saved reports',exact=True).click()
+            page.get_by_role('button',name='Open '+replay_id[:8]).click()
             expect(page.get_by_role('cell',name='Stop',exact=True)).to_be_visible()
             expect(page.get_by_text('Bullish Engulfing',exact=False).first).to_be_visible()
             with page.expect_download() as replay_file:
@@ -110,11 +128,13 @@ def run():
             page.get_by_text('Saved reports',exact=True).click()
             page.get_by_role('button',name='Open '+replay_id[:8]).click()
             expect(page.get_by_role('cell',name='Stop',exact=True)).to_be_visible()
+            expect(page.get_by_text('Single-report diagnostic',exact=False)).to_be_visible()
+            assert benchmark_sources.call_count==2
             assert archives.call_count==2
             fetch.assert_called_once()
             assert not errors, errors
             browser.close()
-        print('Production UI passed. Saved report opened, price review persisted and downloaded, two-leg charges displayed, simulated stop and replay download persisted after refresh.')
+        print('Production UI passed. Price review, two-leg charges, missing replay preparation, simulated stop, benchmark comparison, downloads and refresh all verified.')
 
 
 if __name__=='__main__':

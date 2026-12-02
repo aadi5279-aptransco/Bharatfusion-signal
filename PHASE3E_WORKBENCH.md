@@ -29,8 +29,8 @@ There is no approved model, probability, profitable backtest or live AI signal.
 | Historical corporate actions | Compares the full research-window filing query with saved session checks and tests raw and mechanical split/bonus price ranges. Announcement timestamps and dividend-adjusted returns require further evidence |
 | Cash intraday costs | A date-bounded estimate shows charges on an ordinary NSE EQ round trip under Dhan’s published standard tariff. Contract-note reconciliation is pending. |
 | Point-in-time universe, eligibility and tick/lot histories | Further verification required |
-| Snapshot-to-verified outcomes and baseline training | Still pending |
-| Nifty, true random-entry and buy-and-hold comparisons | Still pending |
+| Historical outcome replay | Verified NSE cash sessions support simulated next-bar fills, costs and exit reasons |
+| Benchmark comparison | Single-report and separate-period rule, random-entry, same-equity buy-and-hold and Nifty price-index comparisons. A logistic filter needs sufficient eligible earlier labels. |
 | CNN/Transformer/tree models, regime models and bandits | Still pending |
 | Calibration, conformal intervals, CPCV, DSR/PBO | Still pending |
 | Automated outcome resolution/failure analysis/retraining | Still pending |
@@ -54,12 +54,12 @@ from code tests or a confirmed geometry label.
    PHASE3_CHECK.bat
    ```
 
-5. Wait for `Phase 3H offline checks passed.` at the end of the test run.
+5. Wait for `Phase 3I offline checks passed.` at the end of the test run.
 6. Build and start, one command at a time:
 
    ```bat
    cd web
-   npm ci --no-audit --no-fund
+   if not exist node_modules\.bin\vite.cmd npm ci --no-audit --no-fund
    npm run build
    cd ..
    START_INSIGHTS.bat
@@ -100,7 +100,7 @@ background updates. The form displays the status of your specific report.
 
 ## Phase 3F historical data verification
 
-1. Install from the tested revision with the Windows commands above. Run `PHASE3_CHECK.bat` and look for `Phase 3H offline checks passed.` Rebuild the web interface.
+1. Install from the tested revision with the Windows commands above. Run `PHASE3_CHECK.bat` and look for `Phase 3I offline checks passed.` Rebuild the web interface.
 2. Open **Model Health** and open an existing entry under **Saved reports**. Original reports and their holdout reservations are reusable.
 3. Under **Historical data verification**, select an observed research session and click **Check NSE records**. For the 288-candle RELIANCE example with a 23 November holdout, choose 18, 19 or 20 November 2026.
 4. Review the four results. **Cash-market bounds** matches the security ID and EQ series plus the ISIN, ticker or full company name. It compares the saved range and summed volume with NSE's final daily totals. Opening and closing auctions can contribute to those totals. Matching bounds alone cannot certify each five-minute candle.
@@ -157,6 +157,27 @@ The session must have a complete dated NSE cash grid, matching unadjusted daily 
 The shared deterministic engine sees candles through each decision time, with a fresh warm-up each session. Multiple confirmed patterns in one direction share a single candidate. Opposite directions or an open position skip the new entry. The 100-share simulation uses the next five-minute open, adverse slippage of 2 bps plus 20 bps times the square root of volume participation, a 1% participation cap and tick-rounded ATR barriers. These are standardised research exits. The exit timestamp identifies the close of the candle containing the simulated exit. The simulator uses the stop first if one candle touches both barriers. After at most 12 bars it exits at the close, with a shorter window near the 15:05 IST deadline. An unsupported fill or inadequate candle liquidity leaves the outcome unresolved. End-of-day exchange records are used only to validate the research input.
 
 NSE describes the following-session applicability of REG1 in its [surveillance circular](https://nsearchives.nseindia.com/content/circulars/SURV67801.pdf). Dhan publishes its cash square-off timing in its [risk policy](https://dhan.co/risk-management-policy/).
+
+## Phase 3I historical benchmark comparison
+
+1. Install the update, run the offline checks, rebuild the web interface and start the app using the Windows steps above.
+2. In **Model Health → Saved reports**, choose **Open** beside the equity report to evaluate. Under **Historical benchmark comparison**, leave **Earlier reference report** at **This report only**, then click **Compare benchmarks**.
+3. If the app lists dates, click **Prepare missing replays and compare**. It processes one session at a time and displays its date. The first comparison needs internet access for dated NSE records and may run after market close. If an eligibility check is blocked, read its reason under **Historical outcome replay**, retry the dated check once the source is available, then rerun the comparison.
+4. Read the four stock benchmarks and the separate Nifty 50 market return. Select **Method and source records** for the starting value, assumptions and exchange sources. **Download benchmark comparison** saves the results and input hashes as JSON. Reopening the report reads the saved comparison offline. The app flags evidence that changed since the comparison.
+5. To compare separate historical periods, save an earlier snapshot of the **same equity** under **Save research history**. For example, with the November 18–20 evaluation, choose RELIANCE, 10 calendar days, and **Historical end date** 6 November 2026. The end date refers to 15:40 IST. Click **Save Dhan snapshot**, choose that new snapshot under **Research preparation and pattern review**, set its holdout to 5 November 2026, and click **Prepare research report**. Reopen the original, later report, select the earlier report in the dropdown, and click **Compare benchmarks**.
+6. Both capture windows, including their reserved periods, must be disjoint. The comparison checks the app’s saved holdout reservations for the same security. A report with too few earlier outcomes can still be used for a historical comparison. The logistic filter needs 40 resolved earlier trades with at least five positive and five nonpositive outcomes after costs. Label resolution must precede the evaluation by at least 24 hours. A historical diagnostic fit discards its coefficients after calculating the result.
+
+| Result | Interpretation |
+| --- | --- |
+| Shared pattern rules | Uses complete dated replays with next-bar entry, common risk rules and 100 shares per trade. If fills are unresolved, full-period net return is unavailable. |
+| Random entries | 64 reproducible paths each schedule two attempts per day using date, security and path number. They use the rule replay’s exits, fees and liquidity limits. The table shows completed path counts. Missing outcomes can widen the median range or make it unavailable. |
+| Buy and hold | Buys 100 shares at the first session’s 09:20 open and exits at the close of the 15:00 candle on the last date. The estimate uses adverse slippage, tick rounding, dated charges and the ordinary delivery tariff for overnight positions. Uncertain corporate actions or unsupported fills make this comparison unavailable. |
+| Logistic filter | Uses only earlier outcomes and features available at decision time. It filters candidates before simulating positions in the later window. |
+| Nifty 50 price index | Shows the gross change from the first session’s official index open to the last session’s official close. This reference uses different hours from the stock simulations and excludes fund expenses and transaction costs. |
+
+Stock returns use a shared reference value of 100 shares at the first five-minute close. The comparisons have different exposure durations. The app shows restricted fill coverage and preserves each report’s holdout. Evidence for a deployable model still requires broader data, statistical tests and a paper-forward trial.
+
+The Nifty records come from [NSE’s historical index reports](https://www.nseindia.com/reports-indices-historical-index-data). The overnight example uses [Dhan’s standard delivery tariff](https://dhan.co/pricing/).
 
 ## Limits
 

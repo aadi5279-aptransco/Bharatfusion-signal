@@ -5,7 +5,7 @@ import json
 import math
 import sqlite3
 from contextlib import closing
-from datetime import timedelta
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 import pandas as pd
 from insights.config import IST, ROOT
@@ -102,6 +102,16 @@ class DatasetStore:
         if hashlib.sha256(row[0].encode()).hexdigest()!=digest:raise ValueError('Dataset integrity check failed')
         return json.loads(row[0])
 
+    def capture_ends(self, instrument):
+        """Read only manifest metadata for this security when checking other reservations."""
+        if not self.path.exists():
+            return {}
+        with closing(sqlite3.connect(self.path.resolve().as_uri()+'?mode=ro',uri=True)) as db:
+            return dict(db.execute("SELECT digest,json_extract(payload,'$.manifest.as_of') FROM snapshots "
+                                   "WHERE json_extract(payload,'$.manifest.instrument.segment')=? "
+                                   "AND json_extract(payload,'$.manifest.instrument.id')=?",
+                                   (instrument['segment'],instrument['id'])))
+
     def inventory(self):
         if not self.path.exists():return []
         with closing(sqlite3.connect(self.path.resolve().as_uri()+'?mode=ro',uri=True)) as db:
@@ -114,9 +124,18 @@ class DatasetStore:
         return result
 
 
-def capture(service,symbol,days,now,store=None):
+def capture(service,symbol,days,now,store=None,*,end_date=None):
     if not isinstance(symbol,str) or not 0<len(symbol.strip())<=64:raise ValueError('Provide a mapped stock symbol')
     if type(days) is not int or not 1<=days<=30:raise ValueError('Choose 1 to 30 days')
+    if end_date is not None:
+        try:
+            day=date.fromisoformat(end_date)
+        except (TypeError,ValueError):
+            raise ValueError('Use YYYY-MM-DD for the snapshot end date.') from None
+        end=datetime.combine(day,time(15,40),tzinfo=IST)
+        if end_date!=day.isoformat() or end>now:
+            raise ValueError('Choose a completed historical date, or leave the end date blank for the latest candles.')
+        now=end
     if not service._job_lock.acquire(blocking=False):return {'status':'BUSY','message':'Background scan in progress. No snapshot was created.'}
     try:
         item=service._lookup(symbol.strip())

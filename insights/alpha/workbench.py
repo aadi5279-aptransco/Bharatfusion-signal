@@ -197,6 +197,13 @@ class WorkbenchStore:
             reviews=db.execute('SELECT review_id,verdict,note,created_at FROM reviews WHERE report_id=? ORDER BY seq',(key,)).fetchall()
         return dict(report,report_id=key,reviews=[dict(zip(('review_id','verdict','note','created_at'),r)) for r in reviews])
 
+    def holdout_reservations(self):
+        """Includes reservations made before a preparation job finished."""
+        if not self.path.exists():
+            return {}
+        with closing(self._connect()) as db:
+            return dict(db.execute('SELECT dataset_id,holdout_start FROM reservations'))
+
     def inventory(self):
         if not self.path.exists(): return []
         with closing(self._connect()) as db:

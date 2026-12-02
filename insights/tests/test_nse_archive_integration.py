@@ -63,3 +63,12 @@ class DatedNSEFiles(unittest.TestCase):
                 notice = result['surveillance']
                 self.assertEqual((notice['status'],notice['trading_status'],notice['flagged']),('SURVEILLANCE_CLEAR','A',{}))
                 print('NSE_REPLAY_ELIGIBILITY '+json.dumps(result),flush=True)
+
+    def test_nifty_price_index_archives(self):
+        from insights.alpha.index_benchmark import nifty_reference
+        for day in (date(2026,11,18),date(2026,11,19),date(2026,11,20)):
+            with self.subTest(day=day):
+                result=nifty_reference(day,day,download)
+                self.assertEqual(result['status'],'PRICE_INDEX',result)
+                self.assertEqual(len(result['sources']),1)
+                print('NSE_NIFTY_BENCHMARK '+json.dumps(result['sources'][0]),flush=True)
