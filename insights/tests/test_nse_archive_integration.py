@@ -57,33 +57,14 @@ class DatedNSEFiles(unittest.TestCase):
             row = next(r for r in csv.DictReader(io.StringIO(gzip.decompress(raw).decode('utf-8-sig')))
                        if (r['FinInstrmId'], r['SctySrs']) == ('2885', 'EQ'))
             print('PUBLIC_EQUITY_MASTER '+json.dumps(dict(date=str(day), row=row)), flush=True)
-            from urllib.parse import urlencode
-            from insights.alpha.nse_evidence import SourceError
-            ident = 'REG1_IND'+prior.strftime('%d%m%y')+'.csv'
-            archive = dict(name='Surveillance Indicator New', type='archives',category='capital-market',section='equities')
-            urls = ['https://www.nseindia.in/api/reports?'+urlencode(dict(archives=json.dumps([archive]), date=prior.strftime('%d-%b-%Y'),type='equities',mode='single')),
-                    *['https://nsearchives.nseindia.com/'+prefix+ident for prefix in ('content/cm/','content/','archives/equities/surveillance/','content/equities/')]]
-            if n==18:
-                try:
-                    from urllib.request import Request, urlopen
-                    req=Request('https://www.nseindia.in/api/daily-reports?key=CM',headers={'User-Agent':'Mozilla/5.0'})
-                    listing=json.load(urlopen(req,timeout=7))
-                    def walk(obj):
-                        if isinstance(obj,list):
-                            for val in obj: walk(val)
-                        elif isinstance(obj,dict):
-                            if any('REG1_IND' in str(v) for v in obj.values() if isinstance(v,str)):
-                                print('PUBLIC_LISTING '+json.dumps(obj)[:2000], flush=True)
-                            for val in obj.values(): walk(val)
-                    walk(listing)
-                except Exception as exc: print('PUBLIC_LISTING_ERROR '+str(exc),flush=True)
-            for url in urls:
-                try: reg=download(url)
-                except SourceError as exc:
-                    print('PUBLIC_SOURCE '+url+' '+str(exc),flush=True)
-                    continue
-                lines=reg.decode('utf-8-sig',errors='replace').splitlines()
-                selected = [line for line in lines if 'INE002A01018' in line or ',RELIANCE,' in line]
-                print('PUBLIC_SURVEILLANCE '+json.dumps(dict(url=url,date=str(prior), headers=lines[:2], matched=selected[:2], sha256=hashlib.sha256(reg).hexdigest()))[:2400], flush=True)
-                if selected: break
-            else: self.fail('Could not retrieve dated surveillance file')
+            url = 'https://nsearchives.nseindia.in/content/cm/REG1_IND'+prior.strftime('%d%m%y')+'.csv'
+            reg = download(url)
+            reader=csv.DictReader(io.StringIO(reg.decode('utf-8-sig')))
+            relevant=[r for r in reader if r.get('Symbol','').strip()=='RELIANCE']
+            print('PUBLIC_REG_ROW '+json.dumps(dict(prior=str(prior), rows=relevant, sha256=hashlib.sha256(reg).hexdigest())),flush=True)
+            prior_raw=download(master_url(prior))
+            prior_row=next(r for r in csv.DictReader(io.StringIO(gzip.decompress(prior_raw).decode('utf-8-sig'))) if r['FinInstrmId']=='2885')
+            cash_raw=download(archive_url('CM',day))
+            cash=next(r for r in archive_rows(cash_raw,'CM',day,{'PrvsClsgPric','ClsngPric'}) if r['FinInstrmId']=='2885')
+            print('PUBLIC_RULE_ROW '+json.dumps(dict(day=str(day), prior=str(prior), prior_master={k:prior_row[k] for k in ('BidIntrvl','NewBrdLotQty','SctyStsNrmlMkt','PrtdToTrad','ElgbltyNrmlMkt','PricRg','DelFlg','ISIN','ElgbltyClsgAuctnSsn')}, prior_sha=hashlib.sha256(prior_raw).hexdigest(), close=cash['ClsngPric'], previous_close=cash['PrvsClsgPric'])),flush=True)
+            self.assertTrue(relevant)
