@@ -176,3 +176,8 @@
 .validation-scroll{overflow:auto;margin:12px 0}
 .validation-scroll table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
 .validation-scroll th,.validation-scroll td{text-align:left;padding:9px;border-bottom:1px solid var(--line);white-space:nowrap}
+.probability-check{border-block:1px solid var(--line);margin:16px 0;padding:2px 0 10px}
+.probability-band{display:inline-flex;align-items:center;gap:8px}
+.probability-track{display:inline-block;width:64px;height:7px;border-radius:4px;background:var(--line);overflow:hidden}
+.probability-track span{display:block;height:100%;background:var(--accent)}
+.probability-track .observed{background:var(--green)}

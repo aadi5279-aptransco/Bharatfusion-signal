@@ -132,7 +132,13 @@ class DatasetStore:
                                    "AND json_extract(payload,'$.manifest.instrument.instrument')='EQUITY'"))
 
 
-def capture(service,symbol,days,now,store=None,*,end_date=None,equity_only=False):
+def same_equity(left,right):
+    if not left.get('id') or any(str(left.get(k,''))!=str(right.get(k,'')) for k in ('segment','instrument','id')):
+        return False
+    return all(not left.get(k) or not right.get(k) or left[k]==right[k] for k in ('isin','ticker'))
+
+
+def capture(service,symbol,days,now,store=None,*,end_date=None,equity_only=False,expected=None):
     if not isinstance(symbol,str) or not 0<len(symbol.strip())<=64:raise ValueError('Provide a mapped stock symbol')
     if type(days) is not int or not 1<=days<=30:raise ValueError('Choose 1 to 30 days')
     if end_date is not None:
@@ -150,6 +156,11 @@ def capture(service,symbol,days,now,store=None,*,end_date=None,equity_only=False
         if not isinstance(item,dict):raise ValueError('Symbol not found in instrument mapping')
         if equity_only and (item.get('segment'),item.get('instrument')) != ('NSE_EQ','EQUITY'):
             raise ValueError('Choose an NSE cash equity for multi-stock validation.')
+        if expected is not None and not same_equity(expected,item):
+            raise ValueError('The current Dhan mapping differs from the template equity. Review the security identity.')
         frame=service.broker.history(item,now,minutes=5,lookback_days=days)
-        return (store or DatasetStore()).save(prepare(frame,item,now,days))
+        payload=prepare(frame,item,now,days)
+        if equity_only and not payload['manifest']['valid_rows']:
+            raise ValueError('Dhan returned no accepted five-minute candles for this stock and window.')
+        return (store or DatasetStore()).save(payload)
     finally:service._job_lock.release()

@@ -1,4 +1,5 @@
 import React,{useEffect,useRef,useState} from 'react';
+import ProbabilityCheck from './probability_check.js';
 
 const h=React.createElement;
 const money=new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR'});
@@ -32,6 +33,7 @@ function Summary({data}){
       rows:r.by_stock.map(s=>[s.isin,s.ticker,s.first+' to '+s.last,s.trades,s.unresolved,cash(s.net_inr),
                                risk(s.mean_net_r),cash(s.net_without_stock_inr)])}),
     h('p',{className:'small'},'Stock simulations use 100 shares per original trade. Combined rupees assume each stock can take its own trades.'),
+    h(ProbabilityCheck,{key:r.receipt_id,check:r.probability_check,Table}),
     h('h4',null,'Walk-forward validation'),
     f.folds.length?h(React.Fragment,null,
       h('p',null,f.folds.length+' historical folds · '+f.tested_dates+' tested dates. Rules '+cash(f.rules.net_inr)+
@@ -143,11 +145,12 @@ function Workspace({request}){
       live();await watch(job.job_id);
     });
   }
-  function add(event){
-    event.preventDefault();
+  function add(previous=false){
     return act(async()=>{
-      const name=symbol.trim();setMessage('Fetching '+name+' for the template dates…');
-      const capture=await request('validation/capture',{report_id:template,symbol:name});live();
+      const name=previous?(catalog.reports.find(r=>r.report_id===template)?.symbol||'Stock'):symbol.trim();
+      setMessage(previous?'Fetching the preceding two weeks for '+name+'…':'Fetching '+name+' for the template dates…');
+      const body=previous?{report_id:template,period:'previous'}:{report_id:template,symbol:name};
+      const capture=await request('validation/capture',body);live();
       if(capture.status==='BUSY')throw Error(capture.message);
       let id=capture.existing_report_id;
       if(!id){
@@ -161,7 +164,9 @@ function Workspace({request}){
       }
       live();await reload();choose(old=>[...new Set([...old,template,id])]);show(null);
       await verify(id,capture.symbol);await reload();live();setSymbol('');
-      setMessage(capture.symbol+' is ready. Click Run validation to include the selected reports.');
+      if(previous)setTemplate(id);
+      setMessage(capture.symbol+' is ready. '+(previous?'The earlier window ends '+capture.holdout_start.slice(0,10)+'. ':'')+
+        'Click Run validation to include the selected reports.');
     });
   }
   return h('div',null,
@@ -179,11 +184,12 @@ function Workspace({request}){
         await reload();setMessage('Selected reports are ready.');
       })},'Verify selected reports'),
       h('button',{disabled:busy,onClick:()=>act(async()=>{const data=await reload();if(data.active_job)await watch(data.active_job.job_id);})},'Refresh report list')),
-    catalog.reports.length>0&&h('form',{className:'validation-controls',onSubmit:add},
+    catalog.reports.length>0&&h('form',{className:'validation-controls',onSubmit:e=>{e.preventDefault();add();}},
       h('label',null,'Date template ',h('select',{disabled:busy,value:template,onChange:e=>setTemplate(e.target.value)},
         ...catalog.reports.map(r=>h('option',{key:r.report_id,value:r.report_id},r.symbol+' · '+r.report_id.slice(0,8)+' · holdout '+r.holdout_start.slice(0,10))))),
       h('label',null,'Additional stock ',h('input',{value:symbol,maxLength:64,disabled:busy,onChange:e=>setSymbol(e.target.value),placeholder:'NSE symbol'})),
-      h('button',{disabled:busy||!template||!symbol.trim(),type:'submit'},'Add and verify stock')),
+      h('button',{disabled:busy||!template||!symbol.trim(),type:'submit'},'Add and verify stock'),
+      h('button',{disabled:busy||!template,type:'button',onClick:()=>add(true)},'Add earlier history')),
     message&&h('p',{role:'status'},message),
     catalog.saved.length>0&&h('details',null,h('summary',null,'Saved validation reports'),
       ...catalog.saved.map(r=>h('p',{key:r.receipt_id},h('button',{disabled:busy,onClick:()=>act(()=>open(r.report_id,r.receipt_id))},

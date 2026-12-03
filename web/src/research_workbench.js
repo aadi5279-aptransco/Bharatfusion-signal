@@ -17,7 +17,9 @@ function rememberJob(id) {
 }
 export async function request(path, body, asyncPrepare = false) {
  const controller = new AbortController();
- const waitMs = body && (path.endsWith('/outcomes') || path.endsWith('/benchmarks') || path==='validation/capture') ? 180000 : path.startsWith('report/') ? 60000 : 15000;
+ const sourceRequest=body && (path.endsWith('/outcomes') || path.endsWith('/benchmarks') || path==='validation/capture');
+ const savedResult=path.startsWith('report/') || /^validation\/[a-f0-9]{64}\/[a-f0-9]{64}$/.test(path);
+ const waitMs = sourceRequest ? 180000 : savedResult ? 60000 : 15000;
  const timer = setTimeout(() => controller.abort(), waitMs);
  const options = {signal: controller.signal, cache: 'no-store'};
  if (body) {
