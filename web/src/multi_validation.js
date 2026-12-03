@@ -1,4 +1,5 @@
 import React,{useEffect,useRef,useState} from 'react';
+import ModelLab from './model_lab.js';
 import ProbabilityCheck from './probability_check.js';
 
 const h=React.createElement;
@@ -194,6 +195,7 @@ function Workspace({request}){
     catalog.saved.length>0&&h('details',null,h('summary',null,'Saved validation reports'),
       ...catalog.saved.map(r=>h('p',{key:r.receipt_id},h('button',{disabled:busy,onClick:()=>act(()=>open(r.report_id,r.receipt_id))},
         'Open validation '+r.receipt_id.slice(0,8)),' · source window ends '+r.session_date))),
+    h(ModelLab,{request,selected:picked}),
     shown&&h(Summary,{data:shown}));
 }
 

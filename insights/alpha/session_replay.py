@@ -41,8 +41,10 @@ def run_day(report_id, day, *, reports=None, datasets=None, sessions=None, outpu
     result = dict(version=VERSION, report_id=report_id, dataset_id=dataset_id, session_date=day,
                   holdout_start=report['holdout_start'], config=settings(), issues=[],
                   status='REPLAY_BLOCKED', holdout_evaluated=False, training_allowed=False)
-    if not TARIFF.valid_from <= session <= TARIFF.valid_until:
-        result['issues'].append('The dated Dhan cash tariff does not cover this session.')
+    try:
+        result['config'] = settings(session)
+    except ValueError as exc:
+        result['issues'].append(str(exc))
         return output.save(result)
     receipts = [r for r in sessions.latest(report_id) if r['session_date']==day and r['dataset_id']==dataset_id]
     receipt = receipts[0] if receipts else None

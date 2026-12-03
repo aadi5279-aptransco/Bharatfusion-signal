@@ -19,12 +19,14 @@ PATTERNS = PatternConfig()
 LABELS = LabelConfig(round_barriers=True, require_traded_fills=True)
 
 
-def settings():
+def settings(day=None):
+    from insights.alpha.tariff_book import dated
+    tariff=dated(day) if day else TARIFF
     return dict(version=VERSION, pattern_config=asdict(PATTERNS), quantity=QUANTITY,
                 stop_atr=LABELS.stop_atr, target_atr=LABELS.target_atr, horizon_bars=LABELS.horizon,
                 max_volume_fraction=LABELS.max_participation, base_slippage_bps=LABELS.base_slippage_bps,
                 impact_bps=LABELS.impact_bps, exit_by_ist=EXIT_BY.isoformat(timespec='minutes'),
-                tariff=TARIFF.version, entry='NEXT_BAR_OPEN', same_bar='STOP_FIRST', warmup='SESSION_ONLY',
+                tariff=tariff.version, entry='NEXT_BAR_OPEN', same_bar='STOP_FIRST', warmup='SESSION_ONLY',
                 snap_barriers=LABELS.round_barriers, require_traded_fills=LABELS.require_traded_fills)
 
 
@@ -65,6 +67,8 @@ def candidates(bars, tick):
 
 
 def simulate(bars, rules, *, signals=None, quantity=QUANTITY, config=LABELS, entry_delay_bars=0):
+    from insights.alpha.tariff_book import dated
+    tariff = dated(bars[0].time.date())
     tick, lot = rules['tick'], rules['lot']
     if type(quantity) is not int or quantity <= 0 or quantity % lot:
         raise ValueError('The simulated share quantity must be divisible by the dated board lot.')
@@ -95,7 +99,7 @@ def simulate(bars, rules, *, signals=None, quantity=QUANTITY, config=LABELS, ent
                                   mean(b.volume for b in prefix[-PATTERNS.volume_period:]), True, lot)
             horizon = min(remaining, config.horizon)
             first = i + 1 + entry_delay_bars
-            result = label(candidate, bars[first:first+horizon], TARIFF, final_close, replace(config, horizon=horizon))
+            result = label(candidate, bars[first:first+horizon], tariff, final_close, replace(config, horizon=horizon))
             state = result['status']
             if state == 'RESOLVED' and not all(rules['lower'] < result[k] < rules['upper'] for k in ('entry','exit')):
                 state = 'OPERATING_RANGE_REVIEW'
