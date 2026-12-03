@@ -1,4 +1,4 @@
-"""Phase 3A research primitives. No model is trained, promoted or traded here."""
+"""Model Health stages and approval status for local research."""
 
 def health():
     return {

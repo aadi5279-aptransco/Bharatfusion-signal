@@ -229,9 +229,9 @@ A matching source returns `MATCHING_STRESS_SOURCE`. The saved report and source 
 
 The last session in each fitting stage must close more than 24 hours before the next stage opens. Dates set aside by this rule are shown in the report. The reserved final holdout stays outside every stage. A trade's features use candles through its decision close. Unresolved test attempts retain their issued predictions and are counted separately.
 
-The expected net R combines the model-fit sample's mean profitable and nonprofitable returns using the calibrated probability. The outcome set and return interval use separate date-level conformal thresholds. The set can contain either class, both classes, or neither. The two 90% targets are assessed separately. Time dependence and changes in market conditions can invalidate nominal coverage. The table records what happened in the later sample. Phase 3L writes a historical report to Model Health. Live model approval, multiple-testing controls and a paper-forward track record remain pending.
+The expected net R combines the model-fit sample's mean profitable and nonprofitable returns using the calibrated probability. The outcome set and return interval use separate date-level conformal thresholds. The set can contain either class, both classes, or neither. The two 90% targets are assessed separately. Time dependence and changes in market conditions can invalidate nominal coverage. The table records what happened in the later sample. Phase 3L writes a historical report to Model Health. Fitted coefficients are used for that study. The research permission flags continue to apply to live model training and promotion. Live model approval, multiple-testing controls and a paper-forward track record remain pending.
 
-Method references: [probability calibration and reliability diagrams](https://scikit-learn.org/stable/modules/calibration.html) and [split conformal prediction](https://arxiv.org/abs/2107.07511).
+The methodology follows [probability calibration and reliability diagrams](https://scikit-learn.org/stable/modules/calibration.html) and [split conformal prediction](https://arxiv.org/abs/2107.07511).
 
 ## Limits
 

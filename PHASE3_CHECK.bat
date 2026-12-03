@@ -9,6 +9,6 @@ if not exist ".venv\Scripts\python.exe" (
 if errorlevel 1 exit /b 1
 call PHASE2_CHECK.bat
 if errorlevel 1 exit /b 1
-echo Phase 3L offline checks passed. No AI model is trained or certified.
+echo Phase 3L offline checks passed. Historical research checks succeeded.
 endlocal
 
