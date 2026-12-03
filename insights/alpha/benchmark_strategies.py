@@ -124,16 +124,19 @@ def buy_and_hold(sessions, action_window):
     if action_window.get('status')!='NO_RECORD_RETURNED':
         return dict(status='UNAVAILABLE',reason='The full-period NSE corporate-action check requires review.',net_inr=None)
     first,last=sessions[0],sessions[-1]
-    fees=TARIFF if first.day==last.day else DELIVERY
+    from datetime import date
+    from insights.alpha.tariff_book import dated
     last_index=next(i for i,b in enumerate(last.bars) if b.closed_at.time()==EXIT_BY)
     try:
+        fees=dated(date.fromisoformat(first.day),first.day!=last.day)
+        sell_fees=dated(date.fromisoformat(last.day),first.day!=last.day)
         entry=passive_leg(first,1,1,fees)
-        exit_leg=passive_leg(last,last_index,-1,fees)
+        exit_leg=passive_leg(last,last_index,-1,sell_fees)
     except ValueError as exc:
         return dict(status='UNAVAILABLE',reason=str(exc),net_inr=None)
     charges=money(entry['charges']['total']+exit_leg['charges']['total'])
     gross=money((exit_leg['price']-entry['price'])*QUANTITY)
-    return dict(status='SIMULATED',quantity=QUANTITY,entry=entry,exit=exit_leg,tariff=fees.version,
+    return dict(status='SIMULATED',quantity=QUANTITY,entry=entry,exit=exit_leg,tariff=fees.version if fees.version==sell_fees.version else [fees.version,sell_fees.version],
                 gross_inr=gross,fees_inr=charges,net_inr=money(gross-charges))
 
 

@@ -1476,6 +1476,20 @@ class InsightsService:
         self.europe_markets.start()
         self.event_center.start()
         self.premarket_followthrough.start()
+        from insights.alpha.forward_lab import Forward
+        import logging
+        forward=Forward(self)
+        def forward_loop():
+            while not self._stop.is_set():
+                try:
+                    forward.tick(_holiday_set())
+                except Exception as exc:
+                    with self._lock:
+                        self._last_error='Model Health forward review: '+type(exc).__name__
+                    logging.getLogger(__name__).warning('Forward observation delayed (%s)',type(exc).__name__)
+                self._stop.wait(30)
+        self._forward_thread=threading.Thread(target=forward_loop,name='ModelHealthForward',daemon=True)
+        self._forward_thread.start()
         def loop():
             while not self._stop.is_set():
                 # Official participant CSV download is independent from

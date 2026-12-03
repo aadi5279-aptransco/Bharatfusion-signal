@@ -77,7 +77,7 @@ def collect(w, sessions, replays, needed, issues, blocked=None):
     inputs={}
     for day in w.days:
         rec,run=records.get(day),saved.get(day)
-        if (not run or run.get('config')!=settings() or run.get('dataset_id')!=w.report['dataset_id']
+        if (not run or run.get('status')=='REPLAY_COMPLETE' and run.get('config')!=settings(date.fromisoformat(day)) or run.get('dataset_id')!=w.report['dataset_id']
                 or (run.get('session_receipt') and (not rec or run['session_receipt']!=rec['receipt_id']))):
             needed.append(dict(report_id=w.report_id,date=day))
             continue

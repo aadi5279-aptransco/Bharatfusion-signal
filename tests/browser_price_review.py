@@ -134,6 +134,7 @@ def run():
             setup.enter_context(patch(val+name,return_value=store))
         setup.enter_context(patch('insights.alpha.workbench.DatasetStore',return_value=replay_inputs['datasets']))
         svc = Mock()
+        svc.root = directory
         svc._job_lock = Lock()
         svc._lookup.return_value = SECOND
         svc.broker.history.return_value,second_archives = additional_stock_data()
@@ -245,6 +246,13 @@ def run():
             validation=json.loads(validation_file.value.path().read_text())['validation']
             assert validation['securities']==2 and validation['unique_dates']==4 and validation['stock_sessions']==5
             assert validation['holdout_evaluated'] is False and validation['walk_forward']['folds']==[]
+            page.get_by_text('Phase 3 model experiments',exact=True).click()
+            page.get_by_role('button',name='Run model experiment').click()
+            expect(page.get_by_role('heading',name='MORE HISTORY')).to_be_visible(timeout=30000)
+            with page.expect_download() as lab_file:
+                page.get_by_text('Download model experiment',exact=True).click()
+            experiment=json.loads(lab_file.value.path().read_text())['experiment']
+            assert experiment['model'] is None and experiment['research_dates'] and not experiment['holdout_evaluated']
             before=(archives.call_count,benchmark_sources.call_count,svc.broker.history.call_count)
             svc.broker.history.assert_called_once()
             page.reload()

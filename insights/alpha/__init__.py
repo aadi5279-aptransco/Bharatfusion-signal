@@ -3,10 +3,12 @@
 def health():
     return {
         'status': 'DATA VERIFICATION AND REPAIR — NO APPROVED MODEL',
-        'stage': '3L', 'champion': None, 'challenger': None,
+        'stage': '3', 'champion': None, 'challenger': None,
         'orders_enabled': False, 'automatic_training': False,
         'fallback': 'Existing deterministic strategies remain unchanged',
-        'implemented': ['Historical probability calibration, reliability and net-R uncertainty on later cash-equity trades',
+        'implemented': ['Local cash-equity challenger comparison, purged group folds, deflated Sharpe, overfitting and bootstrap checks',
+                        'Frozen prospective holdout, paper observation, evidence registry and rollback',
+                        'Historical probability calibration, reliability and net-R uncertainty on later cash-equity trades',
                         'Multi-stock and period validation with shared holdout dates, overlap checks and chronological logistic comparisons',
                         'Historical rule stress tests for costs, execution delay, size, ATR exits and dependence on individual trades or sessions',
                         'Historical rule, random-entry, passive-equity and Nifty comparisons with a separate-period logistic benchmark',
@@ -23,9 +25,7 @@ def health():
                        'Dated instrument eligibility and cost schedules',
                        'Historical dataset provenance approval'],
         'pending': ['Point-in-time market-wide sampling, regime coverage and challenger model stress tests',
-                    'CPCV, significance tests, and independent paper-forward calibration monitoring',
-                    'Advanced model benchmarking and failure analysis',
-                    'Paper-forward champion/challenger promotion and rollback'],
+                    'Cross-asset derivatives attribution and full historical universe coverage'],
         'metrics': None,
     }
 

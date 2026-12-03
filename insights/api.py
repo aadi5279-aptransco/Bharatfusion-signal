@@ -65,6 +65,8 @@ def create_app(service=None):
 
     from insights.alpha.validation_api import register as register_validation
     register_validation(app,service,research_local)
+    from insights.alpha.lab_api import register as register_model_lab
+    register_model_lab(app,service,research_local)
 
     from insights.alpha.report_jobs import ReportJobs, ReportQueueFull
     from insights.alpha.workbench import PreparationInputError
