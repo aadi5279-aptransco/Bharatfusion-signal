@@ -63,6 +63,9 @@ def create_app(service=None):
                 urlsplit(request.host_url).hostname in ('127.0.0.1','localhost','::1') and
                 request.headers.get('Origin',request.host_url.rstrip('/'))==request.host_url.rstrip('/'))
 
+    from insights.alpha.validation_api import register as register_validation
+    register_validation(app,service,research_local)
+
     from insights.alpha.report_jobs import ReportJobs, ReportQueueFull
     from insights.alpha.workbench import PreparationInputError
 

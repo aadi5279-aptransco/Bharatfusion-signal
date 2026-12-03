@@ -254,14 +254,23 @@ def uniqueness_weights(samples: Sequence[Sample], as_of: datetime, half_life_day
     aware(as_of); finite(half_life_days)
     if half_life_days <= 0 or any(s.end > as_of or s.end <= s.known_at for s in samples):
         raise ValueError('Only fully resolved positive-duration labels allowed')
-    edges = sorted({t for s in samples for t in (s.known_at, s.end)})
+    # Integrate inverse concurrency once per boundary across all securities.
+    changes = {}
+    for s in samples:
+        changes[s.known_at] = changes.get(s.known_at, 0) + 1
+        changes[s.end] = changes.get(s.end, 0) - 1
+    integrated = {}
+    previous = None
+    area, active = 0.0, 0
+    for instant in sorted(changes):
+        if active:
+            area += (instant-previous).total_seconds()/active
+        integrated[instant] = area
+        active += changes[instant]
+        previous = instant
     weights = []
     for s in samples:
-        integral = 0.0
-        for a, b in zip(edges, edges[1:]):
-            if s.known_at <= a < s.end:
-                concurrency = sum(x.known_at <= a < x.end for x in samples)
-                integral += (b-a).total_seconds()/concurrency
+        integral = integrated[s.end] - integrated[s.known_at]
         uniqueness = integral/(s.end-s.known_at).total_seconds()
         weights.append(uniqueness * exp(-.6931471805599453 * (as_of-s.end).total_seconds()/86400/half_life_days))
     return tuple(weights)

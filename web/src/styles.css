@@ -163,3 +163,16 @@
 
 .pattern-inspector summary{cursor:pointer;font-weight:600}.pattern-controls{display:flex;gap:1rem;flex-wrap:wrap;align-items:center;margin:1rem 0}.pattern-controls input,.pattern-controls select{padding:.5rem;border:1px solid var(--line);border-radius:6px;background:var(--panel);color:var(--ink)}.pattern-inspector pre{white-space:pre-wrap;overflow-wrap:anywhere}
 .pattern-inspector{min-height:0}.pattern-controls button{padding:.6rem 1rem;background:var(--panel2);color:var(--ink);border:1px solid var(--accent);border-radius:6px}.pattern-controls button:disabled{opacity:.6}
+.validation-panel{margin:20px 0;padding:16px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}
+.validation-panel summary{cursor:pointer;font-weight:650}
+.validation-panel details{margin:12px 0}
+.validation-panel button,.validation-controls input,.validation-controls select{font:inherit;color:var(--ink);background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:7px 10px;max-width:100%}
+.validation-panel button:not(:disabled){cursor:pointer}
+.validation-panel button:disabled{opacity:.55}
+.validation-picker{display:grid;gap:6px;max-height:220px;overflow:auto}
+.validation-controls{display:flex;align-items:end;gap:10px;flex-wrap:wrap;margin:14px 0}
+.validation-controls label{display:grid;gap:5px;max-width:100%}
+.validation-results{margin-top:18px}
+.validation-scroll{overflow:auto;margin:12px 0}
+.validation-scroll table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+.validation-scroll th,.validation-scroll td{text-align:left;padding:9px;border-bottom:1px solid var(--line);white-space:nowrap}

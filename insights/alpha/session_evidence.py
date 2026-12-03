@@ -71,6 +71,21 @@ class EvidenceStore:
                 return self._decode(key, row[0])
         raise ValueError('This receipt was not found for the selected report.')
 
+    def current_index(self):
+        """List current report/date IDs without reading large receipt bodies."""
+        if not self.path.is_file():
+            return []
+        with closing(sqlite3.connect(self.path.resolve().as_uri()+'?mode=ro', uri=True, timeout=8)) as db:
+            if db.execute("SELECT 1 FROM sqlite_master WHERE name='current_check' AND type='table'").fetchone():
+                rows = db.execute('SELECT p.report,p.day,p.receipt FROM current_check p '
+                                  'JOIN checks c ON p.receipt=c.id ORDER BY c.rowid DESC').fetchall()
+            elif db.execute("SELECT 1 FROM sqlite_master WHERE name='checks' AND type='table'").fetchone():
+                rows = db.execute('SELECT report,day,id FROM checks WHERE rowid IN '
+                                  '(SELECT MAX(rowid) FROM checks GROUP BY report,day) ORDER BY rowid DESC').fetchall()
+            else:
+                rows = []
+        return [dict(report_id=report,session_date=day,receipt_id=key) for report,day,key in rows]
+
 
 def session_grid(day, close_minute, observed, manifest, cutoff):
     opening = datetime.combine(day, time(9, 15), tzinfo=IST)
