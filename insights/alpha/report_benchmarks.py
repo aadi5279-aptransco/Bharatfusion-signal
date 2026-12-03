@@ -7,6 +7,7 @@ from insights.alpha.benchmark_strategies import (ATTEMPTS, MIN_FIT, PATHS, VERSI
                                                  buy_and_hold, logistic_benchmark, random_benchmark)
 from insights.alpha.datasets import DatasetStore
 from insights.alpha.index_benchmark import nifty_reference
+from insights.alpha.action_archives import action_evidence
 from insights.alpha.nse_evidence import actions_result, actions_url, download, source_result
 from insights.alpha.outcome_replay import QUANTITY, replay_bars, settings
 from insights.alpha.price_basis import research_days
@@ -135,8 +136,7 @@ def run(report_id,reference_report_id=None,*,reports=None,datasets=None,sessions
     reference=results[0][0] if earlier else []
     ticker,isin=identity
     first,last=map(date.fromisoformat,(evaluation.days[0],evaluation.days[-1]))
-    actions=source_result(actions_url(first,ticker,end=last),
-                          lambda raw: actions_result(raw,first,ticker,isin,end=last),fetch)
+    actions=action_evidence(first,ticker,isin,fetch,end=last)
     nifty=nifty_reference(first,last,fetch)
     passive=buy_and_hold(target,actions)
     rule=account(r for s in target for r in s.replay['outcomes'])

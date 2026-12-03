@@ -8,6 +8,7 @@ import sqlite3
 
 from insights.alpha.calendar import published_holiday
 from insights.alpha.datasets import DatasetStore, canonical
+from insights.alpha.action_archives import action_evidence
 from insights.alpha.nse_evidence import (actions_result, actions_url, archive_url,
     cash_result, compare_cash_bounds, download, futures_result, master_result, master_url, source_result)
 from insights.alpha.readiness import timestamp
@@ -157,7 +158,7 @@ def verify_day(report_id, day_text, *, reports=None, datasets=None, evidence=Non
                 cash = compare_cash_bounds(cash,bars)
             master['grid'] = session_grid(day, close_minute, observed, data['manifest'], cutoff)
         future = source_result(archive_url('FO', day), lambda raw: futures_result(raw, day, ticker), fetch)
-        actions = source_result(actions_url(day, ticker), lambda raw: actions_result(raw, day, ticker, cash['isin']), fetch)
+        actions = action_evidence(day,ticker,cash['isin'],fetch)
     result = dict(version='nse-session-evidence-v2', report_id=report_id, dataset_id=report['dataset_id'],
                   session_date=day_text, checked_at=datetime.now(IST).isoformat(), bars=bars,
                   cash=cash, cas_master=master, stock_futures=future, corporate_actions=actions,

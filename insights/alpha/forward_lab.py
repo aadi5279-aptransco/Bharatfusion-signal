@@ -10,6 +10,7 @@ from insights.alpha.datasets import prepare
 from insights.alpha.lab_data import Example, Signal, structure
 from insights.alpha.lab_registry import Registry, experiment_store
 from insights.alpha.model_lab import CAPITAL, POLICY, code_hash
+from insights.alpha.action_archives import action_evidence
 from insights.alpha.nse_evidence import (actions_result, actions_url, archive_url, cash_result, download, source_result)
 from insights.alpha.outcome_replay import EXIT_BY, LABELS, PATTERNS
 from insights.alpha.readiness import timestamp
@@ -166,7 +167,7 @@ class Forward:
             bounds=dict(low=min(b.low for b in bars),high=max(b.high for b in bars),volume=sum(b.volume for b in bars))
             d=closing.date()
             cm=source_result(archive_url('CM',d),lambda raw:cash_result(raw,d,item,bounds),self.fetch)
-            ca=source_result(actions_url(d,item['ticker']),lambda raw:actions_result(raw,d,item['ticker'],isin),self.fetch)
+            ca=action_evidence(d,item['ticker'],isin,self.fetch)
             if cm['status']!='BOUNDS_AGREE' or cm.get('isin')!=isin or ca['status']!='NO_RECORD_RETURNED':
                 raise ValueError('Closing exchange evidence is incomplete for '+day)
             quality.append(dict(isin=isin,dhan=digest(rows),nse=cm.get('sha256'),actions=ca.get('sha256')))
