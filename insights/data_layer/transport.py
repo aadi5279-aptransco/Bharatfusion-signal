@@ -7,7 +7,7 @@ from urllib.error import HTTPError,URLError
 from insights.config import IST
 
 ALLOWED={('GET','/profile'):'profile',('GET','/RenewToken'):'profile',
- ('POST','/charts/historical'):'data',('POST','/charts/intraday'):'data',
+ ('POST','/charts/historical'):'data',('POST','/charts/intraday'):'data',('POST','/charts/rollingoption'):'data',
  ('POST','/optionchain'):'chain',('POST','/optionchain/expirylist'):'chain',
  ('POST','/marketfeed/quote'):'quote'}
 LIMITS={'data':4.0,'quote':.9,'chain':1/3.1,'profile':2.0}

@@ -69,18 +69,36 @@ export default function ModelLab({request,selected}){
           h('tbody',null,...Object.entries(report.selection.mean_daily_return).map(([k,v])=>h('tr',{key:k},h('td',null,words(k)),h('td',null,pct(v)))))),
         !!report.failures.length&&h('details',null,h('summary',null,'Results by pattern, regime and year'),h('ul',null,...report.failures.map(r=>h('li',{key:r.group},r.group+' · '+r.trades+' trades · '+number(r.mean_net_r)+' R')))),
         h('p',null,h('a',{href:reportUrl,download:'alpha-'+report.receipt_id.slice(0,8)+'.json'},'Download model experiment')),
+        catalog?.program?.receipt===report.receipt_id?
+          h('button',{disabled:busy,onClick:()=>change('pause')},'Pause after-close research'):
+          h('button',{disabled:busy,onClick:()=>change('enrol')},'Enable after-close research for these stocks'),
         report.status==='READY_FOR_FORWARD'&&h('button',{disabled:busy,onClick:()=>change('freeze')},'Freeze for forward observation'),
         report.receipt_id===active?.receipt&&f?.eligible&&h('button',{disabled:busy,onClick:()=>change('promote')},'Promote evaluated model'),
         report.receipt_id===catalog?.champion&&h('button',{disabled:busy,onClick:()=>change('rollback')},'Roll back model')),
+      catalog?.calendar_available===false&&(catalog.program||active)&&h('p',{role:'status'},'The research scheduler is waiting for the current exchange holiday file. Check INSIGHTS_HOLIDAY_FILE in your application settings.'),
+      (catalog?.recent_research||[]).map(r=>h('p',{key:r.id},r.day+' · '+(r.kind==='INGEST'?'Dhan history archived':r.kind==='DELAYED'?r.body.stage+' delayed · '+r.body.reason:words(r.body.status)))),
       h('h4',null,'Forward observation'),
       h('p',null,active?'Holdout starts '+active.holdout_start+' · Paper starts '+active.paper_start+' · Paper ends '+active.paper_end:'No frozen candidate. Live tabs use the deterministic strategies.'),
       catalog?.fallback_reason&&h('p',null,catalog.fallback_reason),
       f&&h('p',null,'Complete holdout dates '+f.holdout.complete_dates+' · Complete paper dates '+f.paper.complete_dates+' · Paper drawdown '+number(f.paper.drawdown_r)+' R'),
+      f?.holdout.sealed&&h('p',null,'Holdout results open after the paper evaluation ends.'),
+      !!f?.paper.calibration?.length&&h('table',null,h('caption',null,'Paper calibration by probability band'),h('thead',null,h('tr',null,...['Band','Predictions','Mean forecast','Realised success'].map(k=>h('th',{key:k},k)))),
+        h('tbody',null,...f.paper.calibration.map(b=>h('tr',{key:b.bin},...[(20*b.bin)+'–'+(20*(b.bin+1))+'%',b.trades,pct(b.predicted),pct(b.realised)].map((v,j)=>h('td',{key:j},v)))))),
+      !!f?.paper.failure_groups?.length&&h('details',null,h('summary',null,'Recurring paper losses'),h('ul',null,...f.paper.failure_groups.map((r,i)=>h('li',{key:i},r.pattern+' · '+r.regime+' · '+r.direction+' · '+r.trades+' observations · mean '+number(r.mean_r)+' R')))),
       (()=>{const last=catalog?.observations?.find(r=>r.kind==='ISSUED'&&r.body.decision);if(!last)return null;
         const d=last.body.decision,p=d.estimate;return h('div',null,h('h4',null,'Last forward prediction'),
           h('p',null,last.body.instrument.ticker+' · '+d.raw.direction+' · '+d.raw.patterns.join(', ')+' · rule score '+d.raw.rule_score+' · '+p.regime),
           h('p',null,'Estimated success '+pct(p.probability)+' · band '+p.probability_band.map(pct).join(' – ')+' · expected '+number(p.expected_net_r)+' R · conservative '+number(p.score_r)+' R · '+d.quantity+' paper shares'),
           h('p',null,p.factors.map(([name,v])=>name+' '+number(v)).join(' · ')));})(),
+      h('details',null,h('summary',null,'Historical data and market context'),
+        h('p',null,'Import a dated history plan for Dhan collection, or upload point-in-time context for model features and sector limits.'),
+        ...[['History plan','lab/history'],['Market context','lab/context']].map(([label,path])=>h('label',{key:path},label+' ',h('input',{
+          type:'file',accept:'.json',disabled:busy,onChange:e=>{
+            const file=e.target.files[0];if(!file)return;act(async()=>{if(file.size>2000000)throw Error('Choose a JSON file smaller than 2 MB.');
+              const r=await request(path,JSON.parse(await file.text()));await reload();setMessage(r.id?'History plan '+r.id.slice(0,10)+' · '+r.status:'Context saved.');});
+          }}))),
+        ...(catalog?.history||[]).map(r=>h('div',{key:r.id},h('p',null,r.status+' · '+r.stage+' · '+r.saved+' saved · '+r.failed+' failed'),
+          r.issues?.map((v,i)=>h('p',{key:i},v)),h('a',{href:'/api/v1/market-insights/research/lab/history/'+r.id+'/manifest',download:'history-'+r.id.slice(0,8)+'.json'},'Download collection manifest')))),
       h('details',null,h('summary',null,'Register a dated cash fee schedule'),
         h('p',null,'Select your reviewed JSON fee schedule to cover an additional historical or forward period.'),
         h('input',{type:'file',accept:'.json',disabled:busy,'aria-label':'Dated cash fee schedule',onChange:e=>{

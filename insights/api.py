@@ -23,7 +23,19 @@ def create_app(service=None):
         from insights.alpha import health
         from insights.alpha.datasets import DatasetStore
         from insights.alpha.workbench import WorkbenchStore
-        try:return jsonify(**health(),datasets=DatasetStore().inventory(),research_reports=WorkbenchStore().inventory())
+        try:
+            from insights.alpha.lab_registry import Registry
+            from insights.config import ROOT
+            root=getattr(service,'root',None)
+            registry=Registry(root if isinstance(root,(str,Path)) else ROOT)
+            state=registry.status()
+            model=health()
+            program=registry.records(('ENROLLED','PAUSED'),limit=1)
+            model['automatic_training']=bool(program and program[0]['kind']=='ENROLLED')
+            if state['latest_freeze']:
+                model.update(champion=state['champion'],challenger=state['latest_freeze']['receipt'],
+                             status='PAPER CHAMPION' if state['champion'] else 'FROZEN MODEL IN FORWARD OBSERVATION')
+            return jsonify(**model,datasets=DatasetStore().inventory(),research_reports=WorkbenchStore().inventory())
         except Exception:return jsonify(error='Research dataset inventory unavailable; inspect local storage'),503
 
     @app.post('/api/v1/market-insights/research/capture')
@@ -513,7 +525,18 @@ def create_app(service=None):
     def module(module):
         if module not in ('dashboard','pre-market','intraday','btst','btst-closing','index-options','fo-stocks','swing-trades','multibagger'):
             return jsonify(error='Unknown Market Insights module'),404
-        return jsonify(service.snapshot(module))
+        data=service.snapshot(module)
+        if module=='intraday':
+            from insights.alpha.lab_registry import Registry
+            from insights.config import ROOT
+            import sqlite3
+            root=getattr(service,'root',None)
+            try:
+                ranked=Registry(root if isinstance(root,(str,Path)) else ROOT).opportunities(datetime.now(IST))
+            except (OSError,sqlite3.Error,KeyError,ValueError):
+                ranked=dict(status='MODEL_EVIDENCE_UNAVAILABLE',model=None,items=[])
+            data=dict(data,model_opportunities=ranked)
+        return jsonify(data)
 
     @app.get('/api/v1/market-insights/fii-stock-deals')
     def fii_stock_deals():
@@ -572,7 +595,12 @@ def create_app(service=None):
         return jsonify(report(service))
 
     @app.get('/api/v1/market-insights/track-record')
-    def track_record():return jsonify(signals=service.journal.signals(),stats=service.journal.stats(),
+    def track_record():
+        from insights.alpha.lab_registry import Registry
+        from insights.config import ROOT
+        root=getattr(service,'root',None)
+        observed=Registry(root if isinstance(root,(str,Path)) else ROOT).track_record()
+        return jsonify(forward_models=observed,signals=service.journal.signals(),stats=service.journal.stats(),
          backtests=service.journal.backtests(),note='Open/research trades are not counted as wins. Only observed outcomes count.',disclaimer=DISCLAIMER)
 
     @app.get('/api/v1/market-insights/backtests')

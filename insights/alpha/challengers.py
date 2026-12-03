@@ -13,6 +13,7 @@ from insights.alpha.readiness import timestamp
 from insights.alpha.research import Sample, uniqueness_weights
 
 TRIALS = ('logistic','tree_7','tree_15','geometry_blend')
+ROLLING = 'rolling_expanding_tree'
 EXTRA = ('CNN agreement','Transformer agreement')
 MIN_TRAIN, MIN_CAL, MIN_REF = 40,20,9
 GAP = timedelta(days=1)
@@ -96,6 +97,9 @@ def raw_scores(model,x,explain=False):
         fit=model['linear']
         contributions=(x-np.asarray(fit['centre']))/np.asarray(fit['scale'])*np.asarray(fit['beta'])
         return geometry.sigmoid(contributions.sum(axis=1)+fit['bias']),contributions if explain else None
+    if model['kind']==ROLLING:
+        scores=[raw_scores(dict(kind='tree_7',tree=t),x,explain) for t in model['trees']]
+        return (scores[0][0]+scores[1][0])/2,(scores[0][1]+scores[1][1])/2 if explain else None
     lib=tree_library()
     if lib is None:
         raise ValueError('Install the Phase 3 model dependency to read this tree.')
@@ -106,16 +110,6 @@ def raw_scores(model,x,explain=False):
         other,_=raw_scores(dict(kind='logistic',linear=model['linear']),x[:,:len(NAMES)])
         p=(p+other)/2
     return p,contrib
-
-
-def wilson(p,n):
-    if n<=0:
-        return [0.,1.]
-    z=1.96
-    den=1+z*z/n
-    centre=(p+z*z/(2*n))/den
-    radius=z*sqrt((p*(1-p)+z*z/(4*n))/n)/den
-    return [max(0.,centre-radius),min(1.,centre+radius)]
 
 
 def calibrate(model, cal, reference, ref_days, groups):
@@ -169,6 +163,18 @@ def fit_suite(rows,examples,dates, *, advanced=True):
         asof=max(s.example.known for s in train)
         targets=[labels_as_of(e,asof) for e in train_examples]
         names=sorted(set().union(*targets)) if targets else []
+        if len(train_examples)>2048:
+            # Bound memory on multi-year histories. Preserve rare labelled examples first;
+            # select within each frequency stratum with a predeclared seed.
+            freq=Counter(p for group in targets for p in group)
+            rng=np.random.default_rng(837)
+            priorities=[(min((freq[n] for n in group),default=len(targets)+1),rng.random(),i)
+                        for i,group in enumerate(targets)]
+            positive=[i for _,_,i in sorted(priorities) if targets[i]][:1024]
+            remaining=sorted(set(range(len(targets)))-set(positive))
+            sampled=sorted(positive+list(rng.choice(remaining,2048-len(positive),replace=False)))
+            train_examples=[train_examples[i] for i in sampled]
+            targets=[targets[i] for i in sampled]
         for key,leaves in [('tree_7',7),('tree_15',15),('geometry_blend',7)]:
             model=dict(base,kind=key)
             xt=x
@@ -185,6 +191,15 @@ def fit_suite(rows,examples,dates, *, advanced=True):
                                 min_data_in_leaf=6,seed=837,deterministic=True,force_col_wise=True,num_threads=1),data,num_boost_round=24)
             model['tree']=tree.model_to_string()
             models[key]=model
+        # Fit the fixed rolling counterpart only when the windows genuinely differ.
+        if len(train_days)>60:
+            latest=set(train_days[-60:])
+            mask=np.array([s.day in latest for s in train])
+            if len(set(y[mask]))==2:
+                recent=lib.train(dict(objective='binary',verbosity=-1,learning_rate=.07,num_leaves=7,min_data_in_leaf=6,
+                                     seed=837,deterministic=True,force_col_wise=True,num_threads=1),
+                                 lib.Dataset(x[mask],label=y[mask],weight=weights[mask]),num_boost_round=24)
+                models[ROLLING]=dict(base,kind=ROLLING,trees=[models['tree_7']['tree'],recent.model_to_string()])
     for model in models.values():
         calibrate(model,cal,ref,ref_days,groups)
     return models
@@ -210,3 +225,29 @@ def score(model,signals,explain=False):
                            interval_r=[ev-radius,ev+radius] if radius is not None else None,take=take,
                            factors=factors,regime=s.regime,patterns=list(s.raw['patterns'])))
     return output
+
+
+def pattern_test(model,examples):
+    """Agreement with first-seen rule geometry on later dates, including no-pattern bars."""
+    import collections
+    names=model['labels']
+    truth=np.array([[n in e.patterns for n in names] for e in examples],bool)
+    result={}
+    for net in model['geometry']:
+        counts=collections.Counter()
+        by_name={}
+        disputes=[]
+        prob=geometry.predict(net,np.stack([e.window for e in examples]))
+        for j,name in enumerate(names):
+            estimated=prob[:,j]>=.5
+            observed=truth[:,j]
+            row=dict(support=int(observed.sum()),tp=int((estimated&observed).sum()),
+                     fp=int((estimated&~observed).sum()),fn=int((~estimated&observed).sum()))
+            counts.update(row)
+            by_name[name]=row
+            for i in np.where(estimated!=observed)[0][:3]:
+                disputes.append(dict(isin=examples[i].isin,known=examples[i].known.isoformat(),pattern=name,
+                                     rule=bool(observed[i]),model=float(prob[i,j])))
+        result[net['architecture']]=dict(bars=len(examples),brier=float(((prob-truth)**2).mean()),
+                                            counts=dict(counts),by_pattern=by_name,disagreements=disputes[:50])
+    return result

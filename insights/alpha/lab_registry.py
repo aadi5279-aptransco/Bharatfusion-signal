@@ -68,6 +68,8 @@ class Registry:
         if (report['code_hash']!=code_hash() or report['status']!='READY_FOR_FORWARD' or not report['model']
                 or not report['gates'] or not all(report['gates'].values())):
             raise ValueError('Only a current model that passed every historical gate can enter forward observation.')
+        if not self.audit():
+            raise ValueError('Registry audit failed.')
         key=report['receipt_id']
         start=now.date()+timedelta(days=1)
         record=dict(receipt=key,study=report['report_id'],created=now.isoformat(),
@@ -83,6 +85,7 @@ class Registry:
                 active=json.loads(previous[0])
                 if active['paper_end']>now.date().isoformat():
                     raise ValueError('A frozen forward experiment already owns this evaluation period.')
+            record['incumbent']=self.champion_at(db)
             self.append(db,'freeze/'+key,'FROZEN',key,now.date().isoformat(),record)
         return record
 
@@ -93,6 +96,8 @@ class Registry:
 
     def change(self, key, now, *, rollback=False, reason='Manual rollback'):
         from insights.alpha.forward_lab import decision
+        if not self.audit():
+            raise ValueError('Registry audit failed.')
         with self.transaction() as db:
             previous=self.champion_at(db)
             if rollback:
@@ -121,8 +126,67 @@ class Registry:
     def status(self):
         changes=self.records(('PROMOTED','ROLLBACK'),limit=10)
         frozen=self.records(('FROZEN',),limit=1)
+        # Keep future holdout outcomes sealed while selecting/developing other models.
+        latest=[]
+        for r in self.records(('CLOSE','WEEKLY','ISSUED'),limit=12):
+            body=r['body']
+            if r['kind']=='CLOSE':
+                body={k:body[k] for k in ('phase','observed','expected','complete')}
+            elif r['kind']=='ISSUED' and body['phase']=='HOLDOUT':
+                body={k:body[k] for k in ('phase','slot','observed','isin')}
+            latest.append(dict(r,body=body))
         return dict(champion=changes[0]['body']['to'] if changes else None, latest_freeze=frozen[0]['body'] if frozen else None,
-                    changes=changes,observations=self.records(('CLOSE','WEEKLY','ISSUED'),limit=12))
+                    changes=changes,observations=latest)
+
+    def track_record(self):
+        rows=[]
+        for event in self.records(('CLOSE',),limit=25):
+            if event['body']['phase']=='HOLDOUT':
+                continue
+            for r in event['body']['outcomes']:
+                outcome=r['model']
+                if outcome['status']=='RESOLVED':
+                    rows.append(dict(day=event['day'],isin=r['isin'],ticker=r.get('ticker',r['isin']),
+                                     direction=r.get('direction'),model=event['model'],phase=event['body']['phase'],
+                                     slot=r['slot'],entry=outcome['entry'],stop=outcome['stop'],target=outcome['target'],
+                                     exit=outcome['exit'],outcome=outcome['outcome'],net_r=outcome['net_r']))
+        return sorted(rows,key=lambda r:(r['slot'],r['isin']),reverse=True)[:200]
+
+    def opportunities(self,now):
+        """Only display an issued paper decision until its scheduled entry opens."""
+        from insights.alpha.model_lab import code_hash
+        from insights.alpha.readiness import timestamp
+        from insights.alpha.outcome_replay import LABELS
+        changes=self.records(('PROMOTED','ROLLBACK'),limit=1)
+        key=changes[0]['body']['to'] if changes else None
+        result=dict(status='RULES_ONLY',model=key,items=[])
+        if not key:
+            return result
+        freeze=self.records(('FROZEN',),model=key,limit=1)
+        if not freeze:
+            return dict(result,status='MODEL_EVIDENCE_UNAVAILABLE')
+        f=freeze[0]['body']
+        if (f['code_hash']!=code_hash() or now.date().isoformat()<f['paper_end']
+                or (now-timestamp(f['created'])).days>f['policy']['max_model_age_days']):
+            return dict(result,status='MODEL_REVIEW_REQUIRED')
+        rows=self.records(('ISSUED',),model=key,day=now.date().isoformat())
+        seen=False
+        for r in rows:
+            b=r['body']
+            if b['incumbent']!=key or b['phase']!='MONITOR' or not timestamp(b['observed'])<=now<timestamp(b['fill']):
+                continue
+            seen=True
+            d=b['decision']
+            if not d or d['quantity']<=0 or not d['estimate']['take'] or d['estimate']['score_r']<=0:
+                continue
+            result['items'].append(dict(symbol=b['instrument']['ticker'],isin=b['isin'],direction=d['raw']['direction'],
+                known=b['slot'],fill=b['fill'],timeframe='5m',patterns=d['raw']['patterns'],rule_score=d['raw']['rule_score'],
+                quantity=d['quantity'],size_reason=d.get('size_reason','Risk and liquidity limits'),
+                stop_distance=d['atr']*LABELS.stop_atr,target_distance=d['atr']*LABELS.target_atr,estimate=d['estimate']))
+        result['items'].sort(key=lambda r:(-r['estimate']['score_r'],r['isin']))
+        result['status']='RANKED' if result['items'] else 'NO_QUALIFYING_SETUP' if seen else 'AWAITING_FRESH_OBSERVATION'
+        return result
+
 
 
 def experiment_store(root=None):

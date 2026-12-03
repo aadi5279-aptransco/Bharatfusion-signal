@@ -109,6 +109,12 @@ def reserved_dates(proposed, reports, datasets):
         for day in proposed:
             if start <= day <= end:
                 protected.setdefault(day,[]).append(dict(dataset_id=dataset,first=start,last=end))
+    from insights.alpha.lab_registry import Registry
+    for entry in Registry().records(('FROZEN',)):
+        f=entry['body']
+        for day in proposed:
+            if f['holdout_start']<=day<f['paper_end']:
+                protected.setdefault(day,[]).append(dict(model=f['receipt'],first=f['holdout_start'],until=f['paper_end']))
     return dict(sorted(protected.items()))
 
 

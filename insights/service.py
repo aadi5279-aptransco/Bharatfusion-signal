@@ -1479,14 +1479,21 @@ class InsightsService:
         from insights.alpha.forward_lab import Forward
         import logging
         forward=Forward(self)
+        from insights.alpha.research_program import Program
+        program=Program(self,self.root)
         def forward_loop():
             while not self._stop.is_set():
-                try:
-                    forward.tick(_holiday_set())
-                except Exception as exc:
-                    with self._lock:
-                        self._last_error='Model Health forward review: '+type(exc).__name__
-                    logging.getLogger(__name__).warning('Forward observation delayed (%s)',type(exc).__name__)
+                calendar=_holiday_set()
+                now=datetime.now(IST)
+                for name,task,args in (('Forward observation',forward.tick,(calendar,)),
+                                       ('After-close research',program.tick,(now,calendar))):
+                    try:
+                        task(*args)
+                    except Exception as exc:
+                        with self._lock:
+                            self._last_error=name+' delayed ('+type(exc).__name__+')'
+                        logging.getLogger(__name__).warning('%s delayed (%s)',name,type(exc).__name__)
+                        program.note_delay(name,now,exc)
                 self._stop.wait(30)
         self._forward_thread=threading.Thread(target=forward_loop,name='ModelHealthForward',daemon=True)
         self._forward_thread.start()

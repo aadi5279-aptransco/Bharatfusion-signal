@@ -6,18 +6,17 @@ from hashlib import sha256
 from pathlib import Path
 from statistics import mean
 
-import numpy as np
 
 from insights.alpha import challengers
-from insights.alpha.benchmark_strategies import (DELIVERY, UNKNOWN, account, passive_leg, random_entries, random_slots)
-from insights.alpha.cash_costs import TARIFF
+from insights.alpha.benchmark_strategies import (UNKNOWN, account, passive_leg, random_entries, random_slots)
+from insights.alpha.exit_lab import walk as exit_walk
 from insights.alpha.index_benchmark import index_url, nifty_row
 from insights.alpha.lab_data import history
 from insights.alpha.nse_evidence import download, source_result
-from insights.alpha.outcome_replay import LABELS, QUANTITY, simulate
+from insights.alpha.outcome_replay import LABELS, PATTERNS, QUANTITY, simulate
+from insights.alpha.portfolio import conflict, returns, risk_size
 from insights.alpha.replay_stress import charged
 from insights.alpha.selection_risk import partitions, selection_metrics
-from insights.alpha.workbench import digest
 
 VERSION='equity-alpha-lab-v1'
 CAPITAL=1_000_000.
@@ -58,7 +57,7 @@ def profile(trades):
     for t in trades:
         loss=t['net_r']
         for group in ('year:'+t['day'][:4], 'regime:'+t['regime'], 'direction:'+t['direction'],
-                      'stock:'+t['isin'], *('pattern:'+p for p in t['patterns'])):
+                      'stock:'+t['isin'], 'sector:'+t['sector'],'size:'+t['cap_group'], *('pattern:'+p for p in t['patterns'])):
             buckets[group].append(loss)
     return sorted((dict(group=key,trades=len(values),wins=sum(r>0 for r in values),
                         mean_net_r=mean(values),net_sum_r=sum(values)) for key,values in buckets.items()),
@@ -121,7 +120,7 @@ def compare_day_baselines(sessions, fetch):
     return sums,index
 
 
-def portfolio(rows, estimates, sessions, *, policy='net', stress=None):
+def portfolio(rows, estimates, sessions, model, *, policy='net', stress=None):
     daily=defaultdict(float)
     trades=[]
     locked={}
@@ -133,29 +132,33 @@ def portfolio(rows, estimates, sessions, *, policy='net', stress=None):
             continue
         known,isin=s.example.known,s.example.isin
         locked={k:v for k,v in locked.items() if v[0]>known}
-        if isin in locked or len(locked)>=POLICY.max_positions:
-            continue
         ses=sessions[s.day,isin]
-        notional=ses.bars[s.bar].close*QUANTITY
-        if sum(v[1] for v in locked.values())+notional>CAPITAL:
+        prefix=ses.bars[:s.bar+1]
+        price=prefix[-1].close
+        atr=s.features[3]*price
+        quantity=QUANTITY if policy=='logistic' else risk_size(model,p,price,atr,
+            mean(b.volume for b in prefix[-PATTERNS.volume_period:]),ses.rules['lot'],CAPITAL,
+            POLICY.trade_risk_pct,LABELS.max_participation)
+        holding=dict(isin=isin,sector=s.sector,quantity=quantity,price=price,atr=atr,returns=returns(prefix))
+        if conflict(holding,[v[1] for v in locked.values()],CAPITAL,POLICY):
             continue
         outcome=s.outcome
-        if stress:
+        if stress or quantity!=QUANTITY:
             cfg=replace(LABELS,base_slippage_bps=LABELS.base_slippage_bps*(2 if stress=='cost_x2' else 1),
                         impact_bps=LABELS.impact_bps*(2 if stress=='cost_x2' else 1))
-            ran=simulate(ses.bars,ses.rules,signals=[(s.bar,s.raw)],config=cfg,entry_delay_bars=int(stress=='delay'))
+            ran=simulate(ses.bars,ses.rules,signals=[(s.bar,s.raw)],quantity=quantity,config=cfg,entry_delay_bars=int(stress=='delay'))
             outcome=charged(ran['outcomes'][0],2 if stress=='cost_x2' else 1)
         if outcome['status']!='RESOLVED':
             if outcome['status'] in UNKNOWN:
                 daily[s.day]=None
-                locked[isin]=(ses.bars[-1].closed_at,notional)
+                locked[isin]=(ses.bars[-1].closed_at,holding)
             continue
         from insights.alpha.readiness import timestamp
-        locked[isin]=(timestamp(outcome['end']),notional)
+        locked[isin]=(timestamp(outcome['end']),holding)
         if daily[s.day] is not None:
             daily[s.day]+=outcome['net_inr']/CAPITAL
         trades.append(dict(isin=isin,day=s.day,regime=s.regime,direction=s.raw['direction'],patterns=s.raw['patterns'],
-                           net_r=outcome['net_r'],net_inr=outcome['net_inr'],p=p['probability']))
+                           sector=s.sector,cap_group=s.cap_group,net_r=outcome['net_r'],net_inr=outcome['net_inr'],p=p['probability']))
     return daily,trades
 
 
@@ -163,29 +166,35 @@ def evaluate_fold(train,test,signals,examples,sessions, *, stress=False):
     models=challengers.fit_suite(signals,examples,train)
     if not models:
         return None
-    rows=[s for s in signals if s.day in set(test)]
+    test_days=set(test)
+    rows=[s for s in signals if s.day in test_days]
     output={d:{} for d in test}
     trades={}
     for key,model in models.items():
         estimates=challengers.score(model,rows)
-        per_day,filled=portfolio(rows,estimates,sessions)
+        per_day,filled=portfolio(rows,estimates,sessions,model)
         for day in test:
             output[day][key]=per_day[day]
         trades[key]=filled
         if key=='logistic':
-            ordinary,_=portfolio(rows,estimates,sessions,policy='logistic')
+            ordinary,_=portfolio(rows,estimates,sessions,model,policy='logistic')
             for d in test:
                 output[d]['logistic_filter']=ordinary[d]
         if stress:
             for scenario in ('cost_x2','delay'):
-                stressed,_=portfolio(rows,estimates,sessions,stress=scenario)
+                stressed,_=portfolio(rows,estimates,sessions,model,stress=scenario)
                 for day in test:
                     output[day][key+'_'+scenario]=stressed[day]
-    return output,trades
+    geometry=None
+    if stress and 'geometry_blend' in models:
+        held=[e for e in examples if e.day in test_days]
+        if held:
+            geometry=challengers.pattern_test(models['geometry_blend'],held)
+    return output,trades,geometry
 
 
-def research(members,views,progress, *, fetch=download, policy=POLICY):
-    sessions,identities,examples,signals=history(members,views,progress)
+def research(members,views,progress, *, fetch=download, policy=POLICY, tape=None):
+    sessions,identities,examples,signals=history(members,views,progress,tape)
     days=sorted({d for d,_ in sessions})
     filled=[s for s in signals if s.outcome['status']=='RESOLVED']
     families=Counter(name for s in filled for name in s.raw['patterns'])
@@ -200,9 +209,8 @@ def research(members,views,progress, *, fetch=download, policy=POLICY):
         return result
     if challengers.tree_library() is None:
         return dict(result,status='DEPENDENCY_REQUIRED',blockers=['Install requirements-phase3.txt in the application environment.'])
-    progress('Checking benchmark dates and historical controls')
-    controls,index=compare_day_baselines(sessions,fetch)
-    result['nifty_sources']=index
+    progress('Testing exits on later trading dates')
+    result['exit_research']=exit_walk(sessions,signals,days)
     models=list(challengers.TRIALS)
     all_fills=defaultdict(list)
     # Expanding walk-forward; embargo before each five-date evaluation block.
@@ -215,11 +223,27 @@ def research(members,views,progress, *, fetch=download, policy=POLICY):
         fold=evaluate_fold(train,test,signals,examples,sessions,stress=True)
         if fold is None:
             continue
-        scored,executions=fold
-        result['folds'].append(dict(train_end=train[-1],test=test))
-        result['daily'].extend(dict(date=d,**controls[d],**scored[d]) for d in test)
+        scored,executions,pattern_metrics=fold
+        result['folds'].append(dict(train_end=train[-1],test=test,pattern_validation=pattern_metrics))
+        result['daily'].extend(dict(date=d,**scored[d]) for d in test)
         for key,rows in executions.items():
             all_fills[key].extend(rows)
+    rolling=challengers.ROLLING
+    eligible=[r for r in result['daily'] if rolling in r]
+    if eligible:
+        result['trials'].append(rolling)
+        # Every searched candidate is included in the multiple-testing adjustment on common dates.
+        result['warmup_only_dates']=[r['date'] for r in result['daily'] if rolling not in r]
+        result['daily']=eligible
+        models.append(rolling)
+        on_dates={r['date'] for r in eligible}
+        all_fills={k:[t for t in ts if t['day'] in on_dates] for k,ts in all_fills.items()}
+    progress('Checking benchmarks on the same out-of-sample dates')
+    used={r['date'] for r in result['daily']}
+    controls,index=compare_day_baselines({k:v for k,v in sessions.items() if k[0] in used},fetch)
+    for r in result['daily']:
+        r.update(controls[r['date']])
+    result['nifty_sources']=index
     result['selection']=selection_metrics(result['daily'],models,BENCHMARKS)
     if result['selection']['status']!='MEASURED':
         return dict(result,status='INCOMPLETE_COMPARISON',blockers=['More independent folds or complete matched Nifty, random, passive and model outcomes are required.'])
@@ -258,6 +282,8 @@ def research(members,views,progress, *, fetch=download, policy=POLICY):
                              sum(r[winner+'_'+s] for r in result['daily'])>0 for s in ('cost_x2','delay')),
         'remove_best_5pct':bool(kept) and sum(t['net_r'] for t in kept)>0,
         'pattern_support':bool(chosen) and all(r['trades']>=policy.min_pattern_trades for r in result['failures'] if r['group'].startswith('pattern:')),
+        'dated_sector_size':bool(chosen) and all(t['sector']!='Unverified' and t['cap_group']!='Unverified' for t in chosen),
+        'sector_size_stability':bool(chosen) and all(r['mean_net_r']>0 for r in result['failures'] if r['group'].startswith(('sector:','size:'))),
         'regime_year_stability':len({t['day'][:4] for t in chosen})>=2 and len({t['regime'] for t in chosen})>=2 and
                                 all(r['mean_net_r']>0 for r in result['failures'] if r['group'].startswith(('year:','regime:'))),
     }

@@ -95,4 +95,3 @@ def action_evidence(first,ticker,isin,fetch=download,*,end=None):
     return dict(status='EX_DATE_REVIEW' if events else 'NO_RECORD_RETURNED',
                 events=[dict(ex_date=d,purpose=p) for d,p in sorted(events)],source='NSE dated book-closure and cash reports',
                 url=records[0]['url'],sha256=sha256(json.dumps(records,sort_keys=True).encode()).hexdigest(),sources=records)
-

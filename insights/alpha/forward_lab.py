@@ -1,21 +1,24 @@
 """Prospective cash observations: append before the attainable open, resolve after close."""
 from collections import defaultdict
 from datetime import date, datetime, time, timedelta
-from math import sqrt
 from statistics import mean
 
 from insights.alpha import challengers
+from insights.alpha.context_feed import ContextStore
+from insights.alpha.portfolio import conflict, returns, attention, risk_size
 from insights.alpha.calendar import published_holiday
 from insights.alpha.datasets import prepare
 from insights.alpha.lab_data import Example, Signal, structure
 from insights.alpha.lab_registry import Registry, experiment_store
 from insights.alpha.model_lab import CAPITAL, POLICY, code_hash
 from insights.alpha.action_archives import action_evidence
-from insights.alpha.nse_evidence import (actions_result, actions_url, archive_url, cash_result, download, source_result)
+from insights.alpha.nse_evidence import archive_url, cash_result, download, master_result, master_url, source_result
 from insights.alpha.outcome_replay import EXIT_BY, LABELS, PATTERNS
 from insights.alpha.readiness import timestamp
 from insights.alpha.replay_eligibility import eligibility
 from insights.alpha.research import Candidate, label
+from insights.alpha.session_evidence import session_grid
+from insights.alpha.sessions import cash_session_bounds
 from insights.alpha.tariff_book import dated
 from insights.alpha.workbench import digest
 from insights.config import IST, is_market_session
@@ -44,16 +47,7 @@ def phase(frozen,day):
 
 
 def position(model,p,price,atr,volume,lot):
-    if not p['take'] or model['win']<=0 or model['loss']>=0:
-        return 0
-    b=model['win']/abs(model['loss'])
-    prob=min(p['probability'],p['probability_band'][0])
-    kelly=max(0.,prob-(1-prob)/b)*.25
-    # A smaller order than the historical 100 shares changes fees per R. The
-    # outcome resolver recalculates actual charges and slippage for that quantity.
-    risk=min(POLICY.trade_risk_pct,kelly)
-    bound=min(100,CAPITAL*risk/atr,CAPITAL/price,volume*LABELS.max_participation)
-    return max(0,int(bound//lot)*lot)
+    return risk_size(model,p,price,atr,volume,lot,CAPITAL,POLICY.trade_risk_pct,LABELS.max_participation)
 
 
 def make_bars(rows,day,rules):
@@ -79,7 +73,8 @@ def snapshot(broker,item,now):
     return data
 
 
-def live_decision(bars,isin,day,model,rules):
+def live_decision(bars,isin,day,model,rules,context=None):
+    context=context or {}
     latest=bars[-1]
     patterns=[p for p in scan(bars,'5m',latest.closed_at,PATTERNS,Context(tick_size=rules['tick']))
               if p.available_at==latest.closed_at and p.confirmed and p.direction in ('BUY','SELL')]
@@ -87,13 +82,13 @@ def live_decision(bars,isin,day,model,rules):
         return None
     raw=dict(known_at=latest.closed_at.isoformat(),direction=patterns[0].direction,
              patterns=sorted({p.pattern for p in patterns}),rule_score=max(p.score for p in patterns))
-    f,regime,window=structure(bars,raw)
+    f,regime,window=structure(bars,raw,context)
     s=Signal(Example(isin,day,latest.closed_at,window,tuple(raw['patterns']),()),f,regime,raw,{},len(bars)-1)
     p=challengers.score(model,[s],explain=True)[0]
     atr=atr_series(bars,PATTERNS.atr_period)[-1]
     vol=mean(b.volume for b in bars[-PATTERNS.volume_period:])
     return dict(raw=raw,estimate=p,atr=atr,prior_volume=vol,close=latest.close,
-                quantity=position(model,p,latest.close,atr,vol,rules['lot']))
+                quantity=position(model,p,latest.close,atr,vol,rules['lot']),sector=context.get('sector','Unverified'),returns=returns(bars))
 
 
 class Forward:
@@ -105,8 +100,8 @@ class Forward:
         self.clock=clock or (lambda:datetime.now(IST))
         self.fetch=fetch
         self.notices={}
-        self.last_slot=None
-        self.last_close=None
+        self.last_slot={}
+        self.last_close={}
 
     def artifact(self,frozen):
         report=self.store.read_receipt(frozen['study'],frozen['receipt'])
@@ -117,6 +112,8 @@ class Forward:
     def observe(self,frozen,now,slot,incumbent):
         key,day=frozen['receipt'],now.date().isoformat()
         model=self.artifact(frozen)
+        tape=ContextStore(self.root).load(frozen['securities'],slot)
+        proposals=[]
         for isin,item in sorted(frozen['securities'].items()):
             identity=(day,isin)
             if identity not in self.notices:
@@ -131,7 +128,7 @@ class Forward:
             bars=make_bars(history['rows'],day,rules)
             if not bars or bars[-1].closed_at!=slot:
                 continue
-            decision=live_decision(bars,isin,day,model,rules)
+            decision=live_decision(bars,isin,day,model,rules,tape.at(isin,slot))
             observed=self.clock()
             if not slot<=observed<slot+STEP:
                 continue
@@ -139,11 +136,34 @@ class Forward:
             body=dict(observed=observed.isoformat(),slot=slot.isoformat(),fill=(slot+STEP).isoformat(),
                       phase=phase(frozen,day),isin=isin,incumbent=incumbent,decision=decision,
                       prefix_hash=digest(prefix),notice=notice,instrument=item)
-            event='slot/'+key+'/'+isin+'/'+slot.isoformat()
-            with self.registry.transaction() as db:
-                # Check the wall clock again after acquiring the write lock.
-                if self.clock()>=slot+STEP or db.execute('SELECT 1 FROM ledger WHERE id=?',(event,)).fetchone():
+            proposals.append(body)
+        proposals.sort(key=lambda b:(-(b['decision'] or {}).get('estimate',{}).get('score_r',0),b['isin']))
+        with self.registry.transaction() as db:
+            if self.clock()>=slot+STEP:
+                return
+            import json
+            prior=[json.loads(row[0]) for row in db.execute(
+                "SELECT body FROM ledger WHERE model=? AND day=? AND kind='ISSUED'",(key,day))]
+            held=[]
+            for old in prior:
+                d=old['decision']
+                if d and d['quantity'] and timestamp(old['fill'])+STEP*LABELS.horizon>slot+STEP:
+                    held.append(dict(d,isin=old['isin'],price=d['close']))
+            for body in proposals:
+                event='slot/'+key+'/'+body['isin']+'/'+slot.isoformat()
+                if db.execute('SELECT 1 FROM ledger WHERE id=?',(event,)).fetchone():
                     continue
+                d=body['decision']
+                if d and d['quantity']:
+                    item=dict(d,isin=body['isin'],price=d['close'])
+                    why=conflict(item,held,CAPITAL,POLICY)
+                    if why:
+                        d.update(quantity=0,size_reason=why)
+                    else:
+                        d['size_reason']='Quarter Kelly, ATR, available capital and volume limits'
+                        held.append(item)
+                if self.clock()>=slot+STEP:
+                    break
                 self.registry.append(db,event,'ISSUED',key,day,body)
 
     def close_day(self,frozen,day,holidays):
@@ -170,7 +190,21 @@ class Forward:
             ca=action_evidence(d,item['ticker'],isin,self.fetch)
             if cm['status']!='BOUNDS_AGREE' or cm.get('isin')!=isin or ca['status']!='NO_RECORD_RETURNED':
                 raise ValueError('Closing exchange evidence is incomplete for '+day)
-            quality.append(dict(isin=isin,dhan=digest(rows),nse=cm.get('sha256'),actions=ca.get('sha256')))
+            early,late,_,_=cash_session_bounds(item,d)
+            master={}
+            if early!=late:
+                master=source_result(master_url(d),lambda raw:master_result(raw,cm,item['id']),self.fetch)
+                if 'eligible' not in master:
+                    raise ValueError('Dated closing-auction eligibility is unavailable for '+day)
+            close_minute=early if early==late or master['eligible'] else late
+            grid=session_grid(d,close_minute,{b.time for b in bars},
+                              {'as_of':closing.isoformat(),'requested_days':1},closing)
+            if grid['missing'] or grid['outside_grid']:
+                raise ValueError('Closing history does not cover the verified continuous session on '+day)
+            if bounds['low']!=cm['daily_low'] or bounds['high']!=cm['daily_high']:
+                raise ValueError('Continuous candles and exchange price extremes require review on '+day)
+            quality.append(dict(isin=isin,dhan=digest(rows),nse=cm.get('sha256'),actions=ca.get('sha256'),
+                                grid=grid,session_master=master.get('sha256')))
             for event in events:
                 body=event['body']
                 slot=timestamp(body['slot'])
@@ -194,7 +228,8 @@ class Forward:
                     if result['status']=='RESOLVED' and not all(rules['lower']<result[k]<rules['upper'] for k in ('entry','exit')):
                         result=dict(status='OPERATING_RANGE_REVIEW')
                     estimates[name]=result
-                resolved.append(dict(slot=body['slot'],isin=isin,probability=signal['estimate']['probability'],
+                resolved.append(dict(slot=body['slot'],isin=isin,ticker=item['ticker'],direction=signal['raw']['direction'],
+                                     probability=signal['estimate']['probability'],
                                      score_r=signal['estimate']['score_r'],patterns=signal['raw']['patterns'],
                                      regime=signal['estimate']['regime'],**estimates))
         coverage=len(issued)==need and bool(need)
@@ -211,6 +246,11 @@ class Forward:
         state=self.registry.status()
         now=self.clock()
         latest=state['latest_freeze']
+        if state['champion']:
+            champion=self.registry.records(('FROZEN',),model=state['champion'],limit=1)[0]['body']
+            if (champion['code_hash']!=code_hash() or (now-timestamp(champion['created'])).days>champion['policy']['max_model_age_days']):
+                self.registry.change(state['champion'],now,rollback=True,reason='Frozen model is stale or its code changed.')
+                state=self.registry.status()
         if not latest or holidays is None:
             return
         previous={e['model']:e['body'] for e in self.registry.records(('FROZEN',))}
@@ -218,29 +258,34 @@ class Forward:
         day=now.date().isoformat()
         for f in active:
             stage=phase(f,day)
-            if not stage or (stage=='MONITOR' and f['receipt']!=state['champion']):
+            if not stage:
                 continue
-            if is_market_session(now,holidays) and FIRST<=now.time()<=time(14,59,59):
+            if (stage!='MONITOR' or f['receipt']==state['champion']) and is_market_session(now,holidays) and FIRST<=now.time()<=time(14,59,59):
                 slot=now.replace(minute=now.minute//5*5,second=0,microsecond=0)
-                if self.last_slot!=(slot,f['receipt']):
+                if self.last_slot.get(f['receipt'])!=slot:
                     self.observe(f,now,slot,state['champion'])
-                    self.last_slot=slot,f['receipt']
-            if now.time()>=time(15,45) and self.last_close!=(day,f['receipt']):
+                    self.last_slot[f['receipt']]=slot
+            if now.time()>=time(15,45) and self.last_close.get(f['receipt'])!=day:
                 done={r['day'] for r in self.registry.records(('CLOSE',),model=f['receipt'])}
                 start=date.fromisoformat(f['holdout_start'])
                 for offset in range((now.date()-start).days+1):
                     d=start+timedelta(days=offset)
+                    if d.isoformat()>=f['paper_end'] and f['receipt']!=state['champion']:
+                        break
                     if d.isoformat() in done or not is_market_session(datetime.combine(d,time(10),IST),holidays) or published_holiday({'segment':'NSE_EQ'},d):
                         continue
                     self.close_day(f,d.isoformat(),holidays)
-                self.last_close=day,f['receipt']
+                self.last_close[f['receipt']]=day
                 stats=decision(self.registry,f['receipt'],now)
                 if state['champion']==f['receipt'] and stats['breach']:
                     self.registry.change(f['receipt'],now,rollback=True,reason='Paper calibration or drawdown limit reached.')
-                if now.weekday()==4:
+                if now.weekday()>=4:
+                    closed=[r for e in self.registry.records(('CLOSE',),model=f['receipt']) if e['body']['phase']!='HOLDOUT'
+                            for r in e['body']['outcomes']]
+                    priorities={regime:attention(closed,regime,day) for regime in ('TREND','RANGE','HIGH_VOL')}
                     with self.registry.transaction() as db:
                         self.registry.append(db,'weekly/'+f['receipt']+'/'+day,'WEEKLY',f['receipt'],day,
-                                             dict(paper=stats['paper'],holdout=stats['holdout'],breach=stats['breach']))
+                                             dict(paper=stats['paper'],attention=priorities,breach=stats['breach']))
 
 
 def metrics(events):
@@ -252,13 +297,31 @@ def metrics(events):
         peak=max(peak,capital)
         drawdown=max(drawdown,peak-capital)
     bins=defaultdict(list)
+    patterns=defaultdict(list)
     for r in trades:
         if r['rules']['status']=='RESOLVED':
-            bins[min(4,int(r['probability']*5))].append(r['probability']-(r['rules']['net_r']>0))
+            p,net=r['probability'],r['rules']['net_r']
+            bins[min(4,int(p*5))].append((p,net>0))
+            for pattern in r.get('patterns',()):
+                patterns[pattern,r['regime'],r.get('direction','Unspecified')].append(net)
     n=sum(map(len,bins.values()))
+    calibration=[dict(bin=k,trades=len(values),predicted=mean(p for p,_ in values),realised=mean(y for _,y in values))
+                 for k,values in sorted(bins.items())]
+    failures=[dict(pattern=k[0],regime=k[1],direction=k[2],trades=len(v),losses=sum(x<=0 for x in v),
+                   mean_r=mean(v)) for k,v in patterns.items() if len(v)>=5 and mean(v)<0]
+    failures.sort(key=lambda row:(row['mean_r'],-row['trades'],row['pattern']))
     return dict(dates=len(events),complete_dates=sum(e['body']['complete'] for e in events),trades=len(observed),
                 net_r=capital,rule_net_r=sum(r['rules'].get('net_r',0.) for r in trades),
-                drawdown_r=drawdown,ece=sum(abs(sum(v)) for v in bins.values())/n if n else None)
+                drawdown_r=drawdown,calibration=calibration,failure_groups=failures[:20],
+                ece=sum(abs(b['predicted']-b['realised'])*b['trades'] for b in calibration)/n if n else None)
+
+
+def public_decision(registry,frozen,now):
+    result=decision(registry,frozen['receipt'],now)
+    if now.date().isoformat()<frozen['paper_end']:
+        result['holdout']={k:result['holdout'][k] for k in ('dates','complete_dates')}
+        result['holdout']['sealed']=True
+    return result
 
 
 def decision(registry,key,now):
@@ -287,7 +350,16 @@ def decision(registry,key,now):
         if wins:
             old=metrics([other[d] for d in dates])
             wins=p['net_r']>old['net_r'] and p['drawdown_r']<=old['drawdown_r']
-    eligible=(now.date().isoformat()>=f['paper_end'] and qualified(h,limit['min_holdout_dates'])
+    # End-of-period catch-up creates an explicit record even for entirely missed sessions.
+    # The published/installation holiday list is also used independently at promotion.
+    from insights.service import _holiday_set
+    holidays=_holiday_set()
+    start,finish=date.fromisoformat(f['holdout_start']),date.fromisoformat(f['paper_end'])
+    expected={d.isoformat() for i in range((finish-start).days) for d in (start+timedelta(days=i),)
+              if is_market_session(datetime.combine(d,time(10),IST),holidays) and not published_holiday({'segment':'NSE_EQ'},d)}
+    all_dates=bool(expected) and expected=={r['day'] for r in rows if r['body']['phase'] in ('HOLDOUT','PAPER')}
+    eligible=(incumbent==f['incumbent'] and all_dates and (now-timestamp(f['created'])).days<=limit['max_model_age_days']
+              and now.date().isoformat()>=f['paper_end'] and qualified(h,limit['min_holdout_dates'])
               and qualified(p,limit['min_paper_dates']) and wins)
     return dict(holdout=h,paper=p,monitor=recent,eligible=eligible,incumbent=incumbent,
                 breach=bool(monitor and (recent['drawdown_r']>=limit['max_live_drawdown_r'] or
