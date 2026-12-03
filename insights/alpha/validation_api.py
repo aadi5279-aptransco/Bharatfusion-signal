@@ -120,10 +120,13 @@ def register(app, service, local):
     @api.post('/capture')
     def capture():
         body = request.get_json(silent=True)
-        if not isinstance(body,dict) or set(body)!={'report_id','symbol'} or not reports.is_id(body['report_id']):
+        if not isinstance(body,dict) or not reports.is_id(body.get('report_id')):
             raise ValueError('Provide a date-template report and one mapped NSE stock.')
+        previous = set(body)=={'report_id','period'} and body['period']=='previous'
+        if not previous and set(body)!={'report_id','symbol'}:
+            raise ValueError('Select a stock or request the preceding period for the date template.')
         try:
-            return jsonify(reports.capture_like(service,body['report_id'],body['symbol'],datetime.now(IST)))
+            return jsonify(reports.capture_like(service,body['report_id'],body.get('symbol'),datetime.now(IST),previous=previous))
         except (ValueError,OSError,sqlite3.Error):
             raise
         except Exception:

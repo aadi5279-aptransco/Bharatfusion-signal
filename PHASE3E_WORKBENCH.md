@@ -34,7 +34,8 @@ There is no approved model, probability, profitable backtest or live AI signal.
 | Fixed-rule execution and concentration stress tests | Twelve fixed presets, leave-one-session-out results, realised drawdown and removal of the highest-ranked 5% of trades. |
 | Multi-stock walk-forward diagnostics | Compares saved equity replays, counts distinct stock sessions, excludes reserved dates across equities, and tests a fixed earlier-data logistic filter when enough history exists. |
 | CNN/Transformer/tree models, regime models and bandits | Still pending |
-| Calibration, conformal intervals, CPCV, DSR/PBO | Still pending |
+| Probability calibration and uncertainty | Fixed historical sigmoid calibration, daily-block outcome sets and net-R intervals with later-date coverage measurements. |
+| CPCV, DSR/PBO and paper-forward calibration | Still pending |
 | Automated outcome resolution/failure analysis/retraining | Still pending |
 | Champion/challenger paper-forward promotion/rollback | Still pending; requires elapsed market evidence |
 
@@ -56,7 +57,7 @@ from code tests or a confirmed geometry label.
    PHASE3_CHECK.bat
    ```
 
-5. Wait for `Phase 3K offline checks passed.` at the end of the test run.
+5. Wait for `Phase 3L offline checks passed.` at the end of the test run.
 6. Build and start, one command at a time:
 
    ```bat
@@ -102,7 +103,7 @@ background updates. The form displays the status of your specific report.
 
 ## Phase 3F historical data verification
 
-1. Install from the tested revision with the Windows commands above. Run `PHASE3_CHECK.bat` and look for `Phase 3K offline checks passed.` Rebuild the web interface.
+1. Install from the tested revision with the Windows commands above. Run `PHASE3_CHECK.bat` and look for `Phase 3L offline checks passed.` Rebuild the web interface.
 2. Open **Model Health** and open an existing entry under **Saved reports**. Original reports and their holdout reservations are reusable.
 3. Under **Historical data verification**, select an observed research session and click **Check NSE records**. For the 288-candle RELIANCE example with a 23 November holdout, choose 18, 19 or 20 November 2026.
 4. Review the four results. **Cash-market bounds** matches the security ID and EQ series plus the ISIN, ticker or full company name. It compares the saved range and summed volume with NSE's final daily totals. Opening and closing auctions can contribute to those totals. Matching bounds alone cannot certify each five-minute candle.
@@ -183,7 +184,7 @@ The Nifty records come from [NSE’s historical index reports](https://www.nsein
 
 ## Phase 3J cash-equity rule stress test
 
-1. Use the Windows update instructions above. The final line from `PHASE3_CHECK.bat` begins with `Phase 3K offline checks passed.` Rebuild the interface and start the application.
+1. Use the Windows update instructions above. The final line from `PHASE3_CHECK.bat` begins with `Phase 3L offline checks passed.` Rebuild the interface and start the application.
 2. Open **Model Health → Saved reports** and open the same report you used for the benchmark. Under **Historical benchmark comparison**, your saved result appears automatically. If you have never run it for that report, use **Compare benchmarks** first. If a date, reservation or source receipt has changed, refresh the benchmark before running a stress test.
 3. Below the benchmark, click **Rule stress test → Run stress tests**. This calculation runs locally on saved five-minute data and works after market close. The app first reproduces the original rule outcomes for each date and checks them against the saved benchmark. It uses only the later evaluation window when the benchmark references two reports.
 4. Read the **Net after charges** and **Mean net R** columns together with **Completed trades** and **Unresolved**. The twelve scenarios are fixed in code. They include the original, double fees, double slippage, both together, a five-minute delay, four stop or target changes, and three alternative sizes. Each run applies the same opening decisions, dated board lots, available volume, entry cutoff, tick rounding and stop-first handling. The stop and target use the ATR known at the original decision. Increasing slippage or quantity can make an otherwise valid fill impossible to verify. Full-period net, expectancy and drawdown require every attempted trade to be accounted for.
@@ -209,15 +210,35 @@ With matching files the checker prints `MATCHING_BENCHMARK`. A clean single-repo
 .venv\Scripts\python.exe -m insights.alpha.report_check "%USERPROFILE%\Downloads\validation-XXXXXXXX.json" --compare "%USERPROFILE%\Downloads\stress-XXXXXXXX.json"
 ```
 
-A matching source returns `MATCHING_STRESS_SOURCE`. The saved report and source hashes stay local. The research status requires separate evidence for calibration, model promotion and live-paper performance.
+A matching source returns `MATCHING_STRESS_SOURCE`. The saved report and source hashes stay local. The Phase 3L check below adds historical probability diagnostics. Model approval and paper-forward performance require separate evidence.
+
+## Phase 3L probability and uncertainty
+
+1. Install the update using the Windows procedure above, run `PHASE3_CHECK.bat`, build the web interface, and open **Model Health → Multi-stock validation**.
+2. Select a verified report and click **Run validation**. Read **Probability and uncertainty → Dates and sample sizes**. An older Phase 3K receipt opens with its original figures. Running validation saves a separate version containing the probability analysis.
+3. For additional dates, choose a stock under **Date template** and click **Add earlier history**. The app captures 14 calendar days ending at 15:40 IST on the most recent ordinary weekday before that template's window begins, skipping published holidays. It reserves that final date as a holdout and checks the earlier sessions through the existing Dhan and NSE workflow. The template advances to the earlier report once verification succeeds. Repeating the original template can reuse the saved earlier report. Source checks can run after market hours.
+4. Click **Run validation** with the desired periods selected. The table shows how far each stage has progressed. **Download validation report** includes the probability results, dates, inputs and reference scores. Use the same local export-check command as in Phase 3K.
+5. Once later test results are available, compare Brier score and log loss for the original model, the calibrated model and the historical base rate. Lower values indicate smaller errors. **Calibration by probability band** compares mean predictions with the proportion of profitable trades in each of five bands. **Historical trade predictions** lists each attempted test trade, its decision time in IST, probability, outcome set and net R interval. Page through the table to see older predictions.
+
+| Stage | Data used and purpose |
+|---|---|
+| Model fit | Earliest dates with 40 resolved rule trades and at least five of each outcome. This reuses the Phase 3K minimum for the fixed logistic model. Net R above zero is profitable. Flat and losing trades form the other class. |
+| Probability calibration | The next eligible dates with at least 20 resolved trades, including five in each class. A two-parameter sigmoid fits the original scores with a fixed slope penalty of 0.01. These minimums allow a small diagnostic fit. Its quality is measured on later dates. |
+| Uncertainty reference | Nine subsequent active trading dates. At 90% nominal coverage, nine is the smallest number of date blocks giving a finite empirical rank. Each date contributes its worst classification score and absolute net-R error across stocks. An unresolved attempt on a reference date allows both classes and an unbounded R error for that date. |
+| Later test | All subsequent eligible dates. The fitted model, sigmoid and uncertainty thresholds are frozen. The report measures errors on resolved predictions and coverage on both individual trades and fully resolved dates. |
+
+The last session in each fitting stage must close more than 24 hours before the next stage opens. Dates set aside by this rule are shown in the report. The reserved final holdout stays outside every stage. A trade's features use candles through its decision close. Unresolved test attempts retain their issued predictions and are counted separately.
+
+The expected net R combines the model-fit sample's mean profitable and nonprofitable returns using the calibrated probability. The outcome set and return interval use separate date-level conformal thresholds. The set can contain either class, both classes, or neither. The two 90% targets are assessed separately. Time dependence and changes in market conditions can invalidate nominal coverage. The table records what happened in the later sample. Phase 3L writes a historical report to Model Health. Fitted coefficients are used for that study. The research permission flags continue to apply to live model training and promotion. Live model approval, multiple-testing controls and a paper-forward track record remain pending.
+
+The methodology follows [probability calibration and reliability diagrams](https://scikit-learn.org/stable/modules/calibration.html) and [split conformal prediction](https://arxiv.org/abs/2107.07511).
 
 ## Limits
 
 - At most 1,000 pre-holdout candles, 2,000 detections and a 300-bar rolling window.
 - The original weak-label report leaves entry, stop and target empty. The separate replay receipt carries simulated levels for confirmed candidates.
 - Default tick handling is diagnostic, not verified historical tick evidence.
-- A snapshot-specific holdout is not a global final model holdout across other
-  overlapping snapshots; model-level partition enforcement remains pending.
+- Pooled validation excludes reserved dates from every saved cash-equity snapshot. A separately frozen final model evaluation and paper-forward period are still required.
 - SQLite triggers prevent ordinary updates/deletes but are not tamper-proof
   against an administrator rewriting the database.
 - Per-day receipts record dated corporate-action query results. Historical adjustment factors, the point-in-time universe, trading eligibility and trading costs still require independent verification.

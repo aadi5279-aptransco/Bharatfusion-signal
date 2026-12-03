@@ -1,8 +1,11 @@
 """Content-addressed validation reports combining locally verified equity research periods."""
 from dataclasses import replace
+from datetime import time, timedelta, datetime
 
-from insights.alpha.datasets import DatasetStore, capture
-from insights.alpha.multi_validation import Member, VERSION, analyse
+from insights.alpha.calendar import published_holiday
+
+from insights.alpha.datasets import DatasetStore, capture, same_equity
+from insights.alpha.multi_validation import LEGACY_VERSION, Member, VERSION, analyse
 from insights.alpha.readiness import timestamp
 from insights.alpha.replay_stress import VERSION as STRESS_VERSION
 from insights.alpha.report_benchmarks import benchmark_store, collect, inputs_changed, load_window
@@ -41,10 +44,19 @@ def catalog(*,reports=None,stresses=None,output=None):
     for row in choices:
         head = lookup.get(row['report_id'],{})
         row.update(stress_id=head.get('receipt_id'),last_research_date=head.get('session_date'))
-    return dict(reports=choices, saved=(output or validation_store()).current_index())
+    return dict(reports=choices, saved=(output or validation_store()).current_index(include_history=True))
 
 
-def capture_like(service, report_id, symbol, now, *,reports=None,datasets=None):
+def previous_window(manifest):
+    """Use a fixed 14-calendar-day window ending before the template starts."""
+    start = timestamp(manifest['as_of'])-timedelta(days=manifest['requested_days'])
+    end = datetime.combine(start.date(),time(15,40),tzinfo=start.tzinfo)
+    while end >= start or end.weekday()>=5 or published_holiday(manifest['instrument'],end.date()):
+        end -= timedelta(days=1)
+    return end, end.replace(hour=0,minute=0).isoformat()
+
+
+def capture_like(service, report_id, symbol, now, *,reports=None,datasets=None,previous=False):
     reports = reports or WorkbenchStore()
     datasets = datasets or DatasetStore()
     report = reports.read(report_id)
@@ -55,13 +67,32 @@ def capture_like(service, report_id, symbol, now, *,reports=None,datasets=None):
     cutoff = timestamp(manifest['as_of'])
     if cutoff > now:
         raise ValueError('The historical window ends in the future.')
-    snapshot = capture(service,symbol,manifest['requested_days'],cutoff,datasets,equity_only=True)
+    instrument = manifest['instrument']
+    days,holdout = manifest['requested_days'],report['holdout_start']
+    existing = reports.equity_index()
+    if previous:
+        if not instrument.get('id'):
+            raise ValueError('The date template needs a saved NSE cash security ID.')
+        cutoff,holdout = previous_window(manifest)
+        days = 14
+        symbol = instrument.get('ticker') or instrument['symbol']
+        # Retrying the same template can reuse its completed earlier report offline.
+        ends = datasets.capture_ends(instrument)
+        for item in existing:
+            key = item['dataset_id']
+            if item['holdout_start']==holdout and ends.get(key)==cutoff.isoformat():
+                stored = datasets.read(key)['manifest']
+                if (stored['requested_days']==days and stored['timeframe']=='5m'
+                        and same_equity(instrument,stored['instrument'])):
+                    return dict(dataset_id=key,symbol=item['symbol'],holdout_start=holdout,
+                                existing_report_id=item['report_id'],valid_rows=stored['valid_rows'])
+    snapshot = capture(service,symbol,days,cutoff,datasets,equity_only=True,expected=instrument if previous else None)
     if snapshot.get('status')=='BUSY':
         return snapshot
-    previous = next((r['report_id'] for r in reports.equity_index() if r['dataset_id']==snapshot['dataset_id']
-                     and r['holdout_start']==report['holdout_start']),None)
-    return dict(dataset_id=snapshot['dataset_id'],symbol=snapshot['instrument']['symbol'],holdout_start=report['holdout_start'],
-                existing_report_id=previous,valid_rows=snapshot['valid_rows'])
+    existing_id = next((r['report_id'] for r in existing if r['dataset_id']==snapshot['dataset_id']
+                        and r['holdout_start']==holdout),None)
+    return dict(dataset_id=snapshot['dataset_id'],symbol=snapshot['instrument']['symbol'],holdout_start=holdout,
+                existing_report_id=existing_id,valid_rows=snapshot['valid_rows'])
 
 
 def reserved_dates(proposed, reports, datasets):
@@ -147,7 +178,7 @@ class ValidationReports:
 
     def saved(self, study_id, receipt):
         result = self.output.read_receipt(study_id,receipt)
-        changed = result['version'] != VERSION
+        changed = result['version'] not in (LEGACY_VERSION,VERSION)
         reason = ''
         try:
             chosen = {m['report_id']:m['stress_id'] for m in result['members']}

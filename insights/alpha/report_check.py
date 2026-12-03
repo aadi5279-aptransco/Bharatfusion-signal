@@ -182,13 +182,118 @@ def inspect_stress(export):
                 result='REVIEW' if issues else 'CONSISTENT_RECEIPTS')
 
 
+def _same_metrics(a,b):
+    if isinstance(b,dict):
+        return isinstance(a,dict) and a.keys()==b.keys() and all(_same_metrics(a[k],v) for k,v in b.items())
+    if isinstance(b,list):
+        return isinstance(a,list) and len(a)==len(b) and all(_same_metrics(x,y) for x,y in zip(a,b))
+    if isinstance(b,float):
+        return type(a) in (int,float) and math.isclose(a,b,rel_tol=1e-10,abs_tol=1e-12)
+    return a==b
+
+
+def inspect_probability(check, record):
+    from insights.alpha.benchmark_strategies import EMBARGO, UNKNOWN
+    from insights.alpha.probability_validation import (STAGES,VERSION,settings,evaluate,ranked_limits,_logit,_sigmoid)
+    if check['version']!=VERSION or check['settings']!=settings():
+        raise ValueError('Unknown probability validation configuration.')
+    s = check['settings']
+    daily = {d['date']:d for d in record['by_date']}
+    sources = {(r['isin'],r['date']) for r in record['session_sources']}
+    counts = check['stages']
+    all_days = list(check['embargo_dates'])
+    previous_close = None
+    possible_gaps = set()
+    expected_status = 'NEED_TEST'
+    for key in STAGES:
+        c = counts[key]
+        days = c['dates']
+        if days!=sorted(set(days)) or not set(days)<=daily.keys():
+            raise ValueError('Probability stages contain unknown or repeated dates.')
+        all_days.extend(days)
+        if not days:
+            if c['first_open'] is not None or c['last_close'] is not None:
+                raise ValueError('An empty stage has a date range.')
+        else:
+            opening,close = timestamp(c['first_open']),timestamp(c['last_close'])
+            if (opening.date().isoformat()!=days[0] or close.date().isoformat()!=days[-1]
+                    or opening>=close or previous_close is not None and opening-EMBARGO<=previous_close):
+                raise ValueError('Probability validation stages cross their embargo or use inconsistent clocks.')
+        resolved = sum(daily[d]['trades'] for d in days)
+        unknown = sum(daily[d]['unresolved'] for d in days)
+        if (c['resolved']!=resolved or c['unresolved']!=unknown or min(c['profitable'],c['nonprofitable'])<0
+                or c['profitable']+c['nonprofitable']!=resolved
+                or c['active_dates']!=sum(bool(daily[d]['trades']+daily[d]['unresolved']) for d in days)):
+            raise ValueError('Probability stage coverage differs from the daily replays.')
+        ready = (c['resolved']>=s[key+'_min'] and min(c['profitable'],c['nonprofitable'])>=s['min_per_class']
+                 if key in ('model','calibration') else c['active_dates']>=s['reference_dates'] if key=='reference' else resolved>0)
+        if expected_status=='NEED_TEST' and not ready:
+            expected_status = 'NEED_'+key.upper()
+        elif days and expected_status!='NEED_TEST':
+            raise ValueError('Probability stage used data before the preceding stage was ready.')
+        if days and ready and key!='test':
+            previous_close = close
+            possible_gaps.update(d for d in daily if d>days[-1] and timestamp(d+'T09:15:00+05:30')-EMBARGO<=close)
+    if (sorted(all_days)!=sorted(daily) or set(check['embargo_dates'])!=possible_gaps
+            or check['status']!=('EVALUATED' if counts['test']['resolved'] else expected_status)):
+        raise ValueError('Probability stage dates or readiness differ from the source study.')
+    params = check['parameters']
+    expected_params = check['status'] not in ('NEED_MODEL','NEED_CALIBRATION')
+    expect_limits = check['status'] in ('NEED_TEST','EVALUATED')
+    if (params is not None)!=expected_params or (check['limits'] is not None)!=expect_limits:
+        raise ValueError('Probability parameters are inconsistent with available history.')
+    if params and (not all(math.isfinite(v) for v in params.values()) or params['mean_win_r']<=0 or params['mean_nonpositive_r']>0
+                   or params['base_rate']!=counts['model']['profitable']/counts['model']['resolved']):
+        raise ValueError('Invalid historical probability parameters.')
+    limits = check['limits']
+    if limits:
+        scores = limits['daily_scores']
+        if [r['date'] for r in scores]!=[d for d in counts['reference']['dates'] if daily[d]['trades'] or daily[d]['unresolved']]:
+            raise ValueError('Uncertainty reference scores use different trading dates.')
+        for row in scores:
+            residual = row['absolute_error_r']
+            if not 0<=row['class_score']<=1 or (residual is None)!=(daily[row['date']]['unresolved']>0) or (
+                    residual is not None and (not math.isfinite(residual) or residual<0)) or (residual is None and row['class_score']!=1):
+                raise ValueError('Uncertainty reference scores disagree with unresolved replay evidence.')
+        if not _same_metrics(limits,ranked_limits(scores)):
+            raise ValueError('Conformal rank or threshold differs from its recorded date scores.')
+    seen, actual = set(),Counter()
+    for row in check['predictions']:
+        day,isin = row['date'],row['isin']
+        key = (isin,timestamp(row['known_at']))
+        outcome,net = row['status'],row['observed_net_r']
+        if (not limits or day not in counts['test']['dates'] or (isin,day) not in sources or key in seen
+                or key[1].date().isoformat()!=day or row['direction'] not in ('BUY','SELL')):
+            raise ValueError('A prediction is duplicated or outside the later test sessions.')
+        seen.add(key)
+        if net is None:
+            if outcome not in UNKNOWN or row['end'] is not None:
+                raise ValueError('Invalid unresolved prediction.')
+        elif (outcome!='RESOLVED' or not math.isfinite(net) or timestamp(row['end'])<=key[1]
+              or timestamp(row['end']).date().isoformat()!=day):
+            raise ValueError('Invalid realised return or exit time.')
+        actual[day,net is None] += 1
+        raw,p = row['raw_probability'],row['probability']
+        if not 0<=raw<=1 or not 0<=p<=1 or not _same_metrics(p,_sigmoid(params['slope']*_logit(raw)+params['intercept'])):
+            raise ValueError('Probability differs from the frozen sigmoid.')
+        predicted = p*params['mean_win_r']+(1-p)*params['mean_nonpositive_r']
+        radius = limits['net_r_radius']
+        expected = [predicted,predicted-radius if radius is not None else None,predicted+radius if radius is not None else None]
+        labels = [name for name,score in [('NONPROFITABLE',p),('PROFITABLE',1-p)] if score<=limits['class_cutoff']]
+        if row['outcome_set']!=labels or not _same_metrics([row['expected_net_r'],row['low_r'],row['high_r']],expected):
+            raise ValueError('A prediction differs from the frozen uncertainty bounds.')
+    if (any((actual[d,False],actual[d,True])!=(daily[d]['trades'],daily[d]['unresolved']) for d in counts['test']['dates'])
+            or not _same_metrics(check['metrics'],evaluate(check['predictions'],params['base_rate'] if params else 0))):
+        raise ValueError('Probability measurements differ from the exported predictions.')
+
+
 def inspect_validation(export):
     from insights.alpha.benchmark_strategies import EMBARGO, MIN_CLASS, MIN_FIT
-    from insights.alpha.multi_validation import VERSION
+    from insights.alpha.multi_validation import LEGACY_VERSION, VERSION
     from insights.alpha.replay_stress import SCENARIOS
     from insights.alpha.validation_reports import is_id
     record = export['validation']
-    if not isinstance(record,dict) or record.get('version') != VERSION:
+    if not isinstance(record,dict) or record.get('version') not in (LEGACY_VERSION,VERSION):
         raise ValueError('Unrecognised validation report.')
     issues = {}
     if digest({k:v for k,v in record.items() if k!='receipt_id'}) != record.get('receipt_id'):
@@ -247,6 +352,13 @@ def inspect_validation(export):
             or forward['min_labels']!=MIN_FIT or forward['min_per_class']!=MIN_CLASS
             or forward['embargo_hours']!=EMBARGO.total_seconds()/3600):
         issues['Walk-forward coverage differs from the research dates or fixed thresholds'] = 1
+    if record['version']==VERSION:
+        try:
+            inspect_probability(record['probability_check'],record)
+        except (ValueError,KeyError,TypeError,OverflowError,ZeroDivisionError) as exc:
+            issues['Probability check failed: '+str(exc)] = 1
+    elif 'probability_check' in record:
+        issues['Unexpected probability results in a legacy report'] = 1
     if export.get('inputs_changed'):
         issues['Saved validation inputs have changed'] = 1
     return dict(export_type='MULTI_STOCK_VALIDATION',report_id=record['report_id'],securities=len(stocks),

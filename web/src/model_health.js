@@ -31,9 +31,9 @@ export default function ModelHealth({data={}}){
   }catch(ex){if(live.current)setMessage(ex.message);}finally{if(live.current)setBusy(false);}
  };
  return e('section',{className:'panel',style:{padding:24}},
-  e('h2',null,'Phase 3K · Model Health — multi-stock validation'),
+  e('h2',null,'Phase 3L · Model Health — probability validation'),
   e('p',null,data.status||'Waiting for model health status…'),
-  e('p',null,'No approved AI probabilities or performance statistics are available. Existing strategy signals are not AI-validated.'),
+  e('p',null,'Multi-stock validation shows probabilities for historical research when enough data is available. Live signals use the existing strategy rules.'),
   e('p',null,'Champion: ',data.champion||'None',' · Automatic training: ',data.automatic_training?'Enabled':'Disabled'),
   e(MultiValidation,{request:researchRequest}),
   e('h3',null,'Save research history'),

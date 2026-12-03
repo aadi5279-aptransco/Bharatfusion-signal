@@ -6,10 +6,12 @@ from statistics import mean
 from insights.alpha.baselines import fit_logistic
 from insights.alpha.benchmark_strategies import (EMBARGO, MIN_CLASS, MIN_FIT, UNKNOWN, account,
     filtered_outcomes, labelled_events)
+from insights.alpha.probability_validation import diagnose, observations
 from insights.alpha.replay_stress import SCENARIOS, run_scenarios
 from insights.alpha.research import money
 
-VERSION = 'cash-multi-validation-v1'
+LEGACY_VERSION = 'cash-multi-validation-v1'
+VERSION = 'cash-multi-validation-v2'
 TEST_DATES = 5
 
 
@@ -146,4 +148,5 @@ def analyse(members, progress=lambda stage: None):
                 duplicate_stock_sessions_removed=copies, pooled=pooled, by_stock=stocks, by_date=daily,
                 session_sources=[dict(isin=k[0],date=k[1],reports=sorted(v)) for k,v in sorted(provenance.items())],
                 scenarios=[dict(key=s.key,title=s.title,**combine(by_scenario[s.key])) for s in SCENARIOS],
-                walk_forward=forward_validation(by_day,progress))
+                walk_forward=forward_validation(by_day,progress),
+                probability_check=diagnose(observations(by_day,{s['isin']:s['ticker'] for s in stocks}),progress))
