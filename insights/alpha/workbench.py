@@ -210,6 +210,18 @@ class WorkbenchStore:
             ids=[r[0] for r in db.execute('SELECT id FROM reports ORDER BY rowid DESC LIMIT 10')]
         return [dict(report_id=key,**{k:v for k,v in self.read(key).items() if k not in ('detections','configuration')}) for key in ids]
 
+    def equity_index(self):
+        """Picker metadata for all saved NSE equity reports, independent of the recent-report limit."""
+        if not self.path.is_file():
+            return []
+        with closing(sqlite3.connect(self.path.resolve().as_uri()+'?mode=ro',uri=True)) as db:
+            rows = db.execute("SELECT id,json_extract(payload,'$.instrument.symbol'),"
+                              "json_extract(payload,'$.dataset_id'),json_extract(payload,'$.holdout_start') FROM reports "
+                              "WHERE json_extract(payload,'$.instrument.segment')='NSE_EQ' "
+                              "AND json_extract(payload,'$.instrument.instrument')='EQUITY' ORDER BY rowid DESC").fetchall()
+        return [dict(report_id=key,symbol=symbol,dataset_id=dataset,holdout_start=cutoff)
+                for key,symbol,dataset,cutoff in rows]
+
 
 def prepare_saved(service, dataset_id, holdout_start, datasets=None, reports=None, *, progress=None):
     """Replay local data. The service argument is retained for existing callers."""

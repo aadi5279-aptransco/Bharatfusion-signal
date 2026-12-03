@@ -123,8 +123,16 @@ class DatasetStore:
             result.append(dict(payload['manifest'],dataset_id=d,readiness=assess(payload)))
         return result
 
+    def equity_capture_ends(self):
+        if not self.path.is_file():
+            return {}
+        with closing(sqlite3.connect(self.path.resolve().as_uri()+'?mode=ro',uri=True)) as db:
+            return dict(db.execute("SELECT digest,json_extract(payload,'$.manifest.as_of') FROM snapshots "
+                                   "WHERE json_extract(payload,'$.manifest.instrument.segment')='NSE_EQ' "
+                                   "AND json_extract(payload,'$.manifest.instrument.instrument')='EQUITY'"))
 
-def capture(service,symbol,days,now,store=None,*,end_date=None):
+
+def capture(service,symbol,days,now,store=None,*,end_date=None,equity_only=False):
     if not isinstance(symbol,str) or not 0<len(symbol.strip())<=64:raise ValueError('Provide a mapped stock symbol')
     if type(days) is not int or not 1<=days<=30:raise ValueError('Choose 1 to 30 days')
     if end_date is not None:
@@ -140,6 +148,8 @@ def capture(service,symbol,days,now,store=None,*,end_date=None):
     try:
         item=service._lookup(symbol.strip())
         if not isinstance(item,dict):raise ValueError('Symbol not found in instrument mapping')
+        if equity_only and (item.get('segment'),item.get('instrument')) != ('NSE_EQ','EQUITY'):
+            raise ValueError('Choose an NSE cash equity for multi-stock validation.')
         frame=service.broker.history(item,now,minutes=5,lookback_days=days)
         return (store or DatasetStore()).save(prepare(frame,item,now,days))
     finally:service._job_lock.release()

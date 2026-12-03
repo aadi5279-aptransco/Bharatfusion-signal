@@ -63,7 +63,7 @@ def protect_dates(days, instrument, reports, datasets):
                 raise ValueError('Research date '+overlap+' overlaps a reserved holdout for this security.')
 
 
-def collect(w, sessions, replays, needed, issues):
+def collect(w, sessions, replays, needed, issues, blocked=None):
     records=cached_inputs(w.report_id,sessions)
     saved=cached_inputs(w.report_id,replays)
     by_day=defaultdict(list)
@@ -83,6 +83,8 @@ def collect(w, sessions, replays, needed, issues):
             continue
         if run.get('status')!='REPLAY_COMPLETE':
             issues.append(day+' · '+(' '.join(run.get('issues',[])) or 'Historical replay blocked.'))
+            if blocked is not None:
+                blocked.append(dict(report_id=w.report_id,date=day))
             continue
         if (not rec or rec['dataset_id']!=w.report['dataset_id'] or rec['receipt_id']!=run.get('session_receipt')
                 or run['holdout_start']!=w.report['holdout_start']):
@@ -121,14 +123,14 @@ def run(report_id,reference_report_id=None,*,reports=None,datasets=None,sessions
             raise ValueError('Use the same equity and two disjoint capture windows. The earlier snapshot must end before the later capture begins.')
     windows=[earlier,evaluation] if earlier else [evaluation]
     protect_dates([d for w in windows for d in w.days],evaluation.report['instrument'],reports,datasets)
-    issues,needed=[],[]
-    results=[collect(w,sessions,replays,needed,issues) for w in windows]
+    issues,needed,blocked=[],[],[]
+    results=[collect(w,sessions,replays,needed,issues,blocked) for w in windows]
     bundle={w.report_id:group[1] for w,group in zip(windows,results)}
     target,_,identity=results[-1]
     if earlier and all(r[2] for r in results) and results[0][2]!=identity:
         issues.append('The dated security identities differ across the two reports.')
     if needed or issues:
-        return dict(status='REPLAY_INPUTS_NEEDED' if needed else 'BLOCKED',needed=needed,issues=issues,
+        return dict(status='REPLAY_INPUTS_NEEDED' if needed else 'BLOCKED',needed=needed,issues=issues,blocked_replays=blocked,
                     promotion_allowed=False,holdout_evaluated=False)
     reference=results[0][0] if earlier else []
     ticker,isin=identity

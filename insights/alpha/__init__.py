@@ -3,10 +3,11 @@
 def health():
     return {
         'status': 'DATA VERIFICATION AND REPAIR — NO APPROVED MODEL',
-        'stage': '3J', 'champion': None, 'challenger': None,
+        'stage': '3K', 'champion': None, 'challenger': None,
         'orders_enabled': False, 'automatic_training': False,
         'fallback': 'Existing deterministic strategies remain unchanged',
-        'implemented': ['Historical rule stress tests for costs, execution delay, size, ATR exits and dependence on individual trades or sessions',
+        'implemented': ['Multi-stock and period validation with shared holdout dates, overlap checks and chronological logistic comparisons',
+                        'Historical rule stress tests for costs, execution delay, size, ATR exits and dependence on individual trades or sessions',
                         'Historical rule, random-entry, passive-equity and Nifty comparisons with a separate-period logistic benchmark',
                         'Historical equity replay against dated eligibility with simulated net outcomes',
                         'Exchange price-basis checks and dated intraday charges',
@@ -20,7 +21,7 @@ def health():
         'blocked_by': ['Point-in-time corporate-action and universe verification',
                        'Dated instrument eligibility and cost schedules',
                        'Historical dataset provenance approval'],
-        'pending': ['Multi-security validation, regime coverage and challenger model stress tests',
+        'pending': ['Point-in-time market-wide sampling, regime coverage and challenger model stress tests',
                     'CPCV, calibration and conformal uncertainty',
                     'Advanced model benchmarking and failure analysis',
                     'Paper-forward champion/challenger promotion and rollback'],

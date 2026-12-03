@@ -147,6 +147,27 @@ def features(prefix, signal):
             (latest.closed_at.hour*60+latest.closed_at.minute-555)/375)
 
 
+def labelled_events(session, *, security='', end_before=None):
+    index = {b.closed_at.isoformat():i for i,b in enumerate(session.bars)}
+    for row in session.replay['outcomes']:
+        if row['status'] != 'RESOLVED':
+            continue
+        end = timestamp(row['end'])
+        if end_before is not None and end >= end_before:
+            continue
+        i = index[row['known_at']]
+        known = session.bars[i].closed_at
+        key = security+'|'+row['known_at'] if security else row['known_at']
+        yield Event(key, known, known, end, features(session.bars[:i+1],row),row['net_r'])
+
+
+def filtered_outcomes(session, predict):
+    # Filter before allocating a position. A skipped candidate frees capacity.
+    signals = ((i, r) for i, r in candidates(session.bars,session.rules['tick']) if
+               r['direction'] != 'CONFLICT' and predict(features(session.bars[:i+1],r)) >= .5)
+    return simulate(session.bars,session.rules,signals=signals)['outcomes']
+
+
 def logistic_benchmark(reference, evaluation):
     message = dict(min_labels=MIN_FIT,min_per_class=MIN_CLASS,features=list(FEATURES),threshold=.5,
                    embargo_hours=24,fit_performed=False)
@@ -155,26 +176,12 @@ def logistic_benchmark(reference, evaluation):
     if any(r['status'] in UNKNOWN for s in reference for r in s.replay['outcomes']):
         return dict(message,status='INCOMPLETE_REFERENCE_OUTCOMES',usable_labels=None)
     limit=evaluation[0].bars[0].time-EMBARGO
-    events=[]
-    for s in reference:
-        by_time={b.closed_at.isoformat():i for i,b in enumerate(s.bars)}
-        for r in s.replay['outcomes']:
-            if r['status']!='RESOLVED' or timestamp(r['end'])>=limit:
-                continue
-            i=by_time[r['known_at']]
-            known=s.bars[i].closed_at
-            events.append(Event(r['known_at'],known,known,timestamp(r['end']),
-                                features(s.bars[:i+1],r),r['net_r']))
+    events=[event for s in reference for event in labelled_events(s,end_before=limit)]
     classes=Counter(e.net_r>0 for e in events)
     message.update(usable_labels=len(events),positive=classes[True],nonpositive=classes[False])
     if len(events)<MIN_FIT or min(classes[True],classes[False])<MIN_CLASS:
         return dict(message,status='MORE_REFERENCE_OUTCOMES_NEEDED')
     predict=fit_logistic(events)
-    result=[]
-    for s in evaluation:
-        # Filter the decision stream before simulating positions. A skipped trade frees capacity.
-        signals=((i,r) for i,r in candidates(s.bars,s.rules['tick']) if r['direction']!='CONFLICT'
-                 and predict(features(s.bars[:i+1],r))>=.5)
-        result.extend(simulate(s.bars,s.rules,signals=signals)['outcomes'])
+    result=[row for s in evaluation for row in filtered_outcomes(s,predict)]
     return dict(message,status='RESEARCH_FIT',fit_performed=True,train_last_end=max(e.end for e in events).isoformat(),
                 **account(result))

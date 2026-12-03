@@ -32,6 +32,7 @@ There is no approved model, probability, profitable backtest or live AI signal.
 | Historical outcome replay | Verified NSE cash sessions support simulated next-bar fills, costs and exit reasons |
 | Benchmark comparison | Single-report and separate-period rule, random-entry, same-equity buy-and-hold and Nifty price-index comparisons. A logistic filter needs sufficient eligible earlier labels. |
 | Fixed-rule execution and concentration stress tests | Twelve fixed presets, leave-one-session-out results, realised drawdown and removal of the highest-ranked 5% of trades. |
+| Multi-stock walk-forward diagnostics | Compares saved equity replays, counts distinct stock sessions, excludes reserved dates across equities, and tests a fixed earlier-data logistic filter when enough history exists. |
 | CNN/Transformer/tree models, regime models and bandits | Still pending |
 | Calibration, conformal intervals, CPCV, DSR/PBO | Still pending |
 | Automated outcome resolution/failure analysis/retraining | Still pending |
@@ -55,7 +56,7 @@ from code tests or a confirmed geometry label.
    PHASE3_CHECK.bat
    ```
 
-5. Wait for `Phase 3J offline checks passed.` at the end of the test run.
+5. Wait for `Phase 3K offline checks passed.` at the end of the test run.
 6. Build and start, one command at a time:
 
    ```bat
@@ -101,7 +102,7 @@ background updates. The form displays the status of your specific report.
 
 ## Phase 3F historical data verification
 
-1. Install from the tested revision with the Windows commands above. Run `PHASE3_CHECK.bat` and look for `Phase 3J offline checks passed.` Rebuild the web interface.
+1. Install from the tested revision with the Windows commands above. Run `PHASE3_CHECK.bat` and look for `Phase 3K offline checks passed.` Rebuild the web interface.
 2. Open **Model Health** and open an existing entry under **Saved reports**. Original reports and their holdout reservations are reusable.
 3. Under **Historical data verification**, select an observed research session and click **Check NSE records**. For the 288-candle RELIANCE example with a 23 November holdout, choose 18, 19 or 20 November 2026.
 4. Review the four results. **Cash-market bounds** matches the security ID and EQ series plus the ISIN, ticker or full company name. It compares the saved range and summed volume with NSE's final daily totals. Opening and closing auctions can contribute to those totals. Matching bounds alone cannot certify each five-minute candle.
@@ -182,7 +183,7 @@ The Nifty records come from [NSE’s historical index reports](https://www.nsein
 
 ## Phase 3J cash-equity rule stress test
 
-1. Use the Windows update instructions above. The final line from `PHASE3_CHECK.bat` begins with `Phase 3J offline checks passed.` Rebuild the interface and start the application.
+1. Use the Windows update instructions above. The final line from `PHASE3_CHECK.bat` begins with `Phase 3K offline checks passed.` Rebuild the interface and start the application.
 2. Open **Model Health → Saved reports** and open the same report you used for the benchmark. Under **Historical benchmark comparison**, your saved result appears automatically. If you have never run it for that report, use **Compare benchmarks** first. If a date, reservation or source receipt has changed, refresh the benchmark before running a stress test.
 3. Below the benchmark, click **Rule stress test → Run stress tests**. This calculation runs locally on saved five-minute data and works after market close. The app first reproduces the original rule outcomes for each date and checks them against the saved benchmark. It uses only the later evaluation window when the benchmark references two reports.
 4. Read the **Net after charges** and **Mean net R** columns together with **Completed trades** and **Unresolved**. The twelve scenarios are fixed in code. They include the original, double fees, double slippage, both together, a five-minute delay, four stop or target changes, and three alternative sizes. Each run applies the same opening decisions, dated board lots, available volume, entry cutoff, tick rounding and stop-first handling. The stop and target use the ATR known at the original decision. Increasing slippage or quantity can make an otherwise valid fill impossible to verify. Full-period net, expectancy and drawdown require every attempted trade to be accounted for.
@@ -194,6 +195,21 @@ The Nifty records come from [NSE’s historical index reports](https://www.nsein
 ```
 
 With matching files the checker prints `MATCHING_BENCHMARK`. A clean single-report stress test describes that security and period. Broader market, sector and regime evidence, statistical validation and paper-forward testing remain separate work.
+
+## Phase 3K multi-stock validation
+
+1. After installing, open **Model Health → Multi-stock validation**. Select a saved report with **Stress test saved**, then click **Run validation**. A single report works. A saved result can be reopened under **Saved validation reports** after restarting.
+2. To add another stock, choose the existing report under **Date template**, enter an NSE cash symbol under **Additional stock**, then click **Add and verify stock**. The app requests Dhan history with the original cutoff and lookback, reserves the same holdout, and prepares the dated NSE checks, replays, benchmark and stress test. The market can be closed. This step needs data access. If a source is unavailable, read the stock/date message and retry **Verify selected reports** once the source returns.
+3. Select the reports to include and click **Run validation**. This calculation runs locally on the saved data. Identical stock sessions count once, using ISIN and trading date. Conflicting copies require review. A reserved holdout date in any saved equity window is excluded across the study. Adding stocks on the same dates increases cross-sectional coverage. An earlier nonoverlapping period adds time coverage.
+4. Read **Combined net**, **Mean per trade**, and **End-of-day drawdown**. Drawdown here measures the largest fall between cumulative end-of-day balances. Each stock simulates the same original share quantity independently. The rupee total does not model a shared capital or margin limit. The stock table shows the total that survives when each stock is removed. Missing fills suppress complete-period totals in the affected scenario.
+5. **Walk-forward validation** fits the fixed logistic comparator only when at least 40 earlier resolved labels exist, with at least five profitable and five nonprofitable. A complete earlier trading day must finish more than 24 hours before test open. All stocks on a date enter the same block of up to five subsequent dates. Earlier unresolved trades are counted separately and excluded from fitting. The report compares rules and filter on identical eligible test dates. A short history displays the actual count and reason.
+6. **Download validation report** saves the exact displayed result. Its source receipts can be checked offline using the actual two downloaded filenames.
+
+```bat
+.venv\Scripts\python.exe -m insights.alpha.report_check "%USERPROFILE%\Downloads\validation-XXXXXXXX.json" --compare "%USERPROFILE%\Downloads\stress-XXXXXXXX.json"
+```
+
+A matching source returns `MATCHING_STRESS_SOURCE`. The saved report and source hashes stay local. The research status requires separate evidence for calibration, model promotion and live-paper performance.
 
 ## Limits
 

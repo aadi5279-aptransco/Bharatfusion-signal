@@ -1,4 +1,5 @@
-import ResearchWorkbench from './research_workbench.js';
+import ResearchWorkbench,{request as researchRequest} from './research_workbench.js';
+import MultiValidation from './multi_validation.js';
 import React,{useEffect,useState,useRef} from 'react';
 const e=React.createElement;
 export default function ModelHealth({data={}}){
@@ -30,10 +31,11 @@ export default function ModelHealth({data={}}){
   }catch(ex){if(live.current)setMessage(ex.message);}finally{if(live.current)setBusy(false);}
  };
  return e('section',{className:'panel',style:{padding:24}},
-  e('h2',null,'Phase 3J · Model Health — historical stress tests'),
+  e('h2',null,'Phase 3K · Model Health — multi-stock validation'),
   e('p',null,data.status||'Waiting for model health status…'),
   e('p',null,'No approved AI probabilities or performance statistics are available. Existing strategy signals are not AI-validated.'),
   e('p',null,'Champion: ',data.champion||'None',' · Automatic training: ',data.automatic_training?'Enabled':'Disabled'),
+  e(MultiValidation,{request:researchRequest}),
   e('h3',null,'Save research history'),
   e('p',null,'Select one mapped stock. Saves up to 30 calendar days of completed 5-minute candles. This can run after market close; no training or orders are started.'),
   e('form',{onSubmit:capture},

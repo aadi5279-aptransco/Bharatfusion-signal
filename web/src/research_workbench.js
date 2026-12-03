@@ -15,9 +15,9 @@ function rememberJob(id) {
   else sessionStorage.removeItem(pendingKey);
  } catch { /* Polling still works when browser storage is disabled. */ }
 }
-async function request(path, body, asyncPrepare = false) {
+export async function request(path, body, asyncPrepare = false) {
  const controller = new AbortController();
- const waitMs = body && (path.endsWith('/outcomes') || path.endsWith('/benchmarks')) ? 180000 : path.startsWith('report/') ? 60000 : 15000;
+ const waitMs = body && (path.endsWith('/outcomes') || path.endsWith('/benchmarks') || path==='validation/capture') ? 180000 : path.startsWith('report/') ? 60000 : 15000;
  const timer = setTimeout(() => controller.abort(), waitMs);
  const options = {signal: controller.signal, cache: 'no-store'};
  if (body) {

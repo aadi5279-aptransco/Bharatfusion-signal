@@ -182,7 +182,82 @@ def inspect_stress(export):
                 result='REVIEW' if issues else 'CONSISTENT_RECEIPTS')
 
 
+def inspect_validation(export):
+    from insights.alpha.benchmark_strategies import EMBARGO, MIN_CLASS, MIN_FIT
+    from insights.alpha.multi_validation import VERSION
+    from insights.alpha.replay_stress import SCENARIOS
+    from insights.alpha.validation_reports import is_id
+    record = export['validation']
+    if not isinstance(record,dict) or record.get('version') != VERSION:
+        raise ValueError('Unrecognised validation report.')
+    issues = {}
+    if digest({k:v for k,v in record.items() if k!='receipt_id'}) != record.get('receipt_id'):
+        issues['Validation content differs from its saved hash'] = 1
+    if any(record.get(k) is not False for k in ('training_allowed','holdout_evaluated','promotion_allowed')):
+        issues['Unexpected validation permissions'] = 1
+    members = record['members']
+    ids = [m['report_id'] for m in members]
+    if not ids or sorted(set(ids))!=ids or digest(ids)!=record['report_id']:
+        issues['Validation sources differ from the saved selection'] = 1
+    dates = set()
+    expected = {}
+    for m in members:
+        if not all(is_id(m.get(k)) for k in ('report_id','dataset_id','benchmark_id','stress_id')):
+            issues['Invalid source receipt identifier'] = 1
+        days = m['requested_days']
+        if (not days or days!=sorted(set(days)) or days[-1]>=timestamp(m['holdout_start']).date().isoformat()
+                or m['used_days'] != [d for d in days if d not in record['protected_dates']]):
+            issues['Source sessions disagree with holdout dates'] = 1
+        dates.update(days)
+        for day in m['used_days']:
+            expected.setdefault((m['isin'],day),[]).append(m['report_id'])
+    if (not dates or record['session_date']!=max(dates) or not set(record['protected_dates'])<=dates
+            or any(not guards or any(not g['first']<=day<=g['last'] or not is_id(g['dataset_id']) for g in guards)
+                   for day,guards in record['protected_dates'].items())):
+        issues['Reserved dates or source window end disagree'] = 1
+    lineage = [dict(isin=isin,date=d,reports=sorted(v)) for (isin,d),v in sorted(expected.items())]
+    days = sorted({day for _,day in expected})
+    stocks = sorted({isin for isin,_ in expected})
+    if (lineage!=record['session_sources'] or len(expected)!=record['stock_sessions']
+            or len(stocks)!=record['securities'] or len(days)!=record['unique_dates']
+            or record['duplicate_stock_sessions_removed']!=sum(len(r)-1 for r in expected.values())
+            or [s['isin'] for s in record['by_stock']]!=stocks or [s['date'] for s in record['by_date']]!=days
+            or record['scope']!=('SINGLE_STOCK' if len(stocks)==1 else 'MULTIPLE_STOCKS')):
+        issues['Distinct dates, securities or duplicate counts disagree'] = 1
+    arms = record['scenarios']
+    pool = record['pooled']
+    if ([s['key'] for s in arms]!=[s.key for s in SCENARIOS]
+            or any((s['unresolved'] or s['incompatible_stocks']) and s['net_inr'] is not None for s in [pool,*arms])
+            or pool['trades']!=sum(d['trades'] for d in record['by_date'])
+            or pool['unresolved']!=sum(d['unresolved'] for d in record['by_date'])
+            or (pool['net_inr'] is not None and abs(pool['net_inr']-sum(d['net_inr'] for d in record['by_date']))>.005)):
+        issues['Aggregate trades, costs or scenario coverage disagree'] = 1
+    forward = record['walk_forward']
+    tested = []
+    for fold in forward['folds']:
+        test, earlier = fold['test_days'], fold['earlier']
+        if (not test or test!=sorted(set(test)) or timestamp(fold['test_start']).date().isoformat()!=test[0]
+                or timestamp(fold['train_last_end'])>=timestamp(fold['test_start'])-EMBARGO
+                or earlier['resolved']<MIN_FIT or min(earlier['profitable'],earlier['nonprofitable'])<MIN_CLASS
+                or earlier['resolved']!=earlier['profitable']+earlier['nonprofitable']):
+            issues['Fold training history or embargo failed verification'] = 1
+        tested.extend(test)
+    warmup = [w['date'] for w in forward['warmup']]
+    if (tested!=sorted(set(tested)) or len(tested)!=forward['tested_dates'] or sorted(warmup+tested)!=days
+            or forward['min_labels']!=MIN_FIT or forward['min_per_class']!=MIN_CLASS
+            or forward['embargo_hours']!=EMBARGO.total_seconds()/3600):
+        issues['Walk-forward coverage differs from the research dates or fixed thresholds'] = 1
+    if export.get('inputs_changed'):
+        issues['Saved validation inputs have changed'] = 1
+    return dict(export_type='MULTI_STOCK_VALIDATION',report_id=record['report_id'],securities=len(stocks),
+                dates=len(days),trades=pool['trades'],net_inr=pool['net_inr'],tested_dates=len(tested),
+                receipts={record['session_date']:record['receipt_id']},issues=issues,
+                result='REVIEW' if issues else 'CONSISTENT_RECEIPTS')
+
+
 def inspect_export(export):
+    if isinstance(export,dict) and export.get('export_type')=='MULTI_STOCK_VALIDATION':
+        return inspect_validation(export)
     if isinstance(export,dict) and export.get('export_type')=='REPLAY_STRESS_TEST':
         return inspect_stress(export)
     if isinstance(export,dict) and export.get('export_type')=='RESEARCH_BENCHMARK':
@@ -219,6 +294,14 @@ def compare_exports(previous, current):
             delta.update(comparison='INCONSISTENT_EXPORT', previous_issues=first['issues'])
         elif not first['report_id'] or not last['report_id']:
             delta['comparison'] = 'NO_SAVED_RECEIPTS'
+        elif {old_type,new_type} == {'MULTI_STOCK_VALIDATION','REPLAY_STRESS_TEST'}:
+            study, source = ((previous,current) if old_type=='MULTI_STOCK_VALIDATION' else (current,previous))
+            stress = source['stress_report']
+            match = any(m['report_id']==stress['report_id'] and m['stress_id']==stress['receipt_id']
+                        and m['dataset_id']==stress['dataset_id'] and m['benchmark_id']==stress['benchmark_id']
+                        and m['requested_days']==stress['days'] and m['holdout_start']==stress['holdout_start']
+                        for m in study['validation']['members'])
+            delta['comparison'] = 'MATCHING_STRESS_SOURCE' if match else 'STRESS_SOURCE_NOT_IN_VALIDATION'
         elif first['report_id'] != last['report_id']:
             delta['comparison'] = 'DIFFERENT_RESEARCH_REPORT'
         elif {old_type,new_type} == {'REPLAY_STRESS_TEST','RESEARCH_BENCHMARK'}:
@@ -274,7 +357,7 @@ def main():
     except (OSError, KeyError, TypeError, ValueError, AttributeError) as exc:
         parser.exit(2, 'Report could not be checked: ' + str(exc) + '\n')
     print(json.dumps(result, indent=2))
-    return 1 if result.get('issues') or result.get('comparison') in ('INCONSISTENT_EXPORT','MISMATCHED_BENCHMARK') else 0
+    return 1 if result.get('issues') or result.get('comparison') in ('INCONSISTENT_EXPORT','MISMATCHED_BENCHMARK','STRESS_SOURCE_NOT_IN_VALIDATION') else 0
 
 
 if __name__ == '__main__':
