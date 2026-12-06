@@ -1,8 +1,8 @@
 import React,{useEffect,useRef,useState} from 'react';
-import ModelLab from './model_lab.js';
 import ProbabilityCheck from './probability_check.js';
 
 const h=React.createElement;
+const ModelLab=React.lazy(()=>import('./model_lab.js'));
 const money=new Intl.NumberFormat('en-IN',{style:'currency',currency:'INR'});
 const cash=v=>v==null?'—':money.format(v);
 const risk=v=>v==null?'—':v.toFixed(3)+' R';
@@ -195,7 +195,7 @@ function Workspace({request}){
     catalog.saved.length>0&&h('details',null,h('summary',null,'Saved validation reports'),
       ...catalog.saved.map(r=>h('p',{key:r.receipt_id},h('button',{disabled:busy,onClick:()=>act(()=>open(r.report_id,r.receipt_id))},
         'Open validation '+r.receipt_id.slice(0,8)),' · source window ends '+r.session_date))),
-    h(ModelLab,{request,selected:picked}),
+    h(React.Suspense,{fallback:h('p',{role:'status'},'Loading model experiments…')},h(ModelLab,{request,selected:picked})),
     shown&&h(Summary,{data:shown}));
 }
 

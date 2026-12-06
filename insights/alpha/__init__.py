@@ -6,7 +6,10 @@ def health():
         'stage': '3', 'champion': None, 'challenger': None,
         'orders_enabled': False, 'automatic_training': False,
         'fallback': 'Existing deterministic strategies remain unchanged',
-        'implemented': ['Local cash-equity challenger comparison, purged group folds, deflated Sharpe, overfitting and bootstrap checks',
+        'implemented': ['Dated Dhan history including fixed-contract and rolling options series',
+                        'Fixed-contract premium and futures replays with lot, margin, OI and product-specific fees',
+                        'Opt-in after-close collection and weekly challenger proposals',
+                        'Local cash-equity challenger comparison, purged group folds, deflated Sharpe, overfitting and bootstrap checks',
                         'Frozen prospective holdout, paper observation, evidence registry and rollback',
                         'Historical probability calibration, reliability and net-R uncertainty on later cash-equity trades',
                         'Multi-stock and period validation with shared holdout dates, overlap checks and chronological logistic comparisons',
@@ -24,8 +27,8 @@ def health():
         'blocked_by': ['Point-in-time corporate-action and universe verification',
                        'Dated instrument eligibility and cost schedules',
                        'Historical dataset provenance approval'],
-        'pending': ['Point-in-time market-wide sampling, regime coverage and challenger model stress tests',
-                    'Cross-asset derivatives attribution and full historical universe coverage'],
+        'pending': ['Verified multi-year market-wide samples and forward performance evidence',
+                    'Prospective derivatives promotion and portfolio validation across timeframes'],
         'metrics': None,
     }
 

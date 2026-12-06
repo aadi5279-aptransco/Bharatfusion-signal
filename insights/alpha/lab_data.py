@@ -13,10 +13,12 @@ from insights.alpha.geometry_models import candles
 from insights.alpha.multi_validation import same_session
 from insights.alpha.outcome_replay import PATTERNS, candidates, simulate
 from insights.alpha.readiness import timestamp
+from patterns import CANDLE_NAMES, CHART_NAMES
 from patterns.math import atr_series
 
+PATTERN_FLAGS=tuple(dict.fromkeys((*CANDLE_NAMES,*CHART_NAMES)))
 NAMES = FEATURES + ('vwap_distance_atr','session_move_atr','recent_range_atr','fractional_log_close',
-                    'efficiency','volatility_change','upward_change','downward_change') + tuple(n for field in NUMERIC for n in (field,field+'_available'))
+                    'efficiency','volatility_change','upward_change','downward_change') + tuple(n for field in NUMERIC for n in (field,field+'_available'))+PATTERN_FLAGS
 WINDOW = 20
 
 
@@ -72,7 +74,9 @@ def structure(bars, raw, context=None):
     regime = 'HIGH_VOL' if fast/slow>1.6 else 'TREND' if efficiency>.45 or max(plus,minus)>6 else 'RANGE'
     values = base + ((prices[-1]-vwap)/atr,(prices[-1]-bars[0].open)/atr,fast/atr,frac,
                      efficiency,fast/slow,min(plus,20.),min(minus,20.))
-    return tuple(float(v) for v in values)+tuple(v for name in NUMERIC for v in (float(context.get(name,0)),float(name in context))),regime,candles(bars,atr)
+    features_at_close=tuple(float(v) for v in values)+tuple(v for name in NUMERIC for v in (float(context.get(name,0)),float(name in context)))
+    known_patterns=set(raw['patterns'])
+    return features_at_close+tuple(float(name in known_patterns) for name in PATTERN_FLAGS),regime,candles(bars,atr)
 
 
 def human_labels(view):

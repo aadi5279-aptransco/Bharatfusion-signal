@@ -4,7 +4,6 @@ import json
 from pathlib import Path
 import zlib
 
-from insights.alpha.calendar import published_holiday
 from insights.alpha.corpus import Corpus
 from insights.alpha.lab_registry import Registry
 from insights.alpha.readiness import timestamp
@@ -18,6 +17,7 @@ class Program:
         self.registry=Registry(root)
         self.corpus=Corpus(service,root)
         self.next_attempt=None
+        self.retries={}
 
     def enabled(self):
         row=self.registry.records(('ENROLLED','PAUSED'),limit=1)
@@ -58,25 +58,35 @@ class Program:
         return receipt,data['report_id']
 
     def tick(self,now,holidays):
-        if (not self.registry.path.exists() or holidays is None or self.next_attempt and now<self.next_attempt):
+        if not self.registry.path.exists() or self.next_attempt and now<self.next_attempt:
             return
         self.next_attempt=now+timedelta(minutes=5)
         program=self.enabled()
         if not program:
             return
+        calendars=self.registry.calendars(now.year,holidays,remember=True)
         last=now.date()-timedelta(days=int(now.time()<time(15,45)))
         key=program['receipt']
         start=timestamp(program['at']).date()
         done={r['day'] for r in self.registry.records(('INGEST',),model=key)}
         complete_weeks={r['day'] for r in self.registry.records(('RETRAIN',),model=key)}
-        for i in range((last-start).days+1):
+        for i in reversed(range((last-start).days+1)):
             d=start+timedelta(days=i)
-            if not is_market_session(datetime.combine(d,time(10),IST),holidays) or published_holiday({'segment':'NSE_EQ'},d):
+            if not is_market_session(datetime.combine(d,time(10),IST),calendars.get(d.year)):
                 continue
             if d.isoformat() not in done:
-                evidence={}
-                for isin,item in program['securities'].items():
-                    evidence[isin]={str(m):self.archive(item,d,d,m,False)[0] for m in (5,1440)}
+                attempt=(key,d)
+                if attempt in self.retries and now<self.retries[attempt]:
+                    continue
+                try:
+                    evidence={}
+                    for isin,item in program['securities'].items():
+                        evidence[isin]={str(m):self.archive(item,d,d,m,False)[0] for m in (5,1440)}
+                except (ValueError,RuntimeError,OSError) as exc:
+                    self.retries[attempt]=now+timedelta(minutes=30)
+                    self.note_delay('Dhan archive '+str(d),now,exc)
+                    return
+                self.retries.pop(attempt,None)
                 with self.registry.transaction() as db:
                     self.registry.append(db,'ingest/'+key+'/'+str(d),'INGEST',key,str(d),dict(chunks=evidence))
                 return

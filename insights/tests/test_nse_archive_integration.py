@@ -13,6 +13,18 @@ from insights.alpha.nse_evidence import (actions_result, actions_url, archive_ro
 
 @unittest.skipUnless(os.environ.get('BHARATSIGNAL_CHECK_NSE_ARCHIVES') == '1', 'Public NSE archives are opt-in.')
 class DatedNSEFiles(unittest.TestCase):
+    def test_fixed_nifty_option_identity_and_board_lot(self):
+        from insights.alpha.contract_replay import contract_row
+        day=date(2026,11,18)
+        data=download(archive_url('FO',day))
+        raw=next(r for r in archive_rows(data,'FO',day,{'OptnTp','StrkPric','TtlTradgVol','XpryDt','FininstrmActlXpryDt'})
+                 if r['FinInstrmTp']=='IDO' and r['TckrSymb']=='NIFTY' and r['OptnTp']=='CE' and float(r['TtlTradgVol'])>0)
+        item=dict(id=raw['FinInstrmId'],ticker='NIFTY',instrument='OPTIDX',side='CE',
+                  strike=float(raw['StrkPric']),expiry=raw['FininstrmActlXpryDt'] or raw['XpryDt'])
+        evidence=contract_row(data,day,item)
+        self.assertEqual(evidence['status'],'MATCHED')
+        self.assertGreater(evidence['lot'],0)
+
     def test_reliance_cash_cas_futures_and_ex_dates(self):
         for day_number in (18, 19, 20):
             day = date(2026, 11, day_number)

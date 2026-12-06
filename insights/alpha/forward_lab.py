@@ -6,7 +6,6 @@ from statistics import mean
 from insights.alpha import challengers
 from insights.alpha.context_feed import ContextStore
 from insights.alpha.portfolio import conflict, returns, attention, risk_size
-from insights.alpha.calendar import published_holiday
 from insights.alpha.datasets import prepare
 from insights.alpha.lab_data import Example, Signal, structure
 from insights.alpha.lab_registry import Registry, experiment_store
@@ -102,6 +101,7 @@ class Forward:
         self.notices={}
         self.last_slot={}
         self.last_close={}
+        self.close_retry={}
 
     def artifact(self,frozen):
         report=self.store.read_receipt(frozen['study'],frozen['receipt'])
@@ -251,8 +251,10 @@ class Forward:
             if (champion['code_hash']!=code_hash() or (now-timestamp(champion['created'])).days>champion['policy']['max_model_age_days']):
                 self.registry.change(state['champion'],now,rollback=True,reason='Frozen model is stale or its code changed.')
                 state=self.registry.status()
-        if not latest or holidays is None:
+        if not latest:
             return
+        calendars=self.registry.calendars(now.year,holidays,remember=True)
+        holidays=calendars.get(now.year)
         previous={e['model']:e['body'] for e in self.registry.records(('FROZEN',))}
         active=[previous[k] for k in dict.fromkeys((state['champion'],latest['receipt'])) if k in previous]
         day=now.date().isoformat()
@@ -268,18 +270,38 @@ class Forward:
             if now.time()>=time(15,45) and self.last_close.get(f['receipt'])!=day:
                 done={r['day'] for r in self.registry.records(('CLOSE',),model=f['receipt'])}
                 start=date.fromisoformat(f['holdout_start'])
-                for offset in range((now.date()-start).days+1):
+                pending=False
+                for offset in reversed(range((now.date()-start).days+1)):
                     d=start+timedelta(days=offset)
                     if d.isoformat()>=f['paper_end'] and f['receipt']!=state['champion']:
-                        break
-                    if d.isoformat() in done or not is_market_session(datetime.combine(d,time(10),IST),holidays) or published_holiday({'segment':'NSE_EQ'},d):
                         continue
-                    self.close_day(f,d.isoformat(),holidays)
-                self.last_close[f['receipt']]=day
+                    if d.isoformat() in done:
+                        continue
+                    if d.year not in calendars:
+                        pending=True
+                        continue
+                    if not is_market_session(datetime.combine(d,time(10),IST),calendars[d.year]):
+                        continue
+                    attempt=(f['receipt'],d.isoformat())
+                    if attempt in self.close_retry and now<self.close_retry[attempt]:
+                        pending=True
+                        continue
+                    try:
+                        self.close_day(f,d.isoformat(),calendars[d.year])
+                        self.close_retry.pop(attempt,None)
+                    except (ValueError,RuntimeError,OSError) as exc:
+                        pending=True
+                        self.close_retry[attempt]=now+timedelta(minutes=15)
+                        reason=str(exc)[:220] if type(exc) is ValueError else type(exc).__name__
+                        with self.registry.transaction() as db:
+                            self.registry.append(db,digest(['close-review',attempt,reason]),'DELAYED',f['receipt'],str(d),
+                                                 dict(stage='Paper close',reason=reason))
+                if not pending:
+                    self.last_close[f['receipt']]=day
                 stats=decision(self.registry,f['receipt'],now)
                 if state['champion']==f['receipt'] and stats['breach']:
                     self.registry.change(f['receipt'],now,rollback=True,reason='Paper calibration or drawdown limit reached.')
-                if now.weekday()>=4:
+                if now.weekday()>=4 and not pending:
                     closed=[r for e in self.registry.records(('CLOSE',),model=f['receipt']) if e['body']['phase']!='HOLDOUT'
                             for r in e['body']['outcomes']]
                     priorities={regime:attention(closed,regime,day) for regime in ('TREND','RANGE','HIGH_VOL')}
@@ -353,14 +375,15 @@ def decision(registry,key,now):
     # End-of-period catch-up creates an explicit record even for entirely missed sessions.
     # The published/installation holiday list is also used independently at promotion.
     from insights.service import _holiday_set
-    holidays=_holiday_set()
+    calendars=registry.calendars(now.year,_holiday_set())
     start,finish=date.fromisoformat(f['holdout_start']),date.fromisoformat(f['paper_end'])
     expected={d.isoformat() for i in range((finish-start).days) for d in (start+timedelta(days=i),)
-              if is_market_session(datetime.combine(d,time(10),IST),holidays) and not published_holiday({'segment':'NSE_EQ'},d)}
-    all_dates=bool(expected) and expected=={r['day'] for r in rows if r['body']['phase'] in ('HOLDOUT','PAPER')}
+              if is_market_session(datetime.combine(d,time(10),IST),calendars.get(d.year))}
+    calendar_complete=all(y in calendars for y in range(start.year,(finish-timedelta(days=1)).year+1))
+    all_dates=calendar_complete and bool(expected) and expected=={r['day'] for r in rows if r['body']['phase'] in ('HOLDOUT','PAPER')}
     eligible=(incumbent==f['incumbent'] and all_dates and (now-timestamp(f['created'])).days<=limit['max_model_age_days']
               and now.date().isoformat()>=f['paper_end'] and qualified(h,limit['min_holdout_dates'])
               and qualified(p,limit['min_paper_dates']) and wins)
-    return dict(holdout=h,paper=p,monitor=recent,eligible=eligible,incumbent=incumbent,
+    return dict(holdout=h,paper=p,monitor=recent,calendar_complete=calendar_complete,eligible=eligible,incumbent=incumbent,
                 breach=bool(monitor and (recent['drawdown_r']>=limit['max_live_drawdown_r'] or
                      (recent['trades']>=limit['min_paper_trades'] and recent['ece'] is not None and recent['ece']>limit['max_ece']))))

@@ -82,7 +82,7 @@ def chunks(request):
             cursor=end+timedelta(days=1)
 
 
-def closed_periods(daily,first,last,kind,now):
+def closed_periods(daily,first,last,kind,now,segment='NSE_EQ'):
     """Aggregate only periods wholly inside the captured date span and already elapsed."""
     import calendar
     blocks={}
@@ -102,7 +102,7 @@ def closed_periods(daily,first,last,kind,now):
     output=[]
     for (a,b),rows in sorted(blocks.items()):
         expected={a+timedelta(days=i) for i in range((b-a).days+1) if (a+timedelta(days=i)).weekday()<5
-                  and not published_holiday({'segment':'NSE_EQ'},a+timedelta(days=i))}
+                  and not published_holiday({'segment':segment},a+timedelta(days=i))}
         present={date.fromisoformat(r['time'][:10]) for r in rows}
         if not expected.issubset(present) or len(present)!=len(rows):
             continue
@@ -132,12 +132,14 @@ class Corpus:
         if not self.path.exists():
             return [] if key is None else None
         with closing(self.connect()) as db:
-            rows=db.execute('SELECT id,status,stage FROM plans '+('WHERE id=?' if key else 'ORDER BY rowid DESC LIMIT 12'),(key,) if key else ()).fetchall()
+            rows=db.execute('SELECT id,status,stage,body FROM plans '+('WHERE id=?' if key else 'ORDER BY rowid DESC LIMIT 12'),(key,) if key else ()).fetchall()
             out=[]
-            for i,state,stage in rows:
+            for i,state,stage,body in rows:
                 ok,failed=db.execute('SELECT count(receipt),count(error) FROM runs WHERE plan=?',(i,)).fetchone()
                 errors=db.execute('SELECT error FROM runs WHERE plan=? AND error IS NOT NULL LIMIT 5',(i,)).fetchall()
-                out.append(dict(id=i,status=state,stage=stage,saved=ok,failed=failed,issues=[v[0] for v in errors]))
+                plan_body=json.loads(body)
+                fixed=5 in plan_body['intervals'] and any(item['segment']=='NSE_FNO' and not item.get('rolling') for item in plan_body['instruments'])
+                out.append(dict(id=i,status=state,stage=stage,saved=ok,failed=failed,fixed_contracts=fixed,issues=[v[0] for v in errors]))
         return (out[0] if out else None) if key else out
 
     def submit(self,r,now):
@@ -165,7 +167,7 @@ class Corpus:
         extras={}
         if rolling:
             fields=['open','high','low','close','volume','oi','iv','strike','spot']
-            payload=dict(securityId=item['id'],exchangeSegment=item['segment'],instrument=item['instrument'],
+            payload=dict(securityId=str(item.get('underlying') or item['id']),exchangeSegment=item['segment'],instrument=item['instrument'],
                          expiryFlag=rolling['expiry_flag'],expiryCode=rolling['expiry_code'],strike=rolling['moneyness'],
                          drvOptionType='CALL' if item['side']=='CE' else 'PUT',requiredData=fields,fromDate=str(a),toDate=str(end),interval=minutes)
             response=self.service.broker.transport.request('POST','/charts/rollingoption',payload)
@@ -255,8 +257,14 @@ class Corpus:
             r=db.execute('SELECT body FROM plans WHERE id=?',(key,)).fetchone()
             if not r:
                 raise ValueError('Unknown history plan.')
-            files=db.execute('SELECT receipt,error FROM runs WHERE plan=? ORDER BY chunk',(key,)).fetchall()
-        return dict(id=key,plan=json.loads(r[0]),chunks=[dict(receipt=a,error=b) for a,b in files])
+            files={k:(receipt,error) for k,receipt,error in db.execute('SELECT chunk,receipt,error FROM runs WHERE plan=?',(key,))}
+        body=json.loads(r[0])
+        result=[]
+        for item,a,b,minutes in chunks(body):
+            receipt,error=files.get(digest([item,str(a),str(b),minutes]),(None,None))
+            result.append(dict(symbol=item['symbol'],security_id=item['id'],segment=item['segment'],
+                               first=str(a),through=str(b),minutes=minutes,receipt=receipt,error=error))
+        return dict(id=key,plan=body,chunks=result)
 
     def read(self,key,chunk):
         with closing(self.connect()) as db:
@@ -280,4 +288,5 @@ class Corpus:
                 r=self.read(key,info['receipt'])
                 if r['instrument']==items[0] and r['minutes']==1440:
                     daily.extend(r['rows'])
-        return closed_periods(daily,date.fromisoformat(manifest['plan']['from']),date.fromisoformat(manifest['plan']['through']),kind,datetime.now(IST))
+        return closed_periods(daily,date.fromisoformat(manifest['plan']['from']),date.fromisoformat(manifest['plan']['through']),
+                              kind,datetime.now(IST),items[0]['segment'])

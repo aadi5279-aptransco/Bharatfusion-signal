@@ -25,6 +25,17 @@ NOW=datetime(2026,12,3,16,tzinfo=IST)
 
 
 class H(TestCase):
+    def test_prior_exchange_year_retained_when_evaluation_crosses_january(self):
+        with TemporaryDirectory() as root:
+            reg=Registry(root)
+            self.assertNotIn(2027,reg.calendars(2026))
+            reg.calendars(2026,{'2026-12-15'},remember=True)
+            periods=reg.calendars(2027,{'2027-01-26'},remember=True)
+            self.assertIn('2026-12-15',periods[2026])
+            self.assertIn('2026-11-24',periods[2026])
+            self.assertEqual(periods[2027],{'2027-01-26'})
+            self.assertEqual(Registry(root).calendars(2028),periods)
+
     def test_selection_runs_real_stores_and_saved_report_opens_offline(self):
         from insights.tests.test_multi_validation import StoredValidation
         fixture=StoredValidation()
@@ -214,3 +225,59 @@ class H(TestCase):
         for day in test:
             self.assertTrue(set(challengers.TRIALS)<=set(scores[day]))
             self.assertIn('logistic_filter',scores[day])
+
+    def test_fixed_option_uses_actual_premium_lot_margin_and_contemporaneous_oi(self):
+        import csv,io,zipfile
+        from insights.alpha.cash_costs import TARIFF
+        from insights.alpha.contract_replay import replay,save,study
+        from insights.alpha.nse_evidence import archive_url
+        from insights.tests.test_research_benchmarks import daily_data
+        day=date(2026,11,18)
+        rows=[dict(r,open_interest=10000+i) for i,r in enumerate(daily_data(str(day)))]
+        item=dict(id='123',instrument='OPTIDX',segment='NSE_FNO',ticker='NIFTY',side='CE',expiry='2026-12-01',strike=25000)
+        chunk=dict(instrument=item,minutes=5,series_type='MAPPED_HISTORY',first=str(day),through=str(day),rows=rows)
+        record=dict(TradDt=str(day),Src='NSE',Sgmt='FO',FinInstrmTp='IDO',FinInstrmId='123',TckrSymb='NIFTY',
+            XpryDt=item['expiry'],FininstrmActlXpryDt=item['expiry'],NewBrdLotQty=25,HghPric=max(r['high'] for r in rows),
+            LwPric=min(r['low'] for r in rows),TtlTradgVol=100000,OptnTp='CE',StrkPric=25000,OpnIntrst=25000)
+        csv_file=io.StringIO()
+        writer=csv.DictWriter(csv_file,fieldnames=record)
+        writer.writeheader()
+        writer.writerow(record)
+        blob=io.BytesIO()
+        with zipfile.ZipFile(blob,'w') as z:
+            z.writestr(archive_url('FO',day).rsplit('/',1)[1][:-4],csv_file.getvalue())
+        fetch=lambda url:blob.getvalue()
+        rates=asdict(TARIFF)
+        for k in ('version','source','valid_from','valid_until'):
+            rates.pop(k)
+        rules=dict(product='OPTIDX',published_at=str(day)+'T08:00:00+05:30',source='https://example.com/test-fixture',source_hash='c'*64,
+            tick=.1,lot=25,volume_unit='UNITS',opening='09:15',session_close='15:15',exit_by='15:10',lower=1,upper=1000,
+            margin_buy_per_lot=5000,margin_sell_per_lot=15000,capital=100000,eligible=True,fees=rates)
+        replayed=replay(chunk,day,rules,fetch=fetch)
+        self.assertEqual(replayed['status'],'REPLAY_SAVED')
+        self.assertGreater(replayed['resolved'],0)
+        for o in replayed['outcomes']:
+            if o['status']=='RESOLVED':
+                self.assertLess(o['entry'],item['strike'])
+                self.assertEqual(o['quantity'],25)
+                known=next(r for r in rows if r['closed_at']==o['known_at'])
+                self.assertEqual(o['open_interest'],known['open_interest'])
+                self.assertIn('model_input',o)
+        poor=replay(chunk,day,dict(rules,capital=10),fetch=fetch)
+        self.assertEqual(poor['resolved'],0)
+        self.assertTrue(all(o['status']=='INSUFFICIENT_MARGIN' for o in poor['outcomes']))
+        self.assertEqual(replay(dict(chunk,instrument=dict(item,side='PE')),day,rules,fetch=fetch)['status'],'REVIEW')
+        with self.assertRaises(ValueError):
+            replay(dict(chunk,series_type='ROLLING_MONEYNESS'),day,rules,fetch=fetch)
+        with self.assertRaises(ValueError):
+            replay(chunk,day,dict(rules,published_at=str(day)+'T15:00:00+05:30'),fetch=fetch)
+        with TemporaryDirectory() as tmp,patch('insights.alpha.validation_reports.reserved_dates',return_value={}):
+            corpus=Mock()
+            corpus.read.return_value=chunk
+            args=dict(chunk='a'*64,date=str(day),rules=rules)
+            receipt=save(corpus,'b'*64,args,tmp,NOW,fetch=fetch)
+            self.assertEqual(receipt,save(corpus,'b'*64,args,tmp,NOW,fetch=fetch))
+            experiment=study(tmp,'b'*64)
+            self.assertEqual(experiment['status'],'MORE_HISTORY')
+            self.assertEqual(experiment['resolved'],replayed['resolved'])
+            self.assertFalse(experiment['promotion_allowed'])

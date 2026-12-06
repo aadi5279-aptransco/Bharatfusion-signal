@@ -13,14 +13,15 @@ class ValidationBusy(Exception):
 
 
 class ValidationJobs:
-    def __init__(self, run):
+    def __init__(self, run, *, select=reports.selection):
         self.run = run
+        self.select = select
         self.lock = Lock()
         self.jobs = OrderedDict()
         self.active = None
 
     def submit(self, items):
-        chosen = reports.selection(items)
+        chosen = self.select(items)
         with self.lock:
             if self.active:
                 if self.jobs[self.active]['selection'] == chosen:

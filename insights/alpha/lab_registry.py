@@ -63,6 +63,23 @@ class Registry:
                 prev=link
         return True
 
+    def calendars(self,year,current=None,*,remember=False):
+        from insights.alpha.calendar import HOLIDAYS
+        periods={2026:set(HOLIDAYS)}
+        for e in self.records(('CALENDAR',)):
+            body=e['body']
+            periods[body['year']]=set(body['holidays'])
+        if current is not None:
+            days={str(d) for d in current if str(d).startswith(str(year)+'-')}
+            if year==2026:
+                days.update(HOLIDAYS)
+            if remember and days!=periods.get(year):
+                body=dict(year=year,holidays=sorted(days))
+                with self.transaction() as db:
+                    self.append(db,digest(['calendar',body]),'CALENDAR','exchange',str(year),body)
+            periods[year]=days
+        return periods
+
     def freeze(self,report,now):
         from insights.alpha.model_lab import code_hash
         if (report['code_hash']!=code_hash() or report['status']!='READY_FOR_FORWARD' or not report['model']

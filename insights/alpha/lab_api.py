@@ -73,6 +73,8 @@ def register(app,service,local):
     program=Program(service,root)
     lab=Lab(root)
     jobs=ValidationJobs(lab.run)
+    from insights.alpha.contract_replay import study as contract_study
+    contract_jobs=ValidationJobs(lambda key,progress:contract_study(root,key,progress),select=lambda key:key)
     api=Blueprint('model_lab',__name__,url_prefix='/api/v1/market-insights/research/lab')
 
     @api.before_request
@@ -105,8 +107,9 @@ def register(app,service,local):
                 except ValueError as exc:
                     state['fallback_reason']=str(exc)
             from insights.service import _holiday_set
+            year=datetime.now(IST).year
             return jsonify(saved=lab.store.current_index(include_history=True),history=corpus.status(),
-                program=program.enabled(),calendar_available=_holiday_set() is not None,
+                program=program.enabled(),calendar_available=year in lab.registry.calendars(year,_holiday_set()),
                 recent_research=lab.registry.records(('INGEST','RETRAIN','DELAYED'),limit=5),active_job=jobs.current(),**state)
         data=request.get_json(silent=True)
         if not isinstance(data,dict) or set(data)!={'reports'}:
@@ -161,6 +164,47 @@ def register(app,service,local):
     @api.get('/history/<key>/aggregate/<security_id>/<period>')
     def history_aggregate(key,security_id,period):
         return jsonify(bars=corpus.aggregate(key,security_id,period))
+
+    @api.route('/history/<key>/contracts',methods=['GET','POST'])
+    def contract_replay(key):
+        from insights.alpha import contract_replay
+        if request.method=='GET':
+            return jsonify(saved=contract_replay.store(root,key).current_index())
+        try:
+            return jsonify(contract_replay.save(corpus,key,request.get_json(silent=True),root,datetime.now(IST)))
+        except (KeyError,TypeError) as exc:
+            raise ValueError('Invalid fixed-contract replay input.') from exc
+
+    @api.get('/history/<key>/contracts/<contract>/<receipt>')
+    def issued_contract(key,contract,receipt):
+        from insights.alpha.contract_replay import store
+        return jsonify(store(root,key).read_receipt(contract,receipt))
+
+    @api.route('/history/<key>/contract-study',methods=['GET','POST'])
+    def fixed_contract_experiment(key):
+        if not validation_reports.is_id(key):
+            raise ValueError('Choose a saved historical plan.')
+        from insights.alpha.session_evidence import EvidenceStore
+        if request.method=='GET':
+            prior=EvidenceStore(Path(root)/'research'/'contract_experiments.sqlite').latest(key)
+            running=contract_jobs.current()
+            return jsonify(experiment=prior[-1] if prior else None,job=running if running and running['selection']==key else None)
+        if request.get_json(silent=True)!={}:
+            raise ValueError('Choose a saved plan to compare its current contract replays.')
+        try:
+            return jsonify(contract_jobs.submit(key)),202
+        except ValidationBusy as exc:
+            return jsonify(error=str(exc)),409
+
+    @api.get('/contract-jobs/<job>')
+    def contract_progress(job):
+        state=contract_jobs.get(job)
+        return jsonify(state) if state else (jsonify(error='Reopen the saved contract experiment.'),404)
+
+    @api.get('/history/<key>/contract-study/<receipt>')
+    def fixed_contract_result(key,receipt):
+        from insights.alpha.session_evidence import EvidenceStore
+        return jsonify(experiment=EvidenceStore(Path(root)/'research'/'contract_experiments.sqlite').read_receipt(key,receipt))
 
     @api.post('/context')
     def context_upload():
