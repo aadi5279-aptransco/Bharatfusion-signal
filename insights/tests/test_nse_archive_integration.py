@@ -14,7 +14,7 @@ from insights.alpha.nse_evidence import (actions_result, actions_url, archive_ro
 @unittest.skipUnless(os.environ.get('BHARATSIGNAL_CHECK_NSE_ARCHIVES') == '1', 'Public NSE archives are opt-in.')
 class DatedNSEFiles(unittest.TestCase):
     def test_fixed_nifty_option_identity_and_board_lot(self):
-        from insights.alpha.contract_replay import contract_row
+        from insights.alpha.nse_evidence import contract_row
         day=date(2026,11,18)
         data=download(archive_url('FO',day))
         raw=next(r for r in archive_rows(data,'FO',day,{'OptnTp','StrkPric','TtlTradgVol','XpryDt','FininstrmActlXpryDt'})

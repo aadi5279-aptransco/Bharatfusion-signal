@@ -7,7 +7,7 @@ from statistics import mean
 
 from insights.alpha.lab_data import WINDOW, structure
 from insights.alpha.lab_registry import Registry
-from insights.alpha.nse_evidence import SourceError, archive_rows, archive_url, download, number, source_result
+from insights.alpha.nse_evidence import DERIVATIVE_TYPES, archive_url, contract_row, download, source_result
 from insights.alpha.outcome_replay import LABELS, PATTERNS, candidates
 from insights.alpha.readiness import timestamp
 from insights.alpha.research import Candidate, Fees, label, money
@@ -17,27 +17,8 @@ from insights.config import IST
 from patterns import Bar
 from patterns.math import atr_series
 
-PRODUCTS={'FUTIDX':'IDF','FUTSTK':'STF','OPTIDX':'IDO','OPTSTK':'STO'}
 CHARGES={f.name for f in fields(Fees)}-{'version','source','valid_from','valid_until'}
 STEP=timedelta(minutes=5)
-
-
-def contract_row(raw,day,item):
-    required={'XpryDt','FininstrmActlXpryDt','NewBrdLotQty','HghPric','LwPric','TtlTradgVol','OptnTp','StrkPric','OpnIntrst'}
-    rows=[r for r in archive_rows(raw,'FO',day,required) if r['FinInstrmId']==item['id']]
-    if len(rows)!=1:
-        raise SourceError('The exchange contract token has no unique dated record.')
-    r=rows[0]
-    if (r['FinInstrmTp']!=PRODUCTS[item['instrument']] or r['TckrSymb']!=item.get('ticker')
-            or item['expiry']!=(r['FininstrmActlXpryDt'] or r['XpryDt'])):
-        raise SourceError('The contract token, underlying ticker, type or actual expiry differs.')
-    if item['instrument'].startswith('OPT') and (r['OptnTp']!=item['side'] or number(r['StrkPric'])!=float(item['strike'])):
-        raise SourceError('The dated strike or option side differs.')
-    lot=number(r['NewBrdLotQty'])
-    low,high,vol=(number(r[k]) for k in ('LwPric','HghPric','TtlTradgVol'))
-    if not (lot.is_integer() and lot>0 and 0<low<=high and vol>0):
-        raise SourceError('A traded contract, a positive board lot and a dated price range are required.')
-    return dict(status='MATCHED',lot=int(lot),low=low,high=high,closing_oi=number(r['OpnIntrst']) if r['OpnIntrst'] else None)
 
 
 def reviewed(r,day,item):
@@ -68,7 +49,7 @@ def reviewed(r,day,item):
 
 def replay(chunk,day,rules,*,fetch=download):
     item=chunk['instrument']
-    if chunk['minutes']!=5 or chunk['series_type']!='MAPPED_HISTORY' or item['segment']!='NSE_FNO' or item['instrument'] not in PRODUCTS:
+    if chunk['minutes']!=5 or chunk['series_type']!='MAPPED_HISTORY' or item['segment']!='NSE_FNO' or item['instrument'] not in DERIVATIVE_TYPES:
         raise ValueError('Select five-minute history for a single fixed NSE futures or options contract.')
     if not item.get('ticker') or not (chunk['first']<=str(day)<=chunk['through'] and str(day)<=item['expiry']):
         raise ValueError('Choose a date inside the saved contract and include its underlying exchange ticker.')

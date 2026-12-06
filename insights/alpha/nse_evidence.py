@@ -187,6 +187,27 @@ def master_result(raw, cash, security_id):
                 field='ElgbltyClsgAuctnSsn', value=row['ElgbltyClsgAuctnSsn'])
 
 
+DERIVATIVE_TYPES={'FUTIDX':'IDF','FUTSTK':'STF','OPTIDX':'IDO','OPTSTK':'STO'}
+
+
+def contract_row(raw,day,item):
+    required={'XpryDt','FininstrmActlXpryDt','NewBrdLotQty','HghPric','LwPric','TtlTradgVol','OptnTp','StrkPric','OpnIntrst'}
+    rows=[r for r in archive_rows(raw,'FO',day,required) if r['FinInstrmId']==item['id']]
+    if len(rows)!=1:
+        raise SourceError('The exchange contract token has no unique dated record.')
+    r=rows[0]
+    if (r['FinInstrmTp']!=DERIVATIVE_TYPES[item['instrument']] or r['TckrSymb']!=item.get('ticker')
+            or item['expiry']!=(r['FininstrmActlXpryDt'] or r['XpryDt'])):
+        raise SourceError('The contract token, underlying ticker, type or actual expiry differs.')
+    if item['instrument'].startswith('OPT') and (r['OptnTp']!=item['side'] or number(r['StrkPric'])!=float(item['strike'])):
+        raise SourceError('The dated strike or option side differs.')
+    lot=number(r['NewBrdLotQty'])
+    low,high,vol=(number(r[k]) for k in ('LwPric','HghPric','TtlTradgVol'))
+    if not (lot.is_integer() and lot>0 and 0<low<=high and vol>0):
+        raise SourceError('A traded contract, a positive board lot and a dated price range are required.')
+    return dict(status='MATCHED',lot=int(lot),low=low,high=high,closing_oi=number(r['OpnIntrst']) if r['OpnIntrst'] else None)
+
+
 def futures_result(raw, day, ticker):
     matches = set()
     for row in archive_rows(raw, 'FO', day, {'XpryDt', 'FininstrmActlXpryDt', 'TtlTradgVol'}):
