@@ -33,8 +33,11 @@ def create_app(service=None):
             program=registry.records(('ENROLLED','PAUSED'),limit=1)
             model['automatic_training']=bool(program and program[0]['kind']=='ENROLLED')
             if state['latest_freeze']:
+                from insights.alpha.model_lab import code_hash
                 model.update(champion=state['champion'],challenger=state['latest_freeze']['receipt'],
                              status='PAPER CHAMPION' if state['champion'] else 'FROZEN MODEL IN FORWARD OBSERVATION')
+                if not state['champion'] and state['latest_freeze']['code_hash']!=code_hash():
+                    model['status']='MODEL VERSION CHANGED — RERUN EXPERIMENT'
             return jsonify(**model,datasets=DatasetStore().inventory(),research_reports=WorkbenchStore().inventory())
         except Exception:return jsonify(error='Research dataset inventory unavailable; inspect local storage'),503
 

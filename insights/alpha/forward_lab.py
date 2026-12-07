@@ -271,6 +271,8 @@ class Forward:
         active=[previous[k] for k in dict.fromkeys((state['champion'],latest['receipt'])) if k in previous]
         day=now.date().isoformat()
         for f in active:
+            if f['code_hash']!=code_hash():
+                continue
             stage=phase(f,day)
             if not stage:
                 continue

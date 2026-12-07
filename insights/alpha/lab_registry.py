@@ -66,10 +66,15 @@ class Registry:
     def calendars(self,year,current=None,*,remember=False):
         from insights.alpha.calendar import HOLIDAYS
         periods={2026:set(HOLIDAYS)}
+        attributed=set()
         for e in self.records(('CALENDAR',)):
             body=e['body']
+            if body.get('source_hash'):
+                attributed.add(body['year'])
+            elif body['year'] in attributed:
+                continue
             periods[body['year']]=set(body['holidays'])
-        if current is not None:
+        if current is not None and year not in attributed:
             days={str(d) for d in current if str(d).startswith(str(year)+'-')}
             if year==2026:
                 days.update(HOLIDAYS)
@@ -103,7 +108,10 @@ class Registry:
             if previous:
                 active=json.loads(previous[0])
                 if active['paper_end']>now.date().isoformat():
-                    raise ValueError('A frozen forward experiment already owns this evaluation period.')
+                    if active['code_hash']==report['code_hash']:
+                        raise ValueError('A frozen forward experiment already owns this evaluation period.')
+                    self.append(db,'superseded/'+active['receipt'],'SUPERSEDED',active['receipt'],now.date().isoformat(),
+                                dict(replaced_by=key,reason='Earlier executable model version',at=now.isoformat()))
             record['incumbent']=self.champion_at(db)
             self.append(db,'freeze/'+key,'FROZEN',key,now.date().isoformat(),record)
         return record

@@ -216,10 +216,31 @@ class PortfolioTests(TestCase):
             reg=Registry(tmp)
             register_calendar(reg,record,now)
             self.assertIn('2027-01-26',reg.calendars(2027)[2027])
+            self.assertEqual(reg.calendars(2027,{'2027-01-05'},remember=True)[2027],{'2027-01-26'})
             with reg.transaction() as db:
                 reg.append(db,'f','FROZEN','m','2026-12-20',dict(holdout_start='2026-12-21',paper_end='2027-04-01'))
             with self.assertRaisesRegex(ValueError,'elapsed'):
                 register_calendar(reg,dict(record,holidays=['2027-01-05','2027-01-26']),now)
+
+    def test_new_software_can_replace_a_stale_frozen_study_without_releasing_reserved_dates(self):
+        from insights.alpha.validation_reports import reserved_dates
+        now=timestamp(DAY+'T16:00:00+05:30')
+        with TemporaryDirectory() as tmp:
+            reg=Registry(tmp)
+            old=dict(receipt='a'*64,code_hash='old',holdout_start='2026-11-19',paper_end='2027-03-04')
+            with reg.transaction() as db:
+                reg.append(db,'old','FROZEN',old['receipt'],DAY,old)
+            report=dict(status='READY_FOR_FORWARD',code_hash=code_hash(),gates={'passed':True},model={'kind':'logistic'},
+                        data_hash='e'*64,receipt_id='b'*64,report_id='c'*64,securities={},policy=asdict(POLICY))
+            reg.freeze(report,now)
+            self.assertEqual(reg.records(('SUPERSEDED',))[0]['body']['replaced_by'],report['receipt_id'])
+            reports=Mock()
+            reports.equity_index.return_value=[]
+            reports.holdout_reservations.return_value={}
+            dates=reserved_dates(['2026-11-30'],reports,Mock(),registry=reg)
+            self.assertEqual(len(dates['2026-11-30']),2)
+            with self.assertRaisesRegex(ValueError,'already owns'):
+                reg.freeze(dict(report,receipt_id='d'*64),now)
 
     def test_promotion_requires_matching_trade_evidence_for_every_requested_frame(self):
         from insights.alpha.forward_lab import decision, phase, public_decision
