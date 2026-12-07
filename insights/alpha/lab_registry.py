@@ -94,7 +94,7 @@ class Registry:
                     paper_end=(start+timedelta(days=105)).isoformat(),code_hash=report['code_hash'],
                     data_hash=report['data_hash'],policy=report['policy'],securities=report['securities'])
         if report.get('book_version'):
-            record.update(book_version=report['book_version'],frames=report['frames'])
+            record.update(book_version=report['book_version'],frames=report['frames'],tenor_days=report.get('tenor_days',{}))
         with self.transaction() as db:
             existing=db.execute("SELECT body FROM ledger WHERE kind='FROZEN' AND model=?",(key,)).fetchone()
             if existing:

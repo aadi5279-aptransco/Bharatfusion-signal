@@ -145,12 +145,17 @@ class PortfolioLab:
         if before!=digest(after):
             raise ValueError('Portfolio inputs changed during the experiment. Run again to use the refreshed receipts.')
         seeds={}
+        tenors=defaultdict(list)
         if result['model']:
             for k,rows in book.summaries.items():
                 seeds[k]=[dict(r,intraday=r['intraday'] if i>=len(rows)-55 else {'15m':[],'1h':[]}) for i,r in enumerate(rows)]
+            for (day,k),session in book.sessions.items():
+                if session.instrument.get('expiry'):
+                    tenors[k].append((date.fromisoformat(session.instrument['expiry'])-date.fromisoformat(day)).days)
         return self.lab.store.save(dict(result,report_id=digest([mb.VERSION,chosen]),session_date=str(last),data_hash=before,
             book_version=mb.VERSION,selection_request=chosen,frames=chosen['frames'],lineage=inputs['lineage'],
-            input_evidence=inputs,history_seed=seeds,execution='One decision per instrument per slot. Entry one five-minute open after the completed decision; exits within the dated session.'))
+            input_evidence=inputs,history_seed=seeds,tenor_days={k:[min(v),max(v)] for k,v in tenors.items()},
+            execution='One decision per instrument per slot. Entry at the subsequent five-minute open, with exits within the dated session.'))
 
     def current(self,r):
         if r['code_hash']!=code_hash() or r['book_version']!=mb.VERSION:
@@ -181,6 +186,10 @@ def register_mapping(registry,model,data,now,*,clock=None):
     slot=mb.sleeve(item)
     if slot not in f['securities'] or mb.descriptor(item)!=f['securities'][slot]:
         raise ValueError('This product, underlying or option side is outside the frozen portfolio.')
+    tenor=(date.fromisoformat(item['expiry'])-d).days
+    bounds=f.get('tenor_days',{}).get(slot)
+    if bounds and not bounds[0]<=tenor<=bounds[1]:
+        raise ValueError('Contract days to expiry fall outside the frozen development range.')
     rules=data['rules']
     opening,close,_,_=reviewed(rules,d,item)
     if (now>=opening or timestamp(rules['published_at'])>now or timestamp(item['known_at'])>now or str(d)>=item['expiry']

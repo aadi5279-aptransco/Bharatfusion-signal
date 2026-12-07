@@ -762,6 +762,7 @@ function PaperOpportunities({research}){
        e('strong',null,'#'+(i+1)+' '+r.symbol+' · '+r.direction+' · '+p.score_r.toFixed(3)+' R after uncertainty'),
        e('p',null,(r.instrument?.instrument?r.instrument.instrument+' · ':'')+r.patterns.join(', ')+' · '+r.timeframe+' · rule score '+r.rule_score+' · '+p.regime),
        e('p',null,'Estimated success '+pct(p.probability)+' ('+p.probability_band.map(pct).join(' – ')+') · Expected net '+p.expected_net_r.toFixed(3)+' R · Outcome interval '+p.interval_r.map(x=>x.toFixed(2)).join(' to ')+' R'),
+       Number.isFinite(p.projected_friction_r)&&e('p',null,'Projected fees and slippage at this size '+p.projected_friction_r.toFixed(3)+' R · additional cost deducted from rank '+p.additional_friction_r.toFixed(3)+' R'),
        e('p',null,'Paper entry at the first attainable open at '+clock+' IST · stop distance '+price(r.stop_distance)+' · target distance '+price(r.target_distance)+' from the fill'),
        r.indicative_levels&&e('p',null,'Using last close '+price(r.indicative_levels.reference)+' · indicative SL '+price(r.indicative_levels.stop)+' · T1 '+price(r.indicative_levels.target1)+' · T2 extension '+price(r.indicative_levels.target2)+'. The scored exit uses T1.'),
        e('p',null,r.quantity+(r.instrument?.segment==='NSE_FNO'?' contract units':' shares')+' · '+r.size_reason+' · '+p.factors.map(([k,v])=>k+' '+v.toFixed(2)).join(' · ')));

@@ -104,12 +104,16 @@ class Book:
         daily=defaultdict(float)
         trades=[]
         reserved=[]
-        for s,p in sorted(zip(rows,estimates),key=lambda v:(v[0].example.known,-v[1]['score_r'],v[0].example.isin)):
+        ranked=[]
+        for s,p in zip(rows,estimates):
+            sess=sessions[s.day,s.example.isin]
+            p,qty=mb.priced_decision(sess,s,p,model,self.budget,POLICY) if policy=='net' else (p,reference(sess))
+            ranked.append((s,p,qty))
+        for s,p,qty in sorted(ranked,key=lambda v:(v[0].example.known,-v[1]['score_r'],v[0].example.isin)):
             key=s.example.isin
             sess=sessions[s.day,key]
             if policy=='logistic' and p['probability']<.5:
                 continue
-            qty=mb.quantity_for(sess,s,p,model,self.budget,POLICY) if policy=='net' else reference(sess)
             held=[(t,v) for t,v in reserved if t>s.example.known+mb.STEP]
             h=mb.reservation(sess,s,qty)
             if conflict(h,[v for _,v in held],self.budget,POLICY):

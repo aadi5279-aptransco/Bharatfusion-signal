@@ -110,7 +110,7 @@ def observe(worker,frozen,now,slot,incumbent):
         decision=None
         if s:
             est=challengers.score(model,[s],explain=True)[0]
-            qty=mb.quantity_for(sess,s,est,model,CAPITAL,POLICY)
+            est,qty=mb.priced_decision(sess,s,est,model,CAPITAL,POLICY)
             h=mb.reservation(sess,s,qty)
             decision=dict(raw=s.raw,estimate=est,quantity=qty,close=h['price'],atr=h['atr'],sector=s.sector,
                           cap_group=s.cap_group,reference_quantity=reference(sess),holding=h,features=list(s.features),

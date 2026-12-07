@@ -100,6 +100,13 @@ class PortfolioTests(TestCase):
         self.assertGreater(qty,0)
         self.assertEqual(qty%25,0)
         self.assertEqual(mb.quantity_for(s,sig,dict(p,score_r=-1),dict(win=1.5,loss=-1.),CAPITAL,POLICY),0)
+        cost=mb.estimated_friction(s,sig,qty)
+        model=dict(win=1.5,loss=-1.,embedded_friction_r=cost)
+        self.assertEqual(mb.priced_decision(s,sig,p,model,CAPITAL,POLICY)[0]['score_r'],p['score_r'])
+        expensive=dict(p,score_r=cost/2)
+        revised,size=mb.priced_decision(s,sig,expensive,dict(model,embedded_friction_r=0.),CAPITAL,POLICY)
+        self.assertFalse(revised['take'])
+        self.assertEqual(size,0)
 
     def test_overlapping_cash_contract_and_timeframes_get_one_balance(self):
         s=option()
@@ -246,3 +253,24 @@ class PortfolioTests(TestCase):
                     with self.assertRaises(ValueError):
                         reg.change(f['receipt'],last)
                 self.assertTrue(reg.audit())
+
+    def test_bounded_correction_uses_two_training_periods_and_only_suppresses_its_own_model(self):
+        import numpy as np
+        from insights.alpha import challengers
+        from insights.alpha.lab_data import NAMES
+        from insights.tests.test_alpha_lab import samples
+        _,_,rows=samples(36)
+        for i,s in enumerate(rows):
+            s.raw=dict(s.raw,patterns=['Repeated loss' if i%2==0 else 'Other'])
+        net=np.array([-1. if i%2==0 else 1. for i in range(len(rows))])
+        x=np.zeros((len(rows),len(NAMES)))
+        x[:,0]=net
+        x[:,1]=net*np.repeat([1,-1],len(rows)//2)
+        model=challengers.regime_filter(dict(win=1.5,loss=-1.),rows,x,net,np.ones(len(rows)))
+        self.assertEqual(model['columns'],[0])
+        self.assertEqual(model['suppressed'],[['RANGE','Repeated loss']])
+        model.update(slope=0.,intercept=2.,radius=1.,bands=[[.8,.95]]*5)
+        scores=challengers.score(model,rows[:2])
+        self.assertFalse(scores[0]['take'])
+        self.assertTrue(scores[1]['take'])
+        self.assertEqual(scores[0]['suppressed_patterns'],['Repeated loss'])

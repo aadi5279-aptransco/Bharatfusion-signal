@@ -2,7 +2,7 @@
 from collections import defaultdict
 from dataclasses import dataclass, replace
 from datetime import date, datetime, time, timedelta
-from math import floor, isclose, isfinite
+from math import floor, isclose, isfinite, sqrt
 from statistics import mean
 
 from insights.alpha.lab_data import Example, Signal, WINDOW, structure
@@ -225,6 +225,31 @@ def quantity_for(session,s,p,model,capital,policy):
     return lot*floor(max(0,min(capital/one['margin'],risk_budget/(lot*one['atr']),vol*LABELS.max_participation/lot)))
 
 
+def estimated_friction(session,s,quantity):
+    """Forecast the round trip from the known premium/price, dated fees, ATR and prior traded units."""
+    b=session.bars[s.bar]
+    side=1 if s.raw['direction']=='BUY' else -1
+    fees=sum(session.fees.leg(b.close,quantity,sign,b.time.date())['total'] for sign in (side,-side))
+    vol=mean(bar.volume for bar in session.bars[s.bar-WINDOW+1:s.bar+1])
+    impact=(LABELS.base_slippage_bps+LABELS.impact_bps*sqrt(quantity/vol))/10000
+    return (fees/quantity+2*b.close*impact)/(s.features[3]*b.close)
+
+
+def priced_decision(session,s,estimate,model,capital,policy):
+    qty=quantity_for(session,s,estimate,model,capital,policy)
+    if not qty:
+        return estimate,0
+    projected=estimated_friction(session,s,qty)
+    extra=max(0.,projected-model.get('embedded_friction_r',0.))
+    updated=dict(estimate,score_r=estimate['score_r']-extra,
+                 expected_net_r=estimate.get('expected_net_r',estimate['score_r'])-extra,
+                 projected_friction_r=projected,additional_friction_r=extra)
+    if estimate.get('interval_r'):
+        updated['interval_r']=[v-extra for v in estimate['interval_r']]
+    updated['take']=updated['score_r']>0
+    return updated,qty if updated['take'] else 0
+
+
 def resolve(session,s,quantity,*,stress=None,capital,config=LABELS):
     bar=session.bars[s.bar]
     fill=bar.closed_at+STEP*(2 if stress=='delay' else 1)
@@ -249,5 +274,7 @@ def resolve(session,s,quantity,*,stress=None,capital,config=LABELS):
             return dict(status='REJECTED_CAPACITY')
         costs=mult*sum(v['total'] for v in result['fees'].values())
         gross=quantity*sign*(result['exit']-result['entry'])
-        result.update(net_inr=money(gross-costs),net_r=(gross-costs)/(quantity*abs(result['entry']-result['stop'])))
+        risk=quantity*abs(result['entry']-result['stop'])
+        result.update(quantity=quantity,fees_inr=money(costs),net_inr=money(gross-costs),net_r=(gross-costs)/risk,
+                      costs_r=costs/risk,success=gross>costs,entry_friction_r=estimated_friction(session,s,quantity))
     return result

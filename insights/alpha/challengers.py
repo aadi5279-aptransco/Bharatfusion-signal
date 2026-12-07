@@ -12,7 +12,7 @@ from insights.alpha.probability_validation import _logit, _sigmoid, fit_platt
 from insights.alpha.readiness import timestamp
 from insights.alpha.research import Sample, uniqueness_weights
 
-TRIALS = ('logistic','tree_7','tree_15','geometry_blend')
+TRIALS = ('logistic','regime_filter','tree_7','tree_15','geometry_blend')
 ROLLING = 'rolling_expanding_tree'
 EXTRA = ('CNN agreement','Transformer agreement')
 MIN_TRAIN, MIN_CAL, MIN_REF = 40,20,9
@@ -86,6 +86,8 @@ def splits(rows,dates):
 
 def vector(model, rows, blend_features=None):
     x=np.asarray([s.features for s in rows])
+    if model['kind']=='regime_filter':
+        return x[:,model['columns']]
     if model['kind']=='geometry_blend':
         z=blend_features if blend_features is not None else geometry_features(model['geometry'],model['labels'],rows)
         return np.column_stack((x,z))
@@ -93,7 +95,7 @@ def vector(model, rows, blend_features=None):
 
 
 def raw_scores(model,x,explain=False):
-    if model['kind']=='logistic':
+    if model['kind'] in ('logistic','regime_filter'):
         fit=model['linear']
         contributions=(x-np.asarray(fit['centre']))/np.asarray(fit['scale'])*np.asarray(fit['beta'])
         return geometry.sigmoid(contributions.sum(axis=1)+fit['bias']),contributions if explain else None
@@ -142,6 +144,35 @@ def calibrate(model, cal, reference, ref_days, groups):
             model['bands'].append([0.,1.])
 
 
+def regime_filter(base,rows,x,net,weights):
+    """A sparse challenger. Fit-time stability and repeated losses propose features and exclusions."""
+    middle=sorted({s.day for s in rows})[len({s.day for s in rows})//2]
+    later=np.array([s.day>=middle for s in rows])
+    strength=[]
+    for mask in (~later,later):
+        w=weights[mask]/weights[mask].sum()
+        a=x[mask]-np.average(x[mask],axis=0,weights=w)
+        b=net[mask]-np.average(net[mask],weights=w)
+        denom=np.sqrt((w @ (a*a))*float(w @ (b*b)))
+        strength.append(np.divide(w @ (a*b[:,None]),denom,out=np.zeros(x.shape[1]),where=denom>1e-10))
+    ranks=np.where(strength[0]*strength[1]>0,np.minimum(abs(strength[0]),abs(strength[1])),0)
+    cap=min(12,max(1,int(len(set(s.day for s in rows))**.5)))
+    columns=sorted(i for i in sorted(range(len(ranks)),key=lambda j:(-ranks[j],j))[:cap] if ranks[i]>0)
+    # An intercept-only fit is a valid challenger when no feature is stable.
+    groups=defaultdict(lambda:defaultdict(list))
+    for s,v in zip(rows,net):
+        for pattern in s.raw['patterns']:
+            groups[s.regime,pattern][s.day].append(float(v))
+    suppressed=[]
+    for (regime,pattern),by_day in sorted(groups.items()):
+        halves=[[mean(v) for d,v in by_day.items() if (d>=middle)==second] for second in (False,True)]
+        if all(len(h)>=5 and mean(h)<0 for h in halves):
+            suppressed.append([regime,pattern])
+    return dict(base,kind='regime_filter',columns=columns,features=[NAMES[i] for i in columns],
+                linear=linear(x[:,columns],(net>0).astype(float),weights),suppressed=suppressed,
+                split_date=middle,feature_cap=cap)
+
+
 def fit_suite(rows,examples,dates, *, advanced=True):
     split=splits(rows,dates)
     if split is None:
@@ -154,10 +185,14 @@ def fit_suite(rows,examples,dates, *, advanced=True):
     x=np.array([s.features for s in train])
     base=dict(win=float(np.average(net[y==1],weights=weights[y==1])),loss=float(np.average(net[y==0],weights=weights[y==0])),
               train_days=train_days,train_labels=len(train),features=list(NAMES))
+    friction=[s.outcome.get('entry_friction_r') for s in train]
+    if all(v is not None for v in friction):
+        base['embedded_friction_r']=float(np.average(friction,weights=weights))
     simple=linear(x,y,weights)
     models={'logistic':dict(base,kind='logistic',linear=simple)}
     lib=tree_library() if advanced else None
     if lib is not None:
+        models['regime_filter']=regime_filter(base,train,x,net,weights)
         date_set=set(train_days)
         train_examples=[e for e in examples if e.day in date_set]
         asof=max(s.example.known for s in train)
@@ -218,12 +253,15 @@ def score(model,signals,explain=False):
         conservative=min(lo,p)*model['win']+(1-min(lo,p))*model['loss']
         radius=model['radius']
         take=conservative>0 and radius is not None
+        suppressed=[name for regime,name in model.get('suppressed',()) if regime==s.regime and name in s.raw['patterns']]
+        if suppressed:
+            take=False
         factors=[]
         if contrib is not None:
             factors=sorted(zip(model['features'],map(float,contrib[i])),key=lambda a:-abs(a[1]))[:3]
         output.append(dict(probability=p,probability_band=[lo,hi],expected_net_r=ev,score_r=conservative,
                            interval_r=[ev-radius,ev+radius] if radius is not None else None,take=take,
-                           factors=factors,regime=s.regime,patterns=list(s.raw['patterns'])))
+                           factors=factors,regime=s.regime,patterns=list(s.raw['patterns']),suppressed_patterns=suppressed))
     return output
 
 
