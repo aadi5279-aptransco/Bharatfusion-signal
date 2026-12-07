@@ -14,6 +14,8 @@ from pathlib import Path
 from urllib.parse import urlparse
 import pandas as pd
 from insights.config import IST,is_market_session
+from insights import tab_evidence as te
+from patterns import CANDLE_NAMES,CHART_NAMES
 from insights.brokers.dhan import BrokerUnavailable
 
 NUMERIC=('price','change_pct','volume','avg_volume','rvol','rsi','atr_pct','perf_week','perf_month',
@@ -61,7 +63,7 @@ def daily_row(frame,item,now,expected):
     tr=pd.concat([f.high-f.low,(f.high-c.shift()).abs(),(f.low-c.shift()).abs()],axis=1).max(axis=1)
     atr=tr.ewm(alpha=1/14,adjust=False,min_periods=14).mean().iloc[-1]
     row=dict(key=item['segment']+':'+str(item['id']),security_id=str(item['id']),
-        symbol=str(item.get('ticker') or item['symbol']),company=str(item['symbol']),
+        symbol=str(item.get('ticker') or (item.get('future') or {}).get('symbol','').split('-')[0] or item['symbol']),company=str(item['symbol']),
         exchange='NSE' if item['segment']=='NSE_EQ' else 'BSE',fno=bool(item.get('scanner_fno')),
         price=p,change_pct=(p/float(prior.close)-1)*100,volume=float(last.volume),avg_volume=avg,
         rvol=float(last.volume)/avg if avg>0 else None,rsi=rsi,atr_pct=float(atr)/p*100,
@@ -89,6 +91,7 @@ def daily_row(frame,item,now,expected):
 def validate_filters(filters):
     if not isinstance(filters,dict):raise ValueError('Filters must be an object')
     allowed={'exchange','fno','sector','industry','index','search','signal','freshness','pattern','sma20','sma50','sma200','high52'}
+    allowed.update(('direction','timeframe','confirmation','rule_score_min','ai_probability_min','turnover_min'))
     allowed|={k+'_'+b for k in RANGES for b in ('min','max')}
     if set(filters)-allowed:raise ValueError('Unknown scanner filter')
     out={}
@@ -101,8 +104,10 @@ def validate_filters(filters):
         else:
             if not isinstance(v,str) or len(v)>150:raise ValueError('Invalid text filter')
             out[key]=v
-    choices={'exchange':('NSE','BSE'),'fno':('yes','no'),'signal':SIGNALS,'freshness':('fresh','stale'),
-             'pattern':('doji','bullish_engulfing'),'high52':('near_high','near_low'),
+    for k in ('rule_score_min','ai_probability_min'):
+        if k in out and not 0<=out[k]<=100:raise ValueError('Scores and probability percentages must be between 0 and 100')
+    choices={'timeframe':('5m','15m','1h','daily','weekly','monthly'),'direction':('BUY','SELL','NEUTRAL'),'confirmation':('confirmed','forming'),'exchange':('NSE','BSE'),'fno':('yes','no'),'signal':SIGNALS,'freshness':('fresh','stale'),
+             'pattern':('doji','bullish_engulfing')+tuple(CANDLE_NAMES)+tuple(CHART_NAMES),'high52':('near_high','near_low'),
              **{k:('above','below','cross_up','cross_down') for k in ('sma20','sma50','sma200')}}
     for key,values in choices.items():
         if key in out and out[key] not in values:raise ValueError('Unsupported '+key+' filter')
@@ -140,7 +145,19 @@ def matches(row,f):
     elif signal=='high_volume':
         if row.get('rvol') is None or row['rvol']<2:return False
     elif signal and not row.get(signal):return False
-    if f.get('pattern') and not row.get(f['pattern']):return False
+    if 'turnover_min' in f and (row.get('turnover') is None or row['turnover']<f['turnover_min']):return False
+    if any(k in f for k in ('pattern','direction','timeframe','confirmation','rule_score_min','ai_probability_min')):
+        name={'doji':'Doji','bullish_engulfing':'Bullish Engulfing'}.get(f.get('pattern'),f.get('pattern'))
+        detections=row.get('detections') or []
+        if not detections and not row.get('evidence_version') and f.get('pattern') in ('doji','bullish_engulfing') and row.get(f['pattern']):
+            detections=[dict(pattern=name,timeframe='daily',geometry_confirmed=False)]
+        if not any((not name or p.get('pattern')==name) and
+                   (not f.get('direction') or p.get('direction')==f['direction']) and
+                   (not f.get('timeframe') or p.get('timeframe')==f['timeframe']) and
+                   (not f.get('confirmation') or bool(p.get('geometry_confirmed'))==(f['confirmation']=='confirmed')) and
+                   ('rule_score_min' not in f or (p.get('score') is not None and p['score']>=f['rule_score_min'])) and
+                   ('ai_probability_min' not in f or (p.get('probability') is not None and 100*p['probability']>=f['ai_probability_min']))
+                   for p in detections):return False
     if f.get('high52')=='near_high' and (row.get('high52') is None or row['price']<.95*row['high52']):return False
     if f.get('high52')=='near_low' and (row.get('low52') is None or row['price']>1.05*row['low52']):return False
     return True
@@ -206,15 +223,35 @@ class StockScanner:
         rows=read_metadata(raw,now or datetime.now(IST));self._write('metadata',rows)
         return dict(status='IMPORTED',rows=len(rows))
     def snapshot(self,filters=None,sort='symbol',order='asc',page=1,page_size=50,now=None):
+        started=time.perf_counter()
         now=now or datetime.now(IST);f=validate_filters({} if filters is None else filters)
         if sort not in SORT_FIELDS or order not in ('asc','desc'):raise ValueError('Unsupported sort')
         if not 1<=page<=10000 or not 1<=page_size<=10000:raise ValueError('Invalid pagination')
         saved=self._read('snapshot',dict(rows=[],coverage={}))
         metadata=self._read('metadata',{});rows=saved['rows'];expected=session_date(now,self.holidays())
         facets={k:set() for k in ('sector','industry','index')};meta_count=0
+        integration=getattr(self,'integration',None)
+        model=integration.model('scanner',now) if integration else {'items':[],'status':'RULES_ONLY'}
+        issued={}
+        for m in model['items']:
+            inst=m['instrument'];issued.setdefault(str(inst['segment'])+':'+str(inst['id']),[]).append(m)
         for r in rows:
+            r['model_setups']=issued.get(r['key'],[])
+            for m in r['model_setups']:
+                # Historical model issues store pattern and timeframe sets. Preserve their joint scope.
+                frames=m['timeframe'].split(' + ')
+                for name in m['patterns']:
+                    r.setdefault('detections',[]).append(dict(pattern=name,timeframe=frames[0] if len(frames)==1 else m['timeframe'],
+                        direction=m['direction'],score=m['rule_score'],geometry_confirmed=True,probability=m['ai']['probability'],
+                        model=m['ai']['model'],known_at=m['known_at'],context=m['reasons']))
             r['freshness']='UNKNOWN CALENDAR' if expected is None else 'FRESH' if r['asof']==expected.isoformat() else 'STALE'
             r['expected_session']=expected.isoformat() if expected else None
+            chart_at=te.ts(r.get('pattern_asof'))
+            for det in r.get('detections') or []:
+                if det.get('levels') and (r['freshness']!='FRESH' or not te.ts(r.get('fetched_at')) or te.ts(r['fetched_at']).date()!=now.date() or
+                        (det.get('timeframe') in ('5m','15m','1h') and
+                        (not chart_at or not 0<=(now-chart_at).total_seconds()<=600 or te.entry_closed(now)))):
+                    det.pop('levels',None)
             m=metadata.get(r['key'])
             if m and 0<=(now.date()-date.fromisoformat(m['metadata_asof'])).days<=180:
                 r.update(m);meta_count+=1
@@ -228,12 +265,18 @@ class StockScanner:
         ordered=present+missing
         pages=max(1,math.ceil(len(ordered)/page_size));page=min(page,pages)
         with self._lock:state=dict(self._state)
-        return dict(rows=ordered[(page-1)*page_size:page*page_size],total=len(ordered),loaded=len(rows),
+        for row in ordered[(page-1)*page_size:page*page_size]:
+            detections=row.get('detections',[])
+            row['pattern_names']=', '.join(dict.fromkeys(p['pattern'] for p in detections))
+            row['rule_score']=max((p['score'] for p in detections if p.get('score') is not None),default=None)
+            row['ai_probability_pct']=max((round(100*p['probability'],2) for p in detections if p.get('probability') is not None),default=None)
+        return dict(pattern_catalogue=list(CANDLE_NAMES+CHART_NAMES),query_ms=round((time.perf_counter()-started)*1000,2),
+            model_status=model['status'],rows=ordered[(page-1)*page_size:page*page_size],total=len(ordered),loaded=len(rows),
             page=page,pages=pages,page_size=page_size,refresh=state,coverage=saved['coverage'],
             facets={k:sorted(v) for k,v in facets.items()},metadata_covered=meta_count,
-            note='Completed daily sessions only; filters apply to loaded batches, not the entire exchange. Fundamentals are dated user imports. No orders.')
+            note='Stock statistics use completed daily sessions. Pattern filters use the selected chart and apply to loaded stocks.')
     def start(self,settings,now=None):
-        if not isinstance(settings,dict) or set(settings)-{'universe','exchange','offset','limit','symbols'}:raise ValueError('Invalid scan settings')
+        if not isinstance(settings,dict) or set(settings)-{'universe','exchange','offset','limit','symbols','chart_timeframe','full_universe'}:raise ValueError('Invalid scan settings')
         universe=settings.get('universe','fno');exchange=settings.get('exchange','NSE')
         if universe not in ('fno','all') or exchange not in ('NSE','BSE','ALL'):raise ValueError('Invalid universe/exchange')
         try:offset=int(settings.get('offset',0));limit=int(settings.get('limit',100))
@@ -241,12 +284,15 @@ class StockScanner:
         if not 0<=offset<=10000 or not 1<=limit<=500:raise ValueError('Batch size 1–500; offset 0–10000')
         symbols=settings.get('symbols','')
         if not isinstance(symbols,str) or len(symbols)>5000:raise ValueError('Invalid symbol list')
+        tf=settings.get('chart_timeframe','daily')
+        full=settings.get('full_universe',False)
+        if tf not in ('5m','15m','1h','daily','weekly','monthly') or type(full) is not bool:raise ValueError('Invalid chart timeframe or full-universe option')
         if not self.broker.configured():return dict(status='UNAVAILABLE',error='Configure Dhan credentials first')
         with self._lock:
             if self._thread and self._thread.is_alive():return dict(status='BUSY',error='A scanner batch is running')
             if self._last_start and time.monotonic()-self._last_start<5:return dict(status='RATE_LIMITED',error='Wait five seconds between batches')
             self._last_start=time.monotonic();self._cancel.clear()
-            opts=dict(universe=universe,exchange=exchange,offset=offset,limit=limit,symbols=symbols)
+            opts=dict(universe=universe,exchange=exchange,offset=offset,limit=limit,symbols=symbols,chart_timeframe=tf,full_universe=full)
             self._state=dict(status='RUNNING',completed=0,requested=0,settings=opts)
             self._thread=threading.Thread(target=self._run,args=(opts,now or datetime.now(IST)),daemon=True,name='StockScanner')
             self._thread.start()
@@ -278,7 +324,9 @@ class StockScanner:
                 if selected and not selected.intersection(aliases):continue
                 clean[key]=dict(x,scanner_fno=is_fno)
             universe=sorted(clean.values(),key=lambda x:(str(x.get('ticker') or x['symbol']),x['segment'],str(x['id'])))
-            batch=universe[opts['offset']:opts['offset']+opts['limit']]
+            started=time.monotonic()
+            tf=opts.get('chart_timeframe','daily')
+            batch=universe[opts['offset']:] if opts.get('full_universe') else universe[opts['offset']:opts['offset']+opts['limit']]
             expected=session_date(now,self.holidays());signature={k:v for k,v in opts.items() if k not in ('offset','limit')}
             saved=self._read('snapshot',dict(rows=[],coverage={}))
             same=(saved['coverage'].get('selection')==signature and saved['coverage'].get('analysis_date')==now.date().isoformat())
@@ -293,11 +341,38 @@ class StockScanner:
                 try:
                     with self.connect() as db:record=db.execute('SELECT payload FROM scanner_cache WHERE key=?',(key,)).fetchone()
                     row=json.loads(record[0]) if record else None
-                    if row and expected and row['asof']==expected.isoformat():
+                    cache_stamp=now.replace(second=0,microsecond=0,minute=(now.minute//5)*5).isoformat() if tf in ('5m','15m','1h') else str(expected)
+                    if row and expected and row['asof']==expected.isoformat() and row.get('evidence_version')==1 and row.get('cache_slot')==[tf,cache_stamp]:
                         cached+=1;row['fno']=item['scanner_fno']
                     else:
                         frame=self._call(lambda:self.broker.daily(item,now,days=550))
                         row=daily_row(frame,item,now,expected)
+                        if tf in ('5m','15m','1h'):
+                            minutes={'5m':5,'15m':15,'1h':60}[tf]
+                            data=self._call(lambda:self.broker.history(item,now,minutes=minutes,lookback_days=14))
+                        else:data=frame
+                        c=te.chart(data,tf,item,now,self.holidays())
+                        row.update(evidence_version=1,cache_slot=[tf,cache_stamp],pattern_asof=c['asof'],chart_status=c['status'],chart_timeframe=tf,
+                            turnover=row['price']*row['volume'],detections=[{k:p[k] for k in ('pattern','direction','timeframe','score','geometry_confirmed','context','available_at')}
+                                for p in c['patterns']])
+                        if getattr(self,'integration',None) and c['patterns']:
+                            flags=self.integration.store.observations(key,now)
+                            from insights.tab_store import guard_risk
+                            for detected,pattern in zip(row['detections'],c['patterns']):
+                                issues=guard_risk(flags,now.date(),now.date(),('circuit_locked','asm','gsm'))
+                                if tf in ('weekly','monthly'):
+                                    from insights.pattern_engine import bars_from_frame
+                                    bars=bars_from_frame(data,tf,now,te.as_date_set(self.holidays()))
+                                    source=pd.DataFrame([(b.open,b.high,b.low,b.close,b.volume) for b in bars],
+                                        index=pd.DatetimeIndex([b.time for b in bars]),columns=['open','high','low','close','volume'])
+                                else:source=data
+                                plan=te.pattern_plan(pattern,item,source,now)
+                                if issues or not plan:
+                                    detected['context']=list(detected['context'])+issues
+                                else:
+                                    detected['levels']=te.levels(plan)
+                        if getattr(self,'integration',None) and row['exchange']=='NSE' and tf=='daily':
+                            self.integration.store.save_day(row['symbol'],row['asof'],[c])
                         with self.connect() as db:db.execute('INSERT OR REPLACE INTO scanner_cache VALUES(?,?)',(key,json.dumps(row,allow_nan=False)))
                         if self.delay:self._cancel.wait(self.delay)
                     rows[key]=row;consecutive_errors=0
@@ -307,7 +382,7 @@ class StockScanner:
                 completed+=1
                 with self._lock:self._state.update(completed=completed,current_symbol=item['symbol'],available=len(rows))
                 if consecutive_errors>=3:break
-            coverage=dict(selection=signature,analysis_date=now.date().isoformat(),available_master=len(universe),
+            coverage=dict(elapsed_seconds=round(time.monotonic()-started,2),selection=signature,analysis_date=now.date().isoformat(),available_master=len(universe),
                 batch_offset=opts['offset'],batch_requested=len(batch),batch_completed=completed,loaded=len(rows),cached=cached,
                 next_offset=min(len(universe),opts['offset']+completed),has_more=opts['offset']+completed<len(universe),
                 failures=failures,saved_at=now.isoformat(),source='DHAN DAILY')

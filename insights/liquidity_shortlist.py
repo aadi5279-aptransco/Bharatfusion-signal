@@ -27,7 +27,7 @@ class LiquidityShortlist:
         return list(self.state.get('lists',{}).get(tab,[]))
     def metadata(self,now):
         s=self.state
-        return {k:s.get(k) for k in ('date','attempt_slot','updated_at','status','universe','quoted','missing','error','selected_counts','nifty500','intraday_quoted','intraday_missing')}
+        return {k:s.get(k) for k in ('date','attempt_slot','updated_at','status','universe','quoted','missing','error','selected_counts','nifty500','intraday_quoted' ,'intraday_missing','breadth')}
     def refresh(self,now):
         now=now.astimezone(IST);due=slot(now)
         if due is None or due==self.state.get('attempt_slot'):return self.metadata(now)
@@ -52,6 +52,7 @@ class LiquidityShortlist:
                 # Invalidate older broad-list selections and removed constituents immediately.
                 self.state['lists']['intraday']=[x for x in self.state['lists'].get('intraday',[]) if key(x) in nifty_keys]
             ranked=[];quoted=0;requests=0
+            breadth=dict(advances=0,declines=0,unchanged=0,scope='Mapped NIFTY 500 with previous-close quotes',asof=now.isoformat())
             for segment in ('NSE_EQ','BSE_EQ'):
                 group=[x for x in all_items.values() if x['segment']==segment]
                 for offset in range(0,len(group),500):
@@ -68,6 +69,8 @@ class LiquidityShortlist:
                         except (KeyError,ValueError,TypeError):continue
                         quoted+=1
                         if nifty_keys is not None and key(item) in nifty_keys:intraday_quoted+=1
+                        if nifty_keys is not None and key(item) in nifty_keys and q.get('baseline_type')=='PREVIOUS_CLOSE' and 'change_pct' in q:
+                            breadth['advances' if change>0 else 'declines' if change<0 else 'unchanged']+=1
                         turnover=price*volume
                         if not math.isfinite(turnover):continue
                         if price<20 or volume<100000 or turnover<10000000:continue
@@ -78,7 +81,7 @@ class LiquidityShortlist:
             cash=ranked[:self.limit]
             intraday=[x for x in ranked if nifty_keys is None or key(x) in nifty_keys][:self.limit]
             fo=[x for x in ranked if key(x) in contracts][:self.limit]
-            self.state.update(lists={'intraday':intraday,'fo-stocks':fo,'swing-trades':cash},updated_at=now.isoformat(),
+            self.state.update(breadth=breadth,lists={'intraday':intraday,'fo-stocks':fo,'swing-trades':cash},updated_at=now.isoformat(),
                 status='READY' if quoted==len(all_items) else 'PARTIAL QUOTE COVERAGE',universe=len(all_items),quoted=quoted,
                 missing=len(all_items)-quoted,intraday_quoted=intraday_quoted,intraday_missing=len(nifty_keys or [])-intraday_quoted,
                 selected_counts={'intraday':len(intraday),'fo-stocks':len(fo),'swing-trades':len(cash)})

@@ -7,6 +7,8 @@ from zoneinfo import ZoneInfo
 import pandas as pd
 from insights.config import IST,ROOT,WATCHLIST,MAX_SYMBOLS,is_market_session
 from insights.db import Journal
+from insights import tab_evidence as te
+from insights.tab_integration import TabIntegration, next_day
 from insights.participant_refresh import ParticipantRefresh
 from insights.fii_stock_deals import FIIStockDeals
 from insights.fii_holdings import FIIHoldings
@@ -58,6 +60,9 @@ class InsightsService:
     def __init__(self,broker=None,root=None):
         self.broker=broker or DhanReadOnly();self.root=Path(root or ROOT)
         self.journal=Journal(self.root/'insights.sqlite')
+        self.tab_integration=TabIntegration(self.root)
+        from insights.tab_market import ContextRefresh
+        self.tab_sources=ContextRefresh(self.tab_integration.store)
         self.participant_manager=ParticipantRefresh(self.root,_holiday_set,self._participant_expiries)
         self.fii_deals_manager=FIIStockDeals(self.root,_holiday_set)
         self.fii_holdings_manager=FIIHoldings(self.root)
@@ -85,8 +90,10 @@ class InsightsService:
         except (OSError,ValueError,TypeError):
             pass
         self.stock_scanner=StockScanner(self.broker,self.root,_holiday_set,self._job_lock)
+        self.stock_scanner.integration=self.tab_integration
         self.nifty500=Nifty500Universe(self.broker,self.root)
         self.positional_scanner=PositionalScanner(self.broker,self.root,_holiday_set,self._job_lock,universe=self.nifty500)
+        self.positional_scanner.integration=self.tab_integration
         self.qglp_research=QGLPResearch(self.root)
         self.europe_markets=EuropeMarkets()
         self.index_orderflow=IndexOrderFlow(self.broker,self.root,_holiday_set,self._job_lock)
@@ -193,6 +200,17 @@ class InsightsService:
         return all_items[:MAX_SYMBOLS]
 
     def _update(self,name,payload,now):
+        integration=getattr(self,'tab_integration',None)
+        if integration:
+            if name in ('intraday','btst','index-options','fo-stocks','swing-trades'):
+                integration.publish(name,payload.get('signals',[]),now,_holiday_set())
+            elif name=='btst-closing':
+                integration.publish('btst',payload.get('candidates',[]),now,_holiday_set())
+            elif name=='multibagger':
+                integration.publish(name,payload.get('candidates',[]),now,_holiday_set())
+            elif name=='pre-market':
+                watches=payload.get('gainers',[])+payload.get('losers',[])+payload.get('bullish_setups',[])+payload.get('bearish_setups',[])
+                integration.publish(name,watches,now,_holiday_set())
         with self._lock:
             payload=dict(payload)
             if name in ('intraday','fo-stocks','swing-trades') and hasattr(self,'liquidity'):payload['liquidity']=self.liquidity.metadata(now)
@@ -211,7 +229,8 @@ class InsightsService:
     def dashboard(self,now):
         """Snapshot the most recent *completed* Dhan session, not assumed live prices."""
         now=now.astimezone(IST)
-        items=[i for i in self.instruments() if i.get('kind') in ('index','sector')]
+        items=[i for i in self.instruments() if i.get('kind') in ('index','sector','volatility')]
+        observed_vix=None
         indices=[];sectors=[]
         for item in items:
             try:
@@ -229,7 +248,9 @@ class InsightsService:
                 change=round((float(session.close.iloc[-1])/float(session.open.iloc[0])-1)*100,2)
                 metadata=dict(session_change=change,session_date=last.date().isoformat(),
                               asof=last.isoformat())
-                if item['kind']=='index':
+                if item['kind']=='volatility':
+                    observed_vix=dict(value=float(session.close.iloc[-1]),asof=(last+pd.Timedelta(minutes=5)).isoformat(),source='Dhan India VIX completed candle')
+                elif item['kind']=='index':
                     result=index_bias(f,item['symbol']);result.update(metadata)
                     result['trend']=dashboard_trend(f)
                     result['session_points']=round(float(session.close.iloc[-1])-float(session.open.iloc[0]),2)
@@ -259,7 +280,8 @@ class InsightsService:
                      data_asof=reference['asof'] if reference else None,
                      data_age_minutes=round(age_minutes,1) if age_minutes is not None else None,
                      not_live=not_live,source='DHAN COMPLETED CANDLES',
-                     vix='UNAVAILABLE',fii_dii='UNAVAILABLE')
+                     vix=observed_vix['value'] if observed_vix else 'UNAVAILABLE',vix_observation=observed_vix,
+                     breadth=self.liquidity.metadata(now).get('breadth') if hasattr(self,'liquidity') else None,fii_dii='UNAVAILABLE')
         self._update('dashboard',payload,now)
         return payload
 
@@ -459,6 +481,11 @@ class InsightsService:
                       note='Monitoring does not repeat the full-universe discovery.')
             self._update('intraday',data,now)
             return data
+        if te.entry_closed(now):
+            data=dict(status='INTRADAY ENTRY WINDOW CLOSED AT 14:45 IST',signals=[],buy_signals=[],sell_signals=[],
+                      shortlist_finalized=True,shortlist_size=len(self._shortlist),square_off_review=te.square_off(now))
+            self._update('intraday',data,now)
+            return data
         selected=list(self._shortlist)
         stats=dict(scanned=len(selected),universe_scanned_at_discovery=self._discovery_scanned,
                    discovery_data_assessed=self._discovery_data_assessed,
@@ -486,6 +513,18 @@ class InsightsService:
                     stats['stale_data']+=1
                     continue
                 stats['data_assessed']+=1
+                cal=_holiday_set()
+                quarter=te.fifteen_from_five(five,now)
+                charts=[te.chart(five.tail(320),'5m',item,now,cal),te.chart(quarter,'15m',item,now,cal)]
+                for pattern in te.patterns(charts):
+                    if pattern['pattern'] not in ('Opening Range Breakout','Inside Bar','Bull Flag','Bear Flag','Pennant'):continue
+                    frame=five if pattern['timeframe']=='5m' else quarter
+                    pick=te.pattern_plan(pattern,item,frame,now,vwap_filter=True)
+                    if pick:
+                        te.attach(pick,item,charts)
+                        pick['ai_score']=pick['confidence']
+                        pick['stop_distance_pct']=round(100*abs(pick['entry']-pick['sl'])/pick['entry'],2)
+                        (buy if pick['direction']=='BUY' else sell).append(pick)
                 key=(date,str(item['segment']),str(item['id']))
                 prior_daily=self._intraday_daily_cache.get(key)
                 if prior_daily is None:
@@ -532,6 +571,8 @@ class InsightsService:
                                   data_asof=five.index[-1].isoformat(),
                                   backtest_status='UNVALIDATED')
                     result=cycle_wave.annotate(result,five,now)
+                    te.attach(result,item,charts)
+                    result['tick_size']=item.get('tick_size')
                     self.journal.record(result)
                     (buy if side=='BUY' else sell).append(result)
                     qualified=True
@@ -669,6 +710,8 @@ class InsightsService:
                 if result['matched_volume']['count']<15:missing_volume+=1
                 result.update(instrument_id=item.get('id'),segment=item.get('segment'),
                     instrument_type=item.get('instrument'))
+                te.attach(result,item,[te.chart(five.tail(320),'5m',item,now,_holiday_set()),te.chart(daily,'daily',item,now,_holiday_set())])
+                result.update(gap_risk=te.overnight_risk(daily,now),delivery_verified=delivery_current and te.number(values.get(key,values.get(ticker))) is not None,tick_size=item.get('tick_size'))
                 ranked.append((result,item))
             except (BrokerUnavailable,ValueError,KeyError,TypeError,IndexError):
                 unavailable+=1
@@ -696,6 +739,10 @@ class InsightsService:
         return payload
 
     def scan_btst(self,now):
+        if not (15,0)<=(now.hour,now.minute)<(15,25):
+            data=dict(signals=[],status='Outside the 15:00–15:25 IST BTST entry window')
+            self._update('btst',data,now)
+            return data
         _,sectors=self._context();mapping=_sector_map();picks=[];skipped=0
         if self._shortlist_date!=now.date().isoformat() or not self._shortlist_finalized:
             data=dict(signals=[],status='BTST WAITING FOR STORED LIQUIDITY SHORTLIST',
@@ -750,6 +797,8 @@ class InsightsService:
                         order_flow_proxy='Resting five-level bid/ask depth — NOT executed trade delta'
                             if ratio is not None else 'UNAVAILABLE; dated delivery + matched-time volume only',
                         order_flow_ratio=ratio,quote_freshness='COMPLETED CASH CANDLES')
+                    te.attach(signal,item,[te.chart(f.tail(320),'5m',item,now,_holiday_set()),te.chart(daily,'daily',item,now,_holiday_set())])
+                    signal.update(gap_risk=te.overnight_risk(daily,now),delivery_verified=te.number(dp) is not None,tick_size=item.get('tick_size'))
                     self.journal.record(signal);picks.append(signal)
             except (BrokerUnavailable,ValueError,KeyError):skipped+=1
         picks.sort(key=lambda x:x['confidence'],reverse=True)
@@ -817,6 +866,9 @@ class InsightsService:
                 row['instrument_id']=str(item.get('id',''))
                 row['ticker']=item.get('ticker',item['symbol'])
                 audit.append(dict(symbol=item['symbol'],ticker=row['ticker'],status='SETUP MATCH' if row['setups'] else 'NO SETUP',reason='; '.join(s['strategy'] for s in row['setups']) or '; '.join(row['setup_exclusions'])))
+                cal=_holiday_set()
+                day_end=datetime.combine(expected,datetime.min.time(),IST).replace(hour=15,minute=40)
+                te.attach(row,item,[te.chart(daily,'daily',item,min(now,day_end),cal)])
                 rows.append(row)
             except (BrokerUnavailable,ValueError,KeyError,TypeError,IndexError):
                 unavailable+=1
@@ -833,6 +885,13 @@ class InsightsService:
             status='SAVED COMPLETED-SESSION WATCHLIST — NOT A TRADE' if rows
                  else 'NO VERIFIED PRIOR-SESSION WATCHLIST DATA',
             note='Setup candidates require liquidity and compression or volume-confirmed breaks. Prior-day momentum ranks remain separate. Watch levels are not entries; live confirmation is required.')
+        if hasattr(self,'tab_integration'):
+            cal=_holiday_set(); day=next_day(expected,cal)
+            if day:
+                cutoff=datetime.combine(day,datetime.min.time(),IST).replace(hour=8)
+                for row in rows:
+                    observed=self.tab_integration.store.observations('NSE_EQ:'+row['instrument_id'],min(now,cutoff))
+                    row['preopen_risk']={k:observed[k] for k in ('fo_ban','corporate_action_in_window','result_in_window') if k in observed}
         self._update('pre-market',payload,now)
         # Atomic local cache. A crash may leave the old watchlist, which
         # the morning scheduler validates against the expected session.
@@ -1014,7 +1073,10 @@ class InsightsService:
                 opening_setups.extend(opening_rows)
                 fib_rows=self._fib_setups(item,now,cash_five=five)
                 fib_setups.extend(fib_rows)
-                premium_rows.extend(index_premium.assess(self.broker,item,five,opening_rows+fib_rows,now,_holiday_set()))
+                premiums=index_premium.assess(self.broker,item,five,opening_rows+fib_rows,now,_holiday_set())
+                charts=[te.chart(five.tail(320),'5m',item,now,_holiday_set())]
+                for r in premiums:te.attach(r,item,charts)
+                premium_rows.extend(premiums)
                 if not fib_rows:scan_issues.append(item['symbol']+': Fibonacci input is missing or stale; opening rows explain candle readiness.')
             except (BrokerUnavailable,ValueError,KeyError,TypeError,IndexError):
                 scan_issues.append(item['symbol']+': five-minute history unavailable; check Dhan data access and mapping.')
@@ -1035,6 +1097,7 @@ class InsightsService:
     def scan_fo(self,now):
         now=now.astimezone(IST)
         signals=[];unavailable=0;fib_setups=[];opening_setups=[]
+        oi_rows=[]
         selected=self.liquidity.selected('fo-stocks',now)
         picks=list(selected)
         for item in picks:
@@ -1047,6 +1110,9 @@ class InsightsService:
                 if not recent_frame(f,now,15,35):
                     unavailable+=1
                     continue
+                f=f[f.index+pd.Timedelta(minutes=15)<=now]
+                oi_class=te.oi_state(f)
+                if oi_class:oi_rows.append(dict(symbol=item['symbol'],regime=oi_class,asof=(f.index[-1]+pd.Timedelta(minutes=15)).isoformat()))
                 s=futures.buildup(f,item['symbol'],now)
                 if not s:continue
                 five=self.broker.history(item,now,minutes=5,lookback_days=8)
@@ -1079,6 +1145,20 @@ class InsightsService:
                             choch_up=smc['choch_up'],choch_down=smc['choch_down'],
                             fvg_up=smc['fvg_up'],fvg_down=smc['fvg_down'],rvol=smc['rvol']),
                    order_flow_proxy='FUTURES OI BUILDUP + CHAIN OI; NOT TRADE DELTA')
+                plan['risk_context']={'oi_buildup':oi_class}
+                chain_info=options.chain_metrics(chain)
+                plan.update(pcr=chain_info['pcr'],max_pain=chain_info['max_pain'])
+                term=getattr(self.broker,'option_terms',None)
+                if callable(term):plan.update(term(item,plan['security_id'],expiry,plan['strike'],plan['direction']))
+                contract={'id':plan['security_id'],'segment':'NSE_FNO','instrument':'OPTSTK','kind':'option','symbol':plan['symbol']}
+                if callable(getattr(self.broker,'market_quotes',None)):
+                    try:
+                        quotes=self.broker.market_quotes([contract],now)
+                        _,ask,stamp=index_premium.quote_values(quotes.get(str(contract['id'])),now)
+                        plan['quote_verified']=abs(ask-plan['entry'])<=.001
+                        plan['quote_asof']=stamp
+                    except (BrokerUnavailable,ValueError,KeyError,TypeError):plan['quote_verified']=False
+                te.attach(plan,item,[te.chart(five.tail(320),'5m',item,now,_holiday_set()),te.chart(h15.tail(320),'15m',item,now,_holiday_set())])
                 signals.append(cycle_wave.annotate(plan,five,now))
             except (BrokerUnavailable,ValueError,KeyError):unavailable+=1
         eligible=len(signals)
@@ -1087,7 +1167,7 @@ class InsightsService:
         opening_setups=[r for r in opening_setups if r.get('underlying') in chosen]
         fib_setups=[r for r in fib_setups if r.get('underlying') in chosen]
         phase='TOP 8 QUALIFIED F&O RESEARCH PICKS'
-        self._update('fo-stocks',dict(signals=signals,fib_setups=fib_setups,
+        self._update('fo-stocks',dict(signals=signals,oi_regimes=oi_rows,fib_setups=fib_setups,
               opening_setups=opening_setups,opening_ready=sum(x.get('state')=='DIRECTION_READY' for x in opening_setups),
               status=f'{len(signals)}/8 QUALIFIED RESEARCH PICKS' if signals else 'NO F&O STOCKS PASS THE QUALITY FILTERS',
               phase=phase,scanned=len(picks),shortlisted=len(selected),shortlist_symbols=[x['symbol'] for x in selected],
@@ -1231,10 +1311,18 @@ class InsightsService:
                         opportunity['setup']!='NO BULLISH SETUP')
                     if swing_matches or include_opportunity:
                         gann_layer=swing_gann_wave.assess(daily,now)
+                        cal=_holiday_set()
+                        charts=[te.chart(daily,tf,item,now,cal) for tf in ('daily','weekly')] if swing_matches or include_opportunity else []
+                        rs=te.relative_strength(daily,benchmark,now,cal)
+                        f=daily[daily.index.date<=completed_session(now,cal)]
+                        atr_value=te.number((pd.concat([f.high-f.low,(f.high-f.close.shift()).abs(),(f.low-f.close.shift()).abs()],axis=1).max(axis=1)).ewm(alpha=1/14,adjust=False,min_periods=14).mean().iloc[-1]) if len(f) else None
                         for candidate in swing_matches:
                             enriched=dict(candidate)
                             enriched['swing_gann_wave']=gann_layer
                             enriched['gann_wave_alignment']=gann_layer['alignment']
+                            te.attach(enriched,item,charts)
+                            enriched.update(relative_strength_pct=rs,atr_stop=round(enriched['entry']-1.5*atr_value,2) if atr_value else None,
+                                            tick_size=item.get('tick_size'),exit_rule='Review after 3 sessions and exit by session 15')
                             swing_rows.append(enriched)
                         if include_opportunity:
                             opportunity['swing_gann_wave']=gann_layer
@@ -1254,7 +1342,9 @@ class InsightsService:
                     result=multibagger.evaluate(
                         daily,item['symbol'],daily.index[-1].date().isoformat(),
                         fundamentals=fundamentals,surveillance=surveillance,rs_rank=rank)
-                    if result is not None:multi_rows.append(result)
+                    if result is not None:
+                        te.attach(result,item,[te.chart(daily,tf,item,now,_holiday_set()) for tf in ('weekly','monthly')])
+                        multi_rows.append(result)
             except (BrokerUnavailable,ValueError,KeyError,TypeError,IndexError):
                 failures+=1
         swing_guide.rank(guide_rows)
@@ -1460,7 +1550,10 @@ class InsightsService:
                     self._done.add(key)
                 key=(date,'outcomes',minute//5)
                 if key not in self._done:
-                    try:self.reconcile_outcomes(now)
+                    try:
+                        self.reconcile_outcomes(now)
+                        from insights.tab_outcomes import reconcile
+                        reconcile(self,now,calendar)
                     except (BrokerUnavailable,ValueError,KeyError,TypeError):pass
                     self._done.add(key)
             return dict(status='OK',completed=completed,
@@ -1474,6 +1567,16 @@ class InsightsService:
         self.positional_scanner.start()
         self.index_orderflow.start()
         self.europe_markets.start()
+        def context_worker():
+            while not self._stop.is_set():
+                try:
+                    clock=datetime.now(IST)
+                    self.tab_sources.refresh(clock)
+                    self.tab_sources.local_cues(self,clock)
+                except (OSError,ValueError,RuntimeError,KeyError,TypeError) as exc:
+                    self._last_error='Dashboard context: '+type(exc).__name__
+                self._stop.wait(60)
+        threading.Thread(target=context_worker,name='MarketContext',daemon=True).start()
         self.event_center.start()
         self.premarket_followthrough.start()
         from insights.alpha.forward_lab import Forward

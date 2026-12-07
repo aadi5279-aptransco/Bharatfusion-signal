@@ -142,12 +142,21 @@ CREATE TABLE IF NOT EXISTS alerts(seq INTEGER PRIMARY KEY AUTOINCREMENT,uid TEXT
                 db.execute("INSERT INTO sources VALUES(?,NULL,?) ON CONFLICT(name) DO UPDATE SET error=excluded.error",(source,'Source unavailable or format changed; retrying'))
     def collect(self,now=None):
         now=time.time() if now is None else now;day=datetime.fromtimestamp(now,IST).date().isoformat()
+        local=datetime.fromtimestamp(now,IST)
+        if (15,0)<=(local.hour,local.minute)<(15,15):
+            from insights.service import _holiday_set
+            from insights.config import is_market_session
+            snap=self.service.snapshot('intraday')
+            if is_market_session(local,_holiday_set()) and (snap.get('signals') or snap.get('square_off_review')):
+                self.publish(digest('cash-exit',day),'Intraday · review open paper positions',
+                    '15:00 IST cash square-off review. Check open positions and your broker deadline.','Intraday','research',now)
         for module,label in LABELS.items():
             try:
                 p=self.service.premarket_followthrough.snapshot() if module=='premarket-followthrough' else self.service.positional_scanner.snapshot() if module=='positional' else self.service.snapshot(module)
                 stamp=datetime.fromisoformat(p.get('updated_at','')).timestamp()
                 if not 0<=now-stamp<=600:continue
                 for r in trade_rows(module,p):
+                    if (r.get('tab_evidence') or {}).get('blockers'):continue
                     symbol=str(r.get('symbol') or r.get('underlying') or '');strategy=str(r.get('strategy') or r.get('setup') or 'Research ranking');side=str(r.get('direction') or r.get('side') or '')
                     if not symbol:continue
                     kind='watch' if r.get('notification_watch') or module=='multibagger' else 'research'

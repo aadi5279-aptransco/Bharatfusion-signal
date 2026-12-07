@@ -22,7 +22,7 @@ export default function PatternInspector({tab}){
   error?e('p',{role:'alert',className:'notice warning'},error):null,
   data?e('div',{'aria-live':'polite'},e('p',null,data.symbol||symbol,' · ',data.status,' · ',date(data.asof)),
    data.reason?e('p',{className:'notice warning'},data.reason):null,
-   !(data.patterns||[]).length?e('p',{className:'empty'},'No qualifying pattern evidence in the available completed bars.'):null,
+   data.status?.startsWith('READY')&&!(data.patterns||[]).length?e('p',{className:'empty'},'No qualifying pattern evidence in the available completed bars.'):null,
    e('div',{className:'signal-grid'},(data.patterns||[]).map((p,i)=>e('article',{className:'signal',key:p.pattern+p.direction+i},
     e('h3',null,p.pattern,' · ',p.direction),e('p',null,p.entry_ready?'Confirmed · entry research':p.geometry_confirmed?'Geometry confirmed · eligibility pending':'Forming / confirmation pending'),
     e('p',{className:'small muted'},'Rule score ',p.score,'/100 · ',p.timeframe,' · Known at ',date(p.available_at)),

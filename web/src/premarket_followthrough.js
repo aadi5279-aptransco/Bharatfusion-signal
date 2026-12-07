@@ -1,3 +1,4 @@
+import TabEvidence from './tab_evidence.js';
 import React,{useEffect,useState} from 'react';
 const e=React.createElement,num=v=>v==null?'—':'₹'+Number(v).toLocaleString('en-IN',{maximumFractionDigits:2});
 const stamp=v=>v?new Date(v).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}):'—';
@@ -5,7 +6,7 @@ export default function PremarketFollowthrough(){
  const [data,setData]=useState({passes:{}}),[error,setError]=useState('');
  useEffect(()=>{let alive=true,timer;const c=new AbortController();const poll=async()=>{try{const r=await fetch('/api/v1/market-insights/premarket-followthrough',{signal:c.signal,cache:'no-store'});if(!r.ok)throw Error('Live watchlist analysis unavailable');const d=await r.json();if(alive){setData(d);setError('')}}catch(ex){if(alive&&ex.name!=='AbortError')setError(ex.message)}finally{if(alive)timer=setTimeout(poll,15000)}};poll();return()=>{alive=false;c.abort();clearTimeout(timer)}},[]);
  const latest=data.latest||{},signals=!error&&!data.stale?(data.signals||[]):[];
- return e('section',{className:'panel',style:{padding:20}},e('h2',null,'Live watchlist analysis · every 5 minutes from 09:30 IST'),
+ return e('section',{className:'panel',style:{padding:20}},e(TabEvidence,{info:data?.phase4}),e('h2',null,'Live watchlist analysis · every 5 minutes from 09:30 IST'),
  e('p',null,'Saved watchlist stocks: ',(data.symbols||[]).join(', ')||'Waiting for a verified completed-session watchlist',' · Trading session: ',data.session||'—'),
  e('p',{className:'small muted'},'First assessment uses candles completed by 09:30 (the 09:15–09:30 opening period), then 09:35, 09:40 and every five minutes through 15:25. The candle starting at 09:30 is first used at 09:35. Late startup checks the latest completed period without replaying missed scans.'),
  error||data.error?e('p',{role:'alert'},error||data.error):null,

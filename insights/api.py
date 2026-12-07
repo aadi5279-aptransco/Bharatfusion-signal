@@ -82,6 +82,11 @@ def create_app(service=None):
     register_validation(app,service,research_local)
     from insights.alpha.lab_api import register as register_model_lab
     register_model_lab(app,service,research_local)
+    from insights.tab_api import register as register_tabs,describe
+    register_tabs(app,service,research_local)
+    def with_evidence(tab,data):
+        from insights.service import _holiday_set
+        return describe(service,tab,data,datetime.now(IST),_holiday_set())
 
     from insights.alpha.report_jobs import ReportJobs, ReportQueueFull
     from insights.alpha.workbench import PreparationInputError
@@ -343,7 +348,7 @@ def create_app(service=None):
                 return jsonify(error='Same-origin requests only'),403
 
     @app.get('/api/v1/market-insights/premarket-followthrough')
-    def premarket_followthrough():return jsonify(service.premarket_followthrough.snapshot())
+    def premarket_followthrough():return jsonify(with_evidence('pre-market-live',service.premarket_followthrough.snapshot()))
 
     @app.get('/api/v1/market-insights/event-calendar')
     def event_calendar():return jsonify(service.event_center.snapshot())
@@ -410,7 +415,7 @@ def create_app(service=None):
     def index_orderflow():return jsonify(service.index_orderflow.snapshot())
 
     @app.get('/api/v1/market-insights/positional')
-    def positional():return jsonify(service.positional_scanner.snapshot())
+    def positional():return jsonify(with_evidence('positional',service.positional_scanner.snapshot()))
 
     @app.post('/api/v1/market-insights/positional/refresh')
     def positional_refresh():
@@ -459,7 +464,7 @@ def create_app(service=None):
         columns=['symbol','company','exchange','security_id','fno','sector','industry','price','change_pct','volume',
                  'avg_volume','rvol','rsi','sma20','sma50','sma200','perf_week','perf_month','perf_quarter',
                  'market_cap_cr','pe','roe','debt_equity','dividend_yield','metadata_asof','metadata_source','asof','freshness','source']
-        buf=io.StringIO();writer=csv.writer(buf);writer.writerow(columns)
+        buf=io.StringIO();writer=csv.writer(buf);columns=list(columns)+['chart_timeframe','pattern_asof','pattern_names','rule_score','ai_probability_pct','turnover'];writer.writerow(columns)
         def safe(v):
             if isinstance(v,str) and v.lstrip().startswith(('=','+','-','@')):return "'"+v
             return '' if v is None else v
@@ -540,11 +545,11 @@ def create_app(service=None):
                 ranked=dict(status='MODEL_EVIDENCE_UNAVAILABLE',model=None,items=[])
             items=[r for r in ranked['items'] if r.get('tab','intraday')==module]
             data=dict(data,model_opportunities=dict(ranked,items=items[:8] if module=='fo-stocks' else items))
-        return jsonify(data)
+        return jsonify(with_evidence(module,data))
 
     @app.get('/api/v1/market-insights/fii-stock-deals')
     def fii_stock_deals():
-        try:return jsonify(service.fii_stock_deals(datetime.now(IST)))
+        try:return jsonify(with_evidence('fii-stock-deals',service.fii_stock_deals(datetime.now(IST))))
         except (OSError,ValueError,RuntimeError):
             return jsonify(status='FII DEAL HISTORY UNAVAILABLE',bought=[],sold=[],
                 data_scope='NSE disclosed bulk/block deals only'),503
@@ -583,7 +588,7 @@ def create_app(service=None):
         expiry=request.args.get('expiry')
         if not symbol:return jsonify(status='SEARCH',note='Enter a Dhan mapped stock or index symbol',disclaimer=DISCLAIMER)
         if len(symbol)>64:return jsonify(error='Invalid symbol'),400
-        try:return jsonify(service.analyse(symbol,datetime.now(IST),expiry))
+        try:return jsonify(with_evidence('analyse',service.analyse(symbol,datetime.now(IST),expiry)))
         except ValueError as exc:return jsonify(status='UNAVAILABLE',error=str(exc),disclaimer=DISCLAIMER),400
         except Exception:return jsonify(status='UNAVAILABLE',error='Licensed Dhan data/entitlement unavailable; no trade inferred',disclaimer=DISCLAIMER),503
 
@@ -604,8 +609,8 @@ def create_app(service=None):
         from insights.config import ROOT
         root=getattr(service,'root',None)
         observed=Registry(root if isinstance(root,(str,Path)) else ROOT).track_record()
-        return jsonify(forward_models=observed,signals=service.journal.signals(),stats=service.journal.stats(),
-         backtests=service.journal.backtests(),note='Open/research trades are not counted as wins. Only observed outcomes count.',disclaimer=DISCLAIMER)
+        return jsonify(with_evidence('track-record',dict(forward_models=observed,signals=service.journal.signals(),stats=service.journal.stats(),
+         backtests=service.journal.backtests(),note='Open/research trades are not counted as wins. Only observed outcomes count.',disclaimer=DISCLAIMER)))
 
     @app.get('/api/v1/market-insights/backtests')
     def backtests():return jsonify(backtests=service.journal.backtests(),

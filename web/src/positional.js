@@ -1,3 +1,4 @@
+import TabEvidence from './tab_evidence.js';
 import React,{useEffect,useState} from 'react';
 import UniverseCoverage from './universe';
 const e=React.createElement;
@@ -21,7 +22,7 @@ export default function PositionalPanel(){
     e('td',{className:'positional-reason'},e('strong',{className:r.status.startsWith('READY')?'positive-text':'muted'},r.status),e('p',null,r.reason),
      e('details',null,e('summary',null,'Entry, targets & exit rules'),e('p',null,r.entry_basis),e('p',null,r.target_basis),e('p',null,r.exit_rule),r.ema9!=null?e('p',null,'EMA9: ',money(r.ema9),' · Trendline: ',money(r.trendline),' · Volume: ',r.volume_ratio.toFixed(2),'× · ',r.adjustment_status,' · Anchors: ',r.pivot1_at,' (',money(r.pivot1_price),') → ',r.pivot2_at,' (',money(r.pivot2_price),')'):null))))))),
   !list.length?e('p',{className:'scanner-empty'},data.updated_at?'No qualifying setups in this scan/filter. Check coverage and source errors below.':'Waiting for the first background scan.'):null);
- return e('div',{className:'positional-panel'},
+ return e('div',{className:'positional-panel'},e(TabEvidence,{info:data?.phase4}),
   e('section',{className:'panel'},e('div',{className:'scanner-title'},e('div',null,e('h2',null,'Positional stock watchlist'),e('p',null,'Daily + EMA9 multi-timeframe setups · 5-minute background checks')),
    e('button',{onClick:refresh,disabled:busy||data.refresh.status==='RUNNING'},busy?'Requesting…':'Check now')),
    e('p',{role:'status'},e('strong',null,data.refresh.status||'Waiting'),' · Last completed scan: ',data.updated_at||'Not yet run',
