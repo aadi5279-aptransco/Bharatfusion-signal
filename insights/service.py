@@ -1476,6 +1476,27 @@ class InsightsService:
         self.europe_markets.start()
         self.event_center.start()
         self.premarket_followthrough.start()
+        from insights.alpha.forward_lab import Forward
+        import logging
+        forward=Forward(self)
+        from insights.alpha.research_program import Program
+        program=Program(self,self.root)
+        def research_loop(name,task):
+            while not self._stop.is_set():
+                calendar=_holiday_set()
+                now=datetime.now(IST)
+                try:
+                    task(now,calendar)
+                except Exception as exc:
+                    with self._lock:
+                        self._last_error=name+' delayed ('+type(exc).__name__+')'
+                    logging.getLogger(__name__).warning('%s delayed (%s)',name,type(exc).__name__)
+                    program.note_delay(name,now,exc)
+                self._stop.wait(30)
+        self._forward_thread=threading.Thread(target=research_loop,args=('Forward observation',lambda now,calendar:forward.tick(calendar)),name='ModelHealthForward',daemon=True)
+        self._forward_thread.start()
+        self._program_thread=threading.Thread(target=research_loop,args=('After-close research',program.tick),name='ModelHealthAfterClose',daemon=True)
+        self._program_thread.start()
         def loop():
             while not self._stop.is_set():
                 # Official participant CSV download is independent from

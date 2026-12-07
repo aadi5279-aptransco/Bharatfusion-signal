@@ -358,6 +358,9 @@ function TrackRecord({data}){
   e(Section,{title:'Historical validation (eligible only after independent walk-forward)'},
     (data.backtests||[]).length?e('div',{className:'tablewrap'},e('table',null,e('thead',null,e('tr',null,...['Strategy','Samples','Win rate','Profit factor','Average R','Eligible'].map(x=>e('th',{key:x},x)))),
       e('tbody',null,(data.backtests||[]).map((v,i)=>e('tr',{key:i},...[v.strategy,v.samples,v.win_rate??'—',v.profit_factor??'—',v.avg_r??'—',v.eligible?'YES':'NO'].map((x,j)=>e('td',{key:j},x))))))):e('p',{className:'muted'},'No independently validated strategy backtests. Trading remains disabled.')),
+  (data.forward_models||[]).length>0&&e(Section,{title:'Phase 3 paper outcomes'},e('div',{className:'tablewrap'},e('table',null,
+    e('thead',null,e('tr',null,...['Date','Instrument','Chart','Side','Evaluation','Entry','Stop','Target','Exit','Outcome','Net R'].map(x=>e('th',{key:x},x)))),
+    e('tbody',null,...data.forward_models.map((r,i)=>e('tr',{key:i},...[r.day,r.ticker||r.isin,(r.timeframes||['5m']).join(' + '),r.direction||'—',r.phase,price(r.entry),price(r.stop),price(r.target),price(r.exit),r.outcome,r.net_r.toFixed(3)].map((x,j)=>e('td',{key:j},x)))))))),
   e(Section,{title:'Signal journal'},signals.length?e('div',{className:'tablewrap'},e('table',null,e('thead',null,e('tr',null,...['Date','Strategy','Symbol','Direction','Entry','Stop','T1','Outcome'].map(x=>e('th',{key:x},x)))),e('tbody',null,signals.map((s,i)=>e('tr',{key:i},...[s.signal_at,s.strategy,s.symbol,s.direction,price(s.entry),price(s.sl),price(s.t1),s.status].map((v,j)=>e('td',{key:j},v))))))):e('div',{className:'empty'},'Journal is empty. Real observed outcomes will appear here.')));
 }
 function BTSTClosingStrength(){
@@ -737,12 +740,41 @@ function IntradayTopTen({items=[]}){
       e('tbody',null,...rows)
    )):e('div',{className:'empty'},'No qualified candidates yet. We never force ten picks.'));
 }
+function PaperOpportunities({research}){
+ const [now,setNow]=useState(Date.now);
+ useEffect(()=>{
+   if(!research?.items?.length)return;
+   const refresh=setInterval(()=>setNow(Date.now()),1000);
+   return ()=>clearInterval(refresh);
+ },[research]);
+ if(!research)return null;
+ const items=research.items.filter(r=>Date.parse(r.fill)>now);
+ const notes={RULES_ONLY:'Rule-based results are active. Model Health has no promoted model.',
+   MODEL_EVIDENCE_UNAVAILABLE:'Model evidence is unavailable. Rule-based results are active.',
+   MODEL_REVIEW_REQUIRED:'The paper model needs a freshness review. Rule-based results are active.',
+   NO_QUALIFYING_SETUP:'The latest completed scan found no setup with a positive score after costs and uncertainty.'};
+ return e(Section,{title:'Model-ranked paper setups'},items.length?
+   items.map((r,i)=>{
+     const p=r.estimate;
+     const pct=v=>(100*v).toLocaleString('en-IN',{maximumFractionDigits:1})+'%';
+     const clock=new Date(r.fill).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit'});
+     return e('div',{key:r.isin,className:'notice'},
+       e('strong',null,'#'+(i+1)+' '+r.symbol+' · '+r.direction+' · '+p.score_r.toFixed(3)+' R after uncertainty'),
+       e('p',null,(r.instrument?.instrument?r.instrument.instrument+' · ':'')+r.patterns.join(', ')+' · '+r.timeframe+' · rule score '+r.rule_score+' · '+p.regime),
+       e('p',null,'Estimated success '+pct(p.probability)+' ('+p.probability_band.map(pct).join(' – ')+') · Expected net '+p.expected_net_r.toFixed(3)+' R · Outcome interval '+p.interval_r.map(x=>x.toFixed(2)).join(' to ')+' R'),
+       Number.isFinite(p.projected_friction_r)&&e('p',null,'Projected fees and slippage at this size '+p.projected_friction_r.toFixed(3)+' R · additional cost deducted from rank '+p.additional_friction_r.toFixed(3)+' R'),
+       e('p',null,'Paper entry at the first attainable open at '+clock+' IST · stop distance '+price(r.stop_distance)+' · target distance '+price(r.target_distance)+' from the fill'),
+       r.indicative_levels&&e('p',null,'Using last close '+price(r.indicative_levels.reference)+' · indicative SL '+price(r.indicative_levels.stop)+' · T1 '+price(r.indicative_levels.target1)+' · T2 extension '+price(r.indicative_levels.target2)+'. The scored exit uses T1.'),
+       e('p',null,r.quantity+(r.instrument?.segment==='NSE_FNO'?' contract units':' shares')+' · '+r.size_reason+' · '+p.factors.map(([k,v])=>k+' '+v.toFixed(2)).join(' · ')));
+   }):e('p',{className:'muted'},notes[research.status]||'Waiting for the next verified five-minute observation.'));
+}
 function IntradaySignals({data}){
  const [direction,setDirection]=useState('BUY');
  const isBuy=direction==='BUY';
  const signals=isBuy?(data.buy_signals||[]):(data.sell_signals||[]);
  const preview=isBuy?(data.preview_buy||[]):(data.preview_sell||[]);
  return e(React.Fragment,null,
+   e(PaperOpportunities,{research:data.model_opportunities}),
    e(IntradayTopTen,{items:data.ai_top10||[]}),
    e('div',{className:'direction-tabs','role':'tablist','aria-label':'Intraday direction'},
     e('button',{type:'button',role:'tab','aria-selected':isBuy,
@@ -1016,6 +1048,7 @@ function App(){
     active==='Dashboard'?e(Dashboard,{data,onRefresh,refreshBusy,refreshState:health.manual_refresh,refreshError}):null,
     active==='Analyse'?e(Analyse,{data,onSearch,busy}):null,
     active==='Positional'?e(PositionalPanel):null,
+    ['F&O Stocks','Index Options'].includes(active)?e(PaperOpportunities,{research:data.model_opportunities}):null,
     active==='Index Options'?e(React.Fragment,null,e(IndexScanStatus,{data}),e(IndexOrderFlowPanel)):null,
     active==='Scanner'?e(ScannerPanel,{onAnalyse:symbol=>{select('Analyse');onSearch(symbol);}}):null,
     active==='Pre-Market 8 AM'?e(React.Fragment,null,e(PremarketWatch,{data}),e(PremarketFollowthrough)):null,

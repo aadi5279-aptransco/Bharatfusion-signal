@@ -1,0 +1,2 @@
+# CPU tree fitting and native TreeSHAP. The two temporal models use the application's NumPy.
+lightgbm>=4.6,<5

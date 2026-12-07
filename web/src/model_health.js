@@ -31,9 +31,9 @@ export default function ModelHealth({data={}}){
   }catch(ex){if(live.current)setMessage(ex.message);}finally{if(live.current)setBusy(false);}
  };
  return e('section',{className:'panel',style:{padding:24}},
-  e('h2',null,'Phase 3L · Model Health — probability validation'),
+  e('h2',null,'Phase 3 · Model Health'),
   e('p',null,data.status||'Waiting for model health status…'),
-  e('p',null,'Multi-stock validation shows probabilities for historical research when enough data is available. Live signals use the existing strategy rules.'),
+  e('p',null,'Open Multi-stock validation to run a model experiment, inspect its results and track a frozen candidate.'),
   e('p',null,'Champion: ',data.champion||'None',' · Automatic training: ',data.automatic_training?'Enabled':'Disabled'),
   e(MultiValidation,{request:researchRequest}),
   e('h3',null,'Save research history'),
@@ -72,7 +72,7 @@ export default function ModelHealth({data={}}){
       e('td',null,s.missing_regular_bars),e('td',null,s.classification))))))):null)),
   e(ResearchWorkbench,{datasets,reports:data.research_reports||[]}),
   ['implemented','blocked_by','pending'].map(key=>e('div',{key},
-   e('h3',null,{implemented:'Research foundation',blocked_by:'Data acceptance required',pending:'Remaining development'}[key]),
+   e('h3',null,{implemented:'Research foundation',blocked_by:'Data acceptance required',pending:'Evidence needed for model approval'}[key]),
    e('ul',null,(data[key]||[]).map(x=>e('li',{key:x},x))))),
   e('p',null,data.fallback||'Deterministic strategies remain unchanged.'));
 }

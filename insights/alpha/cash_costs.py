@@ -40,8 +40,8 @@ def estimate(report_id, day, buy, sell, quantity, *, reports=None, sessions=None
     if not isinstance(day, str) or day not in research_days(report):
         raise ValueError('Choose an observed research session before the holdout.')
     day_date = date.fromisoformat(day)
-    if not TARIFF.valid_from <= day_date <= TARIFF.valid_until:
-        raise ValueError('The reviewed tariff scenario covers 1 April through 1 December 2026.')
+    from insights.alpha.tariff_book import dated, read_record
+    tariff=dated(day_date)
     if type(quantity) is not int or not 1 <= quantity <= 10000000:
         raise ValueError('Quantity must be a whole number from 1 to 1,00,00,000.')
     buy, sell = parse_price(buy), parse_price(sell)
@@ -51,12 +51,13 @@ def estimate(report_id, day, buy, sell, quantity, *, reports=None, sessions=None
     cash = receipt['cash'] if receipt else {}
     if not (cash.get('identity_match') and cash.get('series') == 'EQ' and cash.get('isin', '').startswith('INE')):
         raise ValueError('Run Check NSE records for this date to identify an ordinary NSE EQ corporate share.')
-    buy_leg = TARIFF.leg(buy, quantity, 1, day_date)
-    sell_leg = TARIFF.leg(sell, quantity, -1, day_date)
+    buy_leg = tariff.leg(buy, quantity, 1, day_date)
+    sell_leg = tariff.leg(sell, quantity, -1, day_date)
     total = Decimal(str(buy_leg['total'])) + Decimal(str(sell_leg['total']))
     gross = (sell-buy) * quantity
     return dict(status='PUBLISHED_TARIFF_ESTIMATE', session_date=day, ticker=cash['ticker'],
-                report_id=report_id, input_receipt=receipt['receipt_id'], tariff_version=TARIFF.version,
+                report_id=report_id, input_receipt=receipt['receipt_id'], tariff_version=tariff.version,
                 buy_price=float(buy), sell_price=float(sell), quantity=quantity, buy=buy_leg, sell=sell_leg,
-                total=money(total), gross=money(gross), after_charges=money(gross-total), sources=SOURCES,
+                total=money(total), gross=money(gross), after_charges=money(gross-total),
+                sources=SOURCES if tariff==TARIFF else {r['sha256']:r['url'] for r in read_record(day_date)[1]['sources']},
                 account_charges_verified=False, slippage_included=False, training_allowed=False)

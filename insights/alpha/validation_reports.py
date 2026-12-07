@@ -95,7 +95,7 @@ def capture_like(service, report_id, symbol, now, *,reports=None,datasets=None,p
                 existing_report_id=existing_id,valid_rows=snapshot['valid_rows'])
 
 
-def reserved_dates(proposed, reports, datasets):
+def reserved_dates(proposed, reports, datasets, *, registry=None):
     # All saved NSE cash reservations apply to every security in a shared calendar fold.
     reserved = {(r['dataset_id'],r['holdout_start']) for r in reports.equity_index()}
     reserved.update(reports.holdout_reservations().items())
@@ -109,6 +109,12 @@ def reserved_dates(proposed, reports, datasets):
         for day in proposed:
             if start <= day <= end:
                 protected.setdefault(day,[]).append(dict(dataset_id=dataset,first=start,last=end))
+    from insights.alpha.lab_registry import Registry
+    for entry in (registry or Registry()).records(('FROZEN',)):
+        f=entry['body']
+        for day in proposed:
+            if f['holdout_start']<=day<f['paper_end']:
+                protected.setdefault(day,[]).append(dict(model=f['receipt'],first=f['holdout_start'],until=f['paper_end']))
     return dict(sorted(protected.items()))
 
 
@@ -140,8 +146,7 @@ class ValidationReports:
             result.append(stress)
         return result
 
-    def run(self, items, progress=lambda stage:None):
-        chosen = selection(items)
+    def members(self, chosen, progress):
         sources = self._sources(chosen)
         proposed = sorted({d for s in sources for d in s['days']})
         protected = reserved_dates(proposed,self.reports,self.datasets)
@@ -167,6 +172,11 @@ class ValidationReports:
             if any(not matches_account(account(s.replay['outcomes']),recorded[s.day]) for s in periods):
                 raise ValueError(record['ticker']+' has a session result that differs from its stress test.')
             members.append(Member(record,periods))
+        return members,lineage,proposed,protected
+
+    def run(self, items, progress=lambda stage:None):
+        chosen=selection(items)
+        members,lineage,proposed,protected=self.members(chosen,progress)
         figures = analyse(members,progress)
         # Another app process can refresh a source or reserve dates while the worker runs.
         self._sources(chosen)

@@ -21,9 +21,31 @@ jobs:
         with:
           python-version: '3.11'
       - name: Install application test dependencies
-        run: python -m pip install -r requirements-insights.txt -r requirements-orderflow.txt
+        run: python -m pip install -r requirements-insights.txt -r requirements-orderflow.txt -r requirements-phase3.txt
       - name: Windows SQLite cleanup and research regression
-        run: python -m unittest insights.tests.test_alpha_research insights.tests.test_alpha_datasets insights.tests.test_alpha_readiness insights.tests.test_alpha_repair insights.tests.test_alpha_sessions insights.tests.test_alpha_workbench insights.tests.test_session_evidence insights.tests.test_price_basis insights.tests.test_outcome_replay insights.tests.test_research_benchmarks insights.tests.test_replay_stress insights.tests.test_multi_validation insights.tests.test_probability_validation -v
+        run: python -m unittest insights.tests.test_alpha_research insights.tests.test_alpha_datasets insights.tests.test_alpha_readiness insights.tests.test_alpha_repair insights.tests.test_alpha_sessions insights.tests.test_alpha_workbench insights.tests.test_session_evidence insights.tests.test_price_basis insights.tests.test_outcome_replay insights.tests.test_research_benchmarks insights.tests.test_replay_stress insights.tests.test_multi_validation insights.tests.test_probability_validation insights.tests.test_alpha_lab insights.tests.test_alpha_lifecycle insights.tests.test_alpha_market_book -v
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install ZIP update into a Windows path with spaces
+        shell: pwsh
+        run: |
+          $target = Join-Path $env:RUNNER_TEMP 'BharatSignal installed'
+          $source = Join-Path $env:RUNNER_TEMP 'BharatSignal extracted'
+          $archive = Join-Path $env:RUNNER_TEMP 'application.zip'
+          git archive -o $archive HEAD
+          Expand-Archive -Path $archive -DestinationPath $target
+          Expand-Archive -Path $archive -DestinationPath $source
+          Add-Content (Join-Path $target 'insights/alpha/model_lab.py') '# Prior installed source'
+          Set-Content (Join-Path $target 'local-install-marker.txt') 'existing installation'
+          python -m venv --system-site-packages (Join-Path $target '.venv')
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          & (Join-Path $source 'UPDATE_PHASE3.bat') $target
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (!(Test-Path (Join-Path $target 'web/dist/index.html'))) { throw 'Missing production interface' }
+          if ((Get-Content (Join-Path $target 'local-install-marker.txt')) -ne 'existing installation') { throw 'Local data changed' }
+          $backups = @(Get-ChildItem (Join-Path $target 'update_backups') -Recurse -File)
+          if ($backups.Count -ne 1 -or $backups[0].Name -ne 'model_lab.py') { throw 'Expected only the changed source in the backup' }
   offline-tests:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -33,7 +55,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Install application test dependencies
-        run: python -m pip install -r requirements-insights.txt -r requirements-orderflow.txt
+        run: python -m pip install -r requirements-insights.txt -r requirements-orderflow.txt -r requirements-phase3.txt
       - name: Compile data adapter
         run: python -m compileall -q insights patterns
       - name: Deterministic pattern tests
@@ -59,7 +81,7 @@ jobs:
           python-version: '3.12'
       - name: Exercise Model Health in Chrome
         run: |
-          python -m pip install -r requirements-insights.txt -r requirements-orderflow.txt playwright
+          python -m pip install -r requirements-insights.txt -r requirements-orderflow.txt -r requirements-phase3.txt playwright
           python tests/browser_price_review.py
 
 

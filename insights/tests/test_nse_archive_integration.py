@@ -6,12 +6,25 @@ import unittest
 from fractions import Fraction
 from datetime import date
 
+from insights.alpha.action_archives import action_evidence
 from insights.alpha.nse_evidence import (actions_result, actions_url, archive_rows, archive_url,
     download, futures_result, master_result, master_url, share_factor)
 
 
 @unittest.skipUnless(os.environ.get('BHARATSIGNAL_CHECK_NSE_ARCHIVES') == '1', 'Public NSE archives are opt-in.')
 class DatedNSEFiles(unittest.TestCase):
+    def test_fixed_nifty_option_identity_and_board_lot(self):
+        from insights.alpha.nse_evidence import contract_row
+        day=date(2026,11,18)
+        data=download(archive_url('FO',day))
+        raw=next(r for r in archive_rows(data,'FO',day,{'OptnTp','StrkPric','TtlTradgVol','XpryDt','FininstrmActlXpryDt'})
+                 if r['FinInstrmTp']=='IDO' and r['TckrSymb']=='NIFTY' and r['OptnTp']=='CE' and float(r['TtlTradgVol'])>0)
+        item=dict(id=raw['FinInstrmId'],ticker='NIFTY',instrument='OPTIDX',side='CE',
+                  strike=float(raw['StrkPric']),expiry=raw['FininstrmActlXpryDt'] or raw['XpryDt'])
+        evidence=contract_row(data,day,item)
+        self.assertEqual(evidence['status'],'MATCHED')
+        self.assertGreater(evidence['lot'],0)
+
     def test_reliance_cash_cas_futures_and_ex_dates(self):
         for day_number in (18, 19, 20):
             day = date(2026, 11, day_number)
@@ -27,8 +40,8 @@ class DatedNSEFiles(unittest.TestCase):
                 self.assertEqual(flag['status'], 'CAS_ELIGIBLE', flag)
                 derivative = futures_result(download(archive_url('FO', day)), day, row['TckrSymb'])
                 self.assertEqual(derivative['status'], 'TRADED_STOCK_FUTURE')
-                actions = actions_result(download(actions_url(day, row['TckrSymb'])), day, row['TckrSymb'], row['ISIN'])
-                self.assertIn(actions['status'], ('NO_RECORD_RETURNED','EX_DATE_REVIEW'))
+                actions = action_evidence(day,row['TckrSymb'],row['ISIN'])
+                self.assertIn(actions['status'], ('NO_RECORD_RETURNED','EX_DATE_REVIEW'), actions)
                 print('NSE_SESSION '+json.dumps(dict(date=day.isoformat(), ticker=row['TckrSymb'], isin=row['ISIN'],
                       low=row['LwPric'], high=row['HghPric'], volume=row['TtlTradgVol'],
                       cash_hash=hashlib.sha256(cash_bytes).hexdigest(), cas=flag,
@@ -38,14 +51,14 @@ class DatedNSEFiles(unittest.TestCase):
     def test_action_query_across_dates_and_known_bonus(self):
         for start, end in [(date(2026,11,18), date(2026,11,20)), (date(2024,10,25), date(2024,10,29))]:
             with self.subTest(start=start):
-                raw = download(actions_url(start, 'RELIANCE', end=end))
-                result = actions_result(raw, start, 'RELIANCE', 'INE002A01018', end=end)
+                result = action_evidence(start,'RELIANCE','INE002A01018',end=end)
+                self.assertIn(result['status'],('NO_RECORD_RETURNED','EX_DATE_REVIEW'),result)
                 if start.year == 2024:
                     bonus = [e for e in result['events'] if e['ex_date'] == '2024-10-28']
                     self.assertEqual(len(bonus), 1, result)
                     self.assertEqual(share_factor(bonus[0]['purpose']), Fraction(2))
                 print('NSE_ACTION_WINDOW '+json.dumps(dict(start=start.isoformat(), end=end.isoformat(),
-                      events=result['events'], sha256=hashlib.sha256(raw).hexdigest())), flush=True)
+                      events=result['events'], sha256=result['sha256'])), flush=True)
 
     def test_dated_equity_eligibility_inputs(self):
         from insights.alpha.replay_eligibility import eligibility

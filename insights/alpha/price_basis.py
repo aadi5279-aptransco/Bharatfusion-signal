@@ -3,6 +3,7 @@ from collections import Counter
 from datetime import date, datetime
 from fractions import Fraction
 
+from insights.alpha.action_archives import action_evidence
 from insights.alpha.nse_evidence import actions_result, actions_url, download, share_factor, source_result
 from insights.alpha.readiness import timestamp
 from insights.alpha.session_evidence import EvidenceStore
@@ -81,8 +82,7 @@ def build_review(report_id, *, reports=None, sessions=None, output=None, fetch=N
         return (output or review_store()).save(result)
     ticker, isin, _ = identities.pop()
     result.update(ticker=ticker, isin=isin)
-    action_window = source_result(actions_url(first, ticker, end=last),
-        lambda raw: actions_result(raw, first, ticker, isin, end=last), fetch or download)
+    action_window = action_evidence(first,ticker,isin,fetch or download,end=last)
     result['action_window'] = action_window
     if action_window['status'] == 'UNAVAILABLE':
         result['issues'].append(action_window['reason'])
