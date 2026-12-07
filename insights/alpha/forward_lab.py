@@ -90,6 +90,33 @@ def live_decision(bars,isin,day,model,rules,context=None):
                 quantity=position(model,p,latest.close,atr,vol,rules['lot']),sector=context.get('sector','Unverified'),returns=returns(bars))
 
 
+def closing_cash_evidence(item,isin,bars,rows,closing,fetch):
+    day=closing.date().isoformat()
+    if not bars:
+        raise ValueError('Dhan closing history is unavailable for '+day)
+    bounds=dict(low=min(b.low for b in bars),high=max(b.high for b in bars),volume=sum(b.volume for b in bars))
+    d=closing.date()
+    cm=source_result(archive_url('CM',d),lambda raw:cash_result(raw,d,item,bounds),fetch)
+    ca=action_evidence(d,item['ticker'],isin,fetch)
+    if cm['status']!='BOUNDS_AGREE' or cm.get('isin')!=isin or ca['status']!='NO_RECORD_RETURNED':
+        raise ValueError('Closing exchange evidence is incomplete for '+day)
+    early,late,_,_=cash_session_bounds(item,d)
+    master={}
+    if early!=late:
+        master=source_result(master_url(d),lambda raw:master_result(raw,cm,item['id']),fetch)
+        if 'eligible' not in master:
+            raise ValueError('Dated closing-auction eligibility is unavailable for '+day)
+    close_minute=early if early==late or master['eligible'] else late
+    grid=session_grid(d,close_minute,{b.time for b in bars},
+                      {'as_of':closing.isoformat(),'requested_days':1},closing)
+    if grid['missing'] or grid['outside_grid']:
+        raise ValueError('Closing history does not cover the verified continuous session on '+day)
+    if bounds['low']!=cm['daily_low'] or bounds['high']!=cm['daily_high']:
+        raise ValueError('Continuous candles and exchange price extremes require review on '+day)
+    return dict(isin=isin,dhan=digest(rows),nse=cm.get('sha256'),actions=ca.get('sha256'),
+                        grid=grid,session_master=master.get('sha256'))
+
+
 class Forward:
     def __init__(self, service,root=None,clock=None,fetch=download):
         self.service=service
@@ -110,6 +137,9 @@ class Forward:
         return report['model']
 
     def observe(self,frozen,now,slot,incumbent):
+        if frozen.get('book_version'):
+            from insights.alpha.book_forward import observe
+            return observe(self,frozen,now,slot,incumbent)
         key,day=frozen['receipt'],now.date().isoformat()
         model=self.artifact(frozen)
         tape=ContextStore(self.root).load(frozen['securities'],slot)
@@ -167,6 +197,9 @@ class Forward:
                 self.registry.append(db,event,'ISSUED',key,day,body)
 
     def close_day(self,frozen,day,holidays):
+        if frozen.get('book_version'):
+            from insights.alpha.book_forward import close_day
+            return close_day(self,frozen,day)
         key=frozen['receipt']
         closing=datetime.combine(date.fromisoformat(day),time(15,45),IST)
         issued=self.registry.records(('ISSUED',),model=key,day=day)
@@ -182,29 +215,8 @@ class Forward:
             data=snapshot(self.service.broker,item,closing)
             rows=[r for r in data['rows'] if r['time'][:10]==day]
             bars=make_bars(rows,day,rules)
-            if not bars:
-                raise ValueError('Dhan closing history is unavailable for '+day)
-            bounds=dict(low=min(b.low for b in bars),high=max(b.high for b in bars),volume=sum(b.volume for b in bars))
+            quality.append(closing_cash_evidence(item,isin,bars,rows,closing,self.fetch))
             d=closing.date()
-            cm=source_result(archive_url('CM',d),lambda raw:cash_result(raw,d,item,bounds),self.fetch)
-            ca=action_evidence(d,item['ticker'],isin,self.fetch)
-            if cm['status']!='BOUNDS_AGREE' or cm.get('isin')!=isin or ca['status']!='NO_RECORD_RETURNED':
-                raise ValueError('Closing exchange evidence is incomplete for '+day)
-            early,late,_,_=cash_session_bounds(item,d)
-            master={}
-            if early!=late:
-                master=source_result(master_url(d),lambda raw:master_result(raw,cm,item['id']),self.fetch)
-                if 'eligible' not in master:
-                    raise ValueError('Dated closing-auction eligibility is unavailable for '+day)
-            close_minute=early if early==late or master['eligible'] else late
-            grid=session_grid(d,close_minute,{b.time for b in bars},
-                              {'as_of':closing.isoformat(),'requested_days':1},closing)
-            if grid['missing'] or grid['outside_grid']:
-                raise ValueError('Closing history does not cover the verified continuous session on '+day)
-            if bounds['low']!=cm['daily_low'] or bounds['high']!=cm['daily_high']:
-                raise ValueError('Continuous candles and exchange price extremes require review on '+day)
-            quality.append(dict(isin=isin,dhan=digest(rows),nse=cm.get('sha256'),actions=ca.get('sha256'),
-                                grid=grid,session_master=master.get('sha256')))
             for event in events:
                 body=event['body']
                 slot=timestamp(body['slot'])
@@ -346,6 +358,18 @@ def public_decision(registry,frozen,now):
     return result
 
 
+def matched_champion(challenger,incumbent):
+    from insights.alpha.selection_risk import reality_check,sharpe
+    def daily(rows):
+        return [sum(r['model']['net_r'] for r in e['body']['outcomes'] if r['model']['status']=='RESOLVED') for e in rows]
+    candidate=daily(challenger)
+    old=daily(incumbent)
+    sr,previous=sharpe(candidate),sharpe(old)
+    test=reality_check([[v] for v in candidate],old)
+    return dict(candidate_sharpe=sr,incumbent_sharpe=previous,paired_p=test['p'] if test else None,
+                better_risk_adjusted=sr is not None and previous is not None and sr>previous)
+
+
 def decision(registry,key,now):
     frozen=registry.records(('FROZEN',),model=key,limit=1)
     if not frozen:
@@ -365,13 +389,18 @@ def decision(registry,key,now):
                 and m['drawdown_r']<limit['max_live_drawdown_r'])
     incumbent=registry.status()['champion']
     wins=True
+    paired=None
     if incumbent and incumbent!=key:
         other={e['day']:e for e in registry.records(('CLOSE',),model=incumbent)}
         dates=[e['day'] for e in rows if e['body']['phase']=='PAPER']
         wins=bool(dates) and all(d in other and other[d]['body']['complete'] for d in dates)
         if wins:
-            old=metrics([other[d] for d in dates])
+            prior_rows=[other[d] for d in dates]
+            old=metrics(prior_rows)
             wins=p['net_r']>old['net_r'] and p['drawdown_r']<=old['drawdown_r']
+            if f.get('book_version'):
+                paired=matched_champion([e for e in rows if e['body']['phase']=='PAPER'],prior_rows)
+                wins=wins and paired['better_risk_adjusted'] and paired['paired_p'] is not None and paired['paired_p']<=limit['max_p']
     # End-of-period catch-up creates an explicit record even for entirely missed sessions.
     # The published/installation holiday list is also used independently at promotion.
     from insights.service import _holiday_set
@@ -384,6 +413,14 @@ def decision(registry,key,now):
     eligible=(incumbent==f['incumbent'] and all_dates and (now-timestamp(f['created'])).days<=limit['max_model_age_days']
               and now.date().isoformat()>=f['paper_end'] and qualified(h,limit['min_holdout_dates'])
               and qualified(p,limit['min_paper_dates']) and wins)
-    return dict(holdout=h,paper=p,monitor=recent,calendar_complete=calendar_complete,eligible=eligible,incumbent=incumbent,
+    if f.get('book_version'):
+        # A profitable cash subset cannot qualify an unobserved contract product or chart interval.
+        for stage in ('HOLDOUT','PAPER'):
+            trades=[r for e in rows if e['body']['phase']==stage for r in e['body']['outcomes'] if r['model']['status']=='RESOLVED']
+            for field,groups in [('product',{i['instrument'] for i in f['securities'].values()}),('frame',f['frames'])]:
+                for g in groups:
+                    nets=[r['model']['net_r'] for r in trades if (r['instrument']['instrument']==g if field=='product' else g in r['timeframes'])]
+                    eligible=eligible and len(nets)>=limit['min_pattern_trades'] and sum(nets)>0
+    return dict(holdout=h,paper=p,monitor=recent,calendar_complete=calendar_complete,eligible=eligible,incumbent=incumbent,incumbent_comparison=paired,
                 breach=bool(monitor and (recent['drawdown_r']>=limit['max_live_drawdown_r'] or
                      (recent['trades']>=limit['min_paper_trades'] and recent['ece'] is not None and recent['ece']>limit['max_ece']))))

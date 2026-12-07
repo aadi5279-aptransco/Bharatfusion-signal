@@ -44,6 +44,8 @@ class Program:
             raise ValueError('Choose the currently enrolled study.')
         body=dict(study=report['report_id'],receipt=key,at=now.isoformat(),securities=report['securities'],
                   reports=[dict(report_id=m['report_id'],stress_id=m['stress_id']) for m in report['lineage']])
+        if report.get('book_version'):
+            body.update(book_version=report['book_version'],selection_request=report['selection_request'])
         kind='ENROLLED' if enable else 'PAUSED'
         with self.registry.transaction() as db:
             self.registry.append(db,digest([kind,key,body['at']]),kind,key,now.date().isoformat(),body)
@@ -65,7 +67,8 @@ class Program:
         if not program:
             return
         calendars=self.registry.calendars(now.year,holidays,remember=True)
-        last=now.date()-timedelta(days=int(now.time()<time(15,45)))
+        close=time(16) if program.get('book_version') else time(15,45)
+        last=now.date()-timedelta(days=int(now.time()<close))
         key=program['receipt']
         start=timestamp(program['at']).date()
         done={r['day'] for r in self.registry.records(('INGEST',),model=key)}
@@ -79,9 +82,12 @@ class Program:
                 if attempt in self.retries and now<self.retries[attempt]:
                     continue
                 try:
-                    evidence={}
-                    for isin,item in program['securities'].items():
-                        evidence[isin]={str(m):self.archive(item,d,d,m,False)[0] for m in (5,1440)}
+                    if program.get('book_version'):
+                        evidence=self.archive_book(program,d)
+                    else:
+                        evidence={}
+                        for isin,item in program['securities'].items():
+                            evidence[isin]={str(m):self.archive(item,d,d,m,False)[0] for m in (5,1440)}
                 except (ValueError,RuntimeError,OSError) as exc:
                     self.retries[attempt]=now+timedelta(minutes=30)
                     self.note_delay('Dhan archive '+str(d),now,exc)
@@ -98,11 +104,49 @@ class Program:
                 return
             friday+=timedelta(days=7)
 
+    def archive_book(self,program,day):
+        from insights.alpha import book_forward, market_book as mb
+        from insights.alpha.forward_lab import Forward
+        from insights.alpha.lab_api import Lab
+        from insights.alpha.session_evidence import EvidenceStore
+        from insights.alpha.validation_reports import reserved_dates
+        lab=Lab(self.root)
+        protected=lambda: reserved_dates([str(day)],lab.validation.reports,lab.validation.datasets,registry=self.registry)
+        if protected():
+            return dict(status='PROTECTED_FORWARD_PERIOD')
+        worker=Forward(self.corpus.service,self.root)
+        mapping=book_forward.assignment(worker,program,str(day))
+        if set(mapping)!=set(program['securities']):
+            return dict(status='MISSING_PREOPEN_MAPPING',missing=sorted(set(program['securities'])-set(mapping)))
+        sessions=[]
+        for key,record in mapping.items():
+            session,evidence=book_forward.observe_session(worker,record,datetime.combine(day,time(16),IST),True)
+            sessions.append(dict(instrument=session.instrument,rules=session.rules,source=evidence,mapping=record,
+                                 bars=[mb.packed(b) for b in session.bars],oi=list(session.oi),cutoff=session.cutoff.isoformat()))
+        if protected():
+            return dict(status='PROTECTED_FORWARD_PERIOD')
+        store=EvidenceStore(self.root/'research'/'portfolio_sessions.sqlite')
+        r=store.save(dict(report_id=program['study'],session_date=str(day),sessions=sessions))
+        return dict(status='VERIFIED_PORTFOLIO_SESSION',receipt=r['receipt_id'])
+
     def retrain(self,program,friday):
         from insights.alpha import report_benchmarks, report_stress, session_replay
         from insights.alpha.lab_api import Lab
         from insights.alpha.validation_reports import reserved_dates
         lab=Lab(self.root)
+        if program.get('book_version'):
+            from insights.alpha.book_sources import PortfolioLab
+            key=program['receipt']
+            fresh=[e for e in self.registry.records(('INGEST',),model=key)
+                   if str(friday-timedelta(days=4))<=e['day']<=str(friday) and
+                   e['body']['chunks'].get('status')=='VERIFIED_PORTFOLIO_SESSION']
+            body=dict(status='NO_NEW_VERIFIED_HISTORY')
+            if fresh:
+                result=PortfolioLab(lab,self.corpus,self.root).run(program['selection_request'],lambda _:None)
+                body.update(status=result['status'],study=result['report_id'],receipt=result['receipt_id'],failed_gates=result['blockers'])
+            with self.registry.transaction() as db:
+                self.registry.append(db,'weekly-fit/'+key+'/'+str(friday),'RETRAIN',key,str(friday),body)
+            return
         selection={r['report_id']:r['stress_id'] for r in program['reports']}
         key=program['receipt']
         for old in self.registry.records(('RETRAIN',),model=key):

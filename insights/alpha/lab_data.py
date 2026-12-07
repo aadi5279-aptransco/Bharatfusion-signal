@@ -20,6 +20,9 @@ PATTERN_FLAGS=tuple(dict.fromkeys((*CANDLE_NAMES,*CHART_NAMES)))
 NAMES = FEATURES + ('vwap_distance_atr','session_move_atr','recent_range_atr','fractional_log_close',
                     'efficiency','volatility_change','upward_change','downward_change') + tuple(n for field in NUMERIC for n in (field,field+'_available'))+PATTERN_FLAGS
 WINDOW = 20
+FRAME_FLAGS=('5m','15m','1h','daily','weekly','monthly')
+PRODUCT_FLAGS=('EQUITY','FUTIDX','FUTSTK','OPTIDX','OPTSTK')
+NAMES += tuple('chart_'+v for v in FRAME_FLAGS)+tuple('product_'+v for v in PRODUCT_FLAGS)
 
 
 @dataclass
@@ -76,7 +79,10 @@ def structure(bars, raw, context=None):
                      efficiency,fast/slow,min(plus,20.),min(minus,20.))
     features_at_close=tuple(float(v) for v in values)+tuple(v for name in NUMERIC for v in (float(context.get(name,0)),float(name in context)))
     known_patterns=set(raw['patterns'])
-    return features_at_close+tuple(float(name in known_patterns) for name in PATTERN_FLAGS),regime,candles(bars,atr)
+    flags=tuple(float(name in known_patterns) for name in PATTERN_FLAGS)
+    frames=tuple(float(f in raw.get('timeframes',('5m',))) for f in FRAME_FLAGS)
+    product=tuple(float(k==raw.get('product','EQUITY')) for k in PRODUCT_FLAGS)
+    return features_at_close+flags+frames+product,regime,candles(bars,atr)
 
 
 def human_labels(view):

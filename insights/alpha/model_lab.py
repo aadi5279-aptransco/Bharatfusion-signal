@@ -162,7 +162,7 @@ def portfolio(rows, estimates, sessions, model, *, policy='net', stress=None):
     return daily,trades
 
 
-def evaluate_fold(train,test,signals,examples,sessions, *, stress=False):
+def evaluate_fold(train,test,signals,examples,sessions, *, stress=False,execute=portfolio):
     models=challengers.fit_suite(signals,examples,train)
     if not models:
         return None
@@ -172,17 +172,17 @@ def evaluate_fold(train,test,signals,examples,sessions, *, stress=False):
     trades={}
     for key,model in models.items():
         estimates=challengers.score(model,rows)
-        per_day,filled=portfolio(rows,estimates,sessions,model)
+        per_day,filled=execute(rows,estimates,sessions,model)
         for day in test:
             output[day][key]=per_day[day]
         trades[key]=filled
         if key=='logistic':
-            ordinary,_=portfolio(rows,estimates,sessions,model,policy='logistic')
+            ordinary,_=execute(rows,estimates,sessions,model,policy='logistic')
             for d in test:
                 output[d]['logistic_filter']=ordinary[d]
         if stress:
             for scenario in ('cost_x2','delay'):
-                stressed,_=portfolio(rows,estimates,sessions,model,stress=scenario)
+                stressed,_=execute(rows,estimates,sessions,model,stress=scenario)
                 for day in test:
                     output[day][key+'_'+scenario]=stressed[day]
     geometry=None
@@ -193,16 +193,20 @@ def evaluate_fold(train,test,signals,examples,sessions, *, stress=False):
     return output,trades,geometry
 
 
-def research(members,views,progress, *, fetch=download, policy=POLICY, tape=None):
-    sessions,identities,examples,signals=history(members,views,progress,tape)
+def research(members,views,progress, *, fetch=download, policy=POLICY, tape=None, book=None):
+    sessions,identities,examples,signals=book.data() if book else history(members,views,progress,tape)
+    runner={'execute':book.execute} if book else {}
+    benchmarks=BENCHMARKS+('passive_contract_basket',) if book else BENCHMARKS
     days=sorted({d for d,_ in sessions})
     filled=[s for s in signals if s.outcome['status']=='RESOLVED']
     families=Counter(name for s in filled for name in s.raw['patterns'])
     result=dict(version=VERSION,code_hash=code_hash(),policy=asdict(policy),research_dates=days,securities=identities,
-                scope='NSE_EQ / 5m',resolved_labels=len(filled),unresolved_labels=len(signals)-len(filled),
+                scope=book.scope if book else 'NSE_EQ / 5m',resolved_labels=len(filled),unresolved_labels=len(signals)-len(filled),
                 profitable=sum(s.outcome['net_r']>0 for s in filled),pattern_counts=dict(families),
                 trials=list(challengers.TRIALS),folds=[],cpcv=[],daily=[],selection=None,failures=[],
                 gates={},blockers=[],status='MORE_HISTORY',model=None,promotion_allowed=False,holdout_evaluated=False)
+    if book and book.issues:
+        return dict(result,status='SOURCE_REVIEW',blockers=book.issues)
     if len(days)<policy.min_history_dates or len(filled)<challengers.MIN_TRAIN+challengers.MIN_CAL+challengers.MIN_REF:
         result['blockers']=[f'{len(days)} of {policy.min_history_dates} development dates; {len(filled)} resolved candidate labels. '
                             'Earlier, separate fitting, calibration and uncertainty samples are required.']
@@ -210,7 +214,7 @@ def research(members,views,progress, *, fetch=download, policy=POLICY, tape=None
     if challengers.tree_library() is None:
         return dict(result,status='DEPENDENCY_REQUIRED',blockers=['Install requirements-phase3.txt in the application environment.'])
     progress('Testing exits on later trading dates')
-    result['exit_research']=exit_walk(sessions,signals,days)
+    result['exit_research']=book.exits(days) if book else exit_walk(sessions,signals,days)
     models=list(challengers.TRIALS)
     all_fills=defaultdict(list)
     # Expanding walk-forward; embargo before each five-date evaluation block.
@@ -220,7 +224,7 @@ def research(members,views,progress, *, fetch=download, policy=POLICY, tape=None
         if len(train)<15:
             continue
         progress('Walk-forward · '+test[0])
-        fold=evaluate_fold(train,test,signals,examples,sessions,stress=True)
+        fold=evaluate_fold(train,test,signals,examples,sessions,stress=True,**runner)
         if fold is None:
             continue
         scored,executions,pattern_metrics=fold
@@ -240,18 +244,19 @@ def research(members,views,progress, *, fetch=download, policy=POLICY, tape=None
         all_fills={k:[t for t in ts if t['day'] in on_dates] for k,ts in all_fills.items()}
     progress('Checking benchmarks on the same out-of-sample dates')
     used={r['date'] for r in result['daily']}
-    controls,index=compare_day_baselines({k:v for k,v in sessions.items() if k[0] in used},fetch)
+    controls,index=(book.controls(used,fetch) if book else
+                    compare_day_baselines({k:v for k,v in sessions.items() if k[0] in used},fetch))
     for r in result['daily']:
         r.update(controls[r['date']])
     result['nifty_sources']=index
-    result['selection']=selection_metrics(result['daily'],models,BENCHMARKS)
+    result['selection']=selection_metrics(result['daily'],models,benchmarks)
     if result['selection']['status']!='MEASURED':
         return dict(result,status='INCOMPLETE_COMPARISON',blockers=['More independent folds or complete matched Nifty, random, passive and model outcomes are required.'])
     winner=result['selection']['winner']
     result['failures']=profile(all_fills[winner])
     for pair,train,test in partitions(days):
         progress('Purged validation · groups '+str(pair))
-        fold=evaluate_fold(train,test,signals,examples,sessions)
+        fold=evaluate_fold(train,test,signals,examples,sessions,**runner)
         report=dict(test_groups=list(pair),test=test,train_dates=len(train),status='INSUFFICIENT_FIT')
         if fold:
             observed=[fold[0][d].get(winner) for d in test]
@@ -271,7 +276,7 @@ def research(members,views,progress, *, fetch=download, policy=POLICY, tape=None
     gates={
         'walk_forward_dates':len(result['daily'])>=policy.min_oos_dates,
         'positive_net_expectancy':bool(chosen) and mean(t['net_r'] for t in chosen)>0,
-        'beats_all_baselines':all(ev[winner]>ev[b] for b in BENCHMARKS),
+        'beats_all_baselines':all(ev[winner]>ev[b] for b in benchmarks),
         'deflated_sharpe':sel['deflated_sharpe'] is not None and sel['deflated_sharpe']>=policy.min_dsr,
         'pbo':sel['pbo'] is not None and sel['pbo']['probability']<=policy.max_pbo,
         'significance':all(v and v['p']<=policy.max_p for v in sel['reality_checks'].values()),
@@ -287,6 +292,8 @@ def research(members,views,progress, *, fetch=download, policy=POLICY, tape=None
         'regime_year_stability':len({t['day'][:4] for t in chosen})>=2 and len({t['regime'] for t in chosen})>=2 and
                                 all(r['mean_net_r']>0 for r in result['failures'] if r['group'].startswith(('year:','regime:'))),
     }
+    if book:
+        gates.update(book.support(chosen,policy))
     result.update(gates=gates,blockers=[name for name,ok in gates.items() if not ok],status='REJECTED')
     # A losing candidate is never marked approved or installed for live inference.
     if all(gates.values()):

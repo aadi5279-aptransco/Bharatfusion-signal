@@ -206,7 +206,8 @@ def study(root,plan_id,progress=lambda message:None):
             if o['status']!='RESOLVED':
                 continue
             z=o.get('model_input')
-            if not z:
+            from insights.alpha.lab_data import NAMES
+            if not z or len(z['features'])!=len(NAMES):
                 result['missing'].append({'contract':key,'day':day,'status':'MISSING_DECISION_FEATURES'})
                 continue
             e=Example(key,day,timestamp(o['known_at']),np.asarray(z['window']),tuple(o['patterns']),())

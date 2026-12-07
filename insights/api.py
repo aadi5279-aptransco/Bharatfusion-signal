@@ -526,7 +526,7 @@ def create_app(service=None):
         if module not in ('dashboard','pre-market','intraday','btst','btst-closing','index-options','fo-stocks','swing-trades','multibagger'):
             return jsonify(error='Unknown Market Insights module'),404
         data=service.snapshot(module)
-        if module=='intraday':
+        if module in ('intraday','fo-stocks','index-options'):
             from insights.alpha.lab_registry import Registry
             from insights.config import ROOT
             import sqlite3
@@ -535,7 +535,8 @@ def create_app(service=None):
                 ranked=Registry(root if isinstance(root,(str,Path)) else ROOT).opportunities(datetime.now(IST))
             except (OSError,sqlite3.Error,KeyError,ValueError):
                 ranked=dict(status='MODEL_EVIDENCE_UNAVAILABLE',model=None,items=[])
-            data=dict(data,model_opportunities=ranked)
+            items=[r for r in ranked['items'] if r.get('tab','intraday')==module]
+            data=dict(data,model_opportunities=dict(ranked,items=items[:8] if module=='fo-stocks' else items))
         return jsonify(data)
 
     @app.get('/api/v1/market-insights/fii-stock-deals')

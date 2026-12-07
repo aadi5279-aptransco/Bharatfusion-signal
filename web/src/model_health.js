@@ -72,7 +72,7 @@ export default function ModelHealth({data={}}){
       e('td',null,s.missing_regular_bars),e('td',null,s.classification))))))):null)),
   e(ResearchWorkbench,{datasets,reports:data.research_reports||[]}),
   ['implemented','blocked_by','pending'].map(key=>e('div',{key},
-   e('h3',null,{implemented:'Research foundation',blocked_by:'Data acceptance required',pending:'Remaining development'}[key]),
+   e('h3',null,{implemented:'Research foundation',blocked_by:'Data acceptance required',pending:'Evidence needed for model approval'}[key]),
    e('ul',null,(data[key]||[]).map(x=>e('li',{key:x},x))))),
   e('p',null,data.fallback||'Deterministic strategies remain unchanged.'));
 }

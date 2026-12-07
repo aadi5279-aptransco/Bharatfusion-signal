@@ -359,8 +359,8 @@ function TrackRecord({data}){
     (data.backtests||[]).length?e('div',{className:'tablewrap'},e('table',null,e('thead',null,e('tr',null,...['Strategy','Samples','Win rate','Profit factor','Average R','Eligible'].map(x=>e('th',{key:x},x)))),
       e('tbody',null,(data.backtests||[]).map((v,i)=>e('tr',{key:i},...[v.strategy,v.samples,v.win_rate??'—',v.profit_factor??'—',v.avg_r??'—',v.eligible?'YES':'NO'].map((x,j)=>e('td',{key:j},x))))))):e('p',{className:'muted'},'No independently validated strategy backtests. Trading remains disabled.')),
   (data.forward_models||[]).length>0&&e(Section,{title:'Phase 3 paper outcomes'},e('div',{className:'tablewrap'},e('table',null,
-    e('thead',null,e('tr',null,...['Date','Stock','Side','Evaluation','Entry','Stop','Target','Exit','Outcome','Net R'].map(x=>e('th',{key:x},x)))),
-    e('tbody',null,...data.forward_models.map((r,i)=>e('tr',{key:i},...[r.day,r.ticker||r.isin,r.direction||'—',r.phase,price(r.entry),price(r.stop),price(r.target),price(r.exit),r.outcome,r.net_r.toFixed(3)].map((x,j)=>e('td',{key:j},x)))))))),
+    e('thead',null,e('tr',null,...['Date','Instrument','Chart','Side','Evaluation','Entry','Stop','Target','Exit','Outcome','Net R'].map(x=>e('th',{key:x},x)))),
+    e('tbody',null,...data.forward_models.map((r,i)=>e('tr',{key:i},...[r.day,r.ticker||r.isin,(r.timeframes||['5m']).join(' + '),r.direction||'—',r.phase,price(r.entry),price(r.stop),price(r.target),price(r.exit),r.outcome,r.net_r.toFixed(3)].map((x,j)=>e('td',{key:j},x)))))))),
   e(Section,{title:'Signal journal'},signals.length?e('div',{className:'tablewrap'},e('table',null,e('thead',null,e('tr',null,...['Date','Strategy','Symbol','Direction','Entry','Stop','T1','Outcome'].map(x=>e('th',{key:x},x)))),e('tbody',null,signals.map((s,i)=>e('tr',{key:i},...[s.signal_at,s.strategy,s.symbol,s.direction,price(s.entry),price(s.sl),price(s.t1),s.status].map((v,j)=>e('td',{key:j},v))))))):e('div',{className:'empty'},'Journal is empty. Real observed outcomes will appear here.')));
 }
 function BTSTClosingStrength(){
@@ -760,10 +760,11 @@ function PaperOpportunities({research}){
      const clock=new Date(r.fill).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit'});
      return e('div',{key:r.isin,className:'notice'},
        e('strong',null,'#'+(i+1)+' '+r.symbol+' · '+r.direction+' · '+p.score_r.toFixed(3)+' R after uncertainty'),
-       e('p',null,r.patterns.join(', ')+' · '+r.timeframe+' · rule score '+r.rule_score+' · '+p.regime),
+       e('p',null,(r.instrument?.instrument?r.instrument.instrument+' · ':'')+r.patterns.join(', ')+' · '+r.timeframe+' · rule score '+r.rule_score+' · '+p.regime),
        e('p',null,'Estimated success '+pct(p.probability)+' ('+p.probability_band.map(pct).join(' – ')+') · Expected net '+p.expected_net_r.toFixed(3)+' R · Outcome interval '+p.interval_r.map(x=>x.toFixed(2)).join(' to ')+' R'),
        e('p',null,'Paper entry at the first attainable open at '+clock+' IST · stop distance '+price(r.stop_distance)+' · target distance '+price(r.target_distance)+' from the fill'),
-       e('p',null,r.quantity+' shares · '+r.size_reason+' · '+p.factors.map(([k,v])=>k+' '+v.toFixed(2)).join(' · ')));
+       r.indicative_levels&&e('p',null,'Using last close '+price(r.indicative_levels.reference)+' · indicative SL '+price(r.indicative_levels.stop)+' · T1 '+price(r.indicative_levels.target1)+' · T2 extension '+price(r.indicative_levels.target2)+'. The scored exit uses T1.'),
+       e('p',null,r.quantity+(r.instrument?.segment==='NSE_FNO'?' contract units':' shares')+' · '+r.size_reason+' · '+p.factors.map(([k,v])=>k+' '+v.toFixed(2)).join(' · ')));
    }):e('p',{className:'muted'},notes[research.status]||'Waiting for the next verified five-minute observation.'));
 }
 function IntradaySignals({data}){
@@ -1046,6 +1047,7 @@ function App(){
     active==='Dashboard'?e(Dashboard,{data,onRefresh,refreshBusy,refreshState:health.manual_refresh,refreshError}):null,
     active==='Analyse'?e(Analyse,{data,onSearch,busy}):null,
     active==='Positional'?e(PositionalPanel):null,
+    ['F&O Stocks','Index Options'].includes(active)?e(PaperOpportunities,{research:data.model_opportunities}):null,
     active==='Index Options'?e(React.Fragment,null,e(IndexScanStatus,{data}),e(IndexOrderFlowPanel)):null,
     active==='Scanner'?e(ScannerPanel,{onAnalyse:symbol=>{select('Analyse');onSearch(symbol);}}):null,
     active==='Pre-Market 8 AM'?e(React.Fragment,null,e(PremarketWatch,{data}),e(PremarketFollowthrough)):null,

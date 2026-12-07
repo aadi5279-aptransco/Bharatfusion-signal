@@ -253,6 +253,14 @@ def run():
                 page.get_by_text('Download model experiment',exact=True).click()
             experiment=json.loads(lab_file.value.path().read_text())['experiment']
             assert experiment['model'] is None and experiment['research_dates'] and not experiment['holdout_evaluated']
+            page.get_by_text('Shared portfolio · cash and F&O',exact=True).click()
+            page.get_by_role('button',name='Run shared portfolio').click()
+            expect(page.get_by_role('heading',name='SOURCE REVIEW')).to_be_visible(timeout=30000)
+            with page.expect_download() as portfolio_file:
+                page.get_by_text('Download model experiment',exact=True).click()
+            portfolio=json.loads(portfolio_file.value.path().read_text())['experiment']
+            assert portfolio['book_version'] and portfolio['model'] is None
+            assert portfolio['frames']==['5m','15m','1h'] and any('uncovered' in b for b in portfolio['blockers'])
             before=(archives.call_count,benchmark_sources.call_count,svc.broker.history.call_count)
             svc.broker.history.assert_called_once()
             page.reload()

@@ -73,6 +73,9 @@ def register(app,service,local):
     program=Program(service,root)
     lab=Lab(root)
     jobs=ValidationJobs(lab.run)
+    from insights.alpha.book_sources import PortfolioLab, choose, mapping_status, register_calendar, register_mapping
+    portfolio=PortfolioLab(lab,corpus,root)
+    portfolio_jobs=ValidationJobs(portfolio.run,select=choose)
     from insights.alpha.contract_replay import study as contract_study
     contract_jobs=ValidationJobs(lambda key,progress:contract_study(root,key,progress),select=lambda key:key)
     api=Blueprint('model_lab',__name__,url_prefix='/api/v1/market-insights/research/lab')
@@ -108,9 +111,12 @@ def register(app,service,local):
                     state['fallback_reason']=str(exc)
             from insights.service import _holiday_set
             year=datetime.now(IST).year
+            enabled=program.enabled()
             return jsonify(saved=lab.store.current_index(include_history=True),history=corpus.status(),
-                program=program.enabled(),calendar_available=year in lab.registry.calendars(year,_holiday_set()),
-                recent_research=lab.registry.records(('INGEST','RETRAIN','DELAYED'),limit=5),active_job=jobs.current(),**state)
+                program=enabled,mappings=mapping_status(lab.registry,enabled,f,datetime.now(IST)),
+                calendar_available=year in lab.registry.calendars(year,_holiday_set()),
+                recent_research=lab.registry.records(('INGEST','RETRAIN','DELAYED'),limit=5),active_job=jobs.current(),
+                portfolio_job=portfolio_jobs.current(),**state)
         data=request.get_json(silent=True)
         if not isinstance(data,dict) or set(data)!={'reports'}:
             raise ValueError('Select verified report receipts.')
@@ -124,6 +130,32 @@ def register(app,service,local):
         state=jobs.get(key)
         return jsonify(state) if state else (jsonify(error='Reopen the saved experiment or start the job again.'),404)
 
+    @api.post('/portfolio')
+    def portfolio_experiment():
+        try:
+            return jsonify(portfolio_jobs.submit(request.get_json(silent=True))),202
+        except ValidationBusy as exc:
+            return jsonify(error=str(exc)),409
+
+    @api.get('/portfolio/jobs/<key>')
+    def portfolio_progress(key):
+        state=portfolio_jobs.get(key)
+        return jsonify(state) if state else (jsonify(error='Reopen your saved portfolio experiment.'),404)
+
+    @api.post('/portfolio/<key>/mapping')
+    def portfolio_mapping(key):
+        try:
+            return jsonify(register_mapping(lab.registry,key,request.get_json(silent=True),datetime.now(IST),clock=lambda:datetime.now(IST)))
+        except (KeyError,TypeError,AttributeError) as exc:
+            raise ValueError('Check the contract, dated rules and source fields in the mapping file.') from exc
+
+    @api.post('/portfolio/calendar')
+    def portfolio_calendar():
+        try:
+            return jsonify(register_calendar(lab.registry,request.get_json(silent=True),datetime.now(IST)))
+        except (KeyError,TypeError,AttributeError) as exc:
+            raise ValueError('Check the dated calendar fields and source.') from exc
+
     @api.get('/<study>/<key>')
     def read(study,key):
         return jsonify(export_type='ALPHA_EXPERIMENT',experiment=lab.store.read_receipt(study,key))
@@ -134,13 +166,16 @@ def register(app,service,local):
             raise ValueError('Choose a saved model receipt.')
         if request.get_json(silent=True)!={}:
             raise ValueError('This action accepts only the saved receipt.')
+        def current():
+            record=lab.store.read_receipt(study,key)
+            return portfolio.current(record) if record.get('book_version') else lab.current(study,key)
         if action in ('enrol','pause'):
-            r=lab.current(study,key) if action=='enrol' else lab.store.read_receipt(study,key)
+            r=current() if action=='enrol' else lab.store.read_receipt(study,key)
             return jsonify(program.switch(r,datetime.now(IST),action=='enrol'))
         if action=='freeze':
-            return jsonify(lab.registry.freeze(lab.current(study,key),datetime.now(IST)))
+            return jsonify(lab.registry.freeze(current(),datetime.now(IST)))
         if action=='promote':
-            lab.current(study,key)
+            current()
             return jsonify(champion=lab.registry.change(key,datetime.now(IST)))
         if action=='rollback':
             return jsonify(champion=lab.registry.change(key,datetime.now(IST),rollback=True))

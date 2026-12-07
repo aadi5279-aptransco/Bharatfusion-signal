@@ -17,6 +17,11 @@ const examples={
     volume_unit:'UNITS',opening:'09:15',session_close:'HH:MM',exit_by:'HH:MM',lower:'ENTER_PRICE',upper:'ENTER_PRICE',
     margin_buy_per_lot:'ENTER_RUPEES',margin_sell_per_lot:'ENTER_RUPEES',capital:'ENTER_PAPER_CAPITAL',eligible:'ENTER_TRUE_OR_FALSE',fees}}
 };
+examples.mapping={date:'YYYY-MM-DD',instrument:{id:'FIXED_DHAN_SECURITY_ID',symbol:'EXACT_CONTRACT_NAME',
+  segment:'NSE_FNO',ticker:'UNDERLYING_TICKER',underlying:'UNDERLYING_ID',instrument:'OPTIDX',strike:'NUMERIC_STRIKE',
+  side:'CE',expiry:'YYYY-MM-DD',listed_from:'YYYY-MM-DD',listed_until:'YYYY-MM-DD',known_at:stamp,source:url,source_hash:hash},
+  rules:{...examples.contract.rules,capital:1000000}};
+examples.calendar={year:'CALENDAR_YEAR',holidays:['YYYY-MM-DD'],published_at:stamp,source:url,source_hash:hash};
 export function Template({kind,label}){
  return h('a',{href:'data:application/json;charset=utf-8,'+encodeURIComponent(JSON.stringify(examples[kind],null,2)),
    download:kind+'-template.json'},label||'Download JSON template');

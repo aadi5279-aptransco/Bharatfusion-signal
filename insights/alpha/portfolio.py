@@ -16,13 +16,13 @@ def risk_size(model,p,price,atr,volume,lot,capital,risk_cap,max_participation):
 
 
 def conflict(item,open_positions,capital,policy):
-    notional=item['price']*item['quantity']
+    notional=item.get('margin',item['price']*item['quantity'])
     risk=item['atr']*item['quantity']
     if item['quantity']<1 or risk>capital*policy.trade_risk_pct:
         return 'Per-trade risk or capacity limit'
     if len(open_positions)>=policy.max_positions:
         return 'Concurrent position limit'
-    if sum(p['price']*p['quantity'] for p in open_positions)+notional>capital:
+    if sum(p.get('margin',p['price']*p['quantity']) for p in open_positions)+notional>capital:
         return 'Capital allocated'
     sector=item.get('sector') or 'Unverified'
     group=[p for p in open_positions if (p.get('sector') or 'Unverified')==sector]

@@ -93,6 +93,8 @@ class Registry:
                     holdout_start=start.isoformat(),paper_start=(start+timedelta(days=42)).isoformat(),
                     paper_end=(start+timedelta(days=105)).isoformat(),code_hash=report['code_hash'],
                     data_hash=report['data_hash'],policy=report['policy'],securities=report['securities'])
+        if report.get('book_version'):
+            record.update(book_version=report['book_version'],frames=report['frames'])
         with self.transaction() as db:
             existing=db.execute("SELECT body FROM ledger WHERE kind='FROZEN' AND model=?",(key,)).fetchone()
             if existing:
@@ -165,6 +167,7 @@ class Registry:
                 if outcome['status']=='RESOLVED':
                     rows.append(dict(day=event['day'],isin=r['isin'],ticker=r.get('ticker',r['isin']),
                                      direction=r.get('direction'),model=event['model'],phase=event['body']['phase'],
+                                     instrument=r.get('instrument'),timeframes=r.get('timeframes',['5m']),
                                      slot=r['slot'],entry=outcome['entry'],stop=outcome['stop'],target=outcome['target'],
                                      exit=outcome['exit'],outcome=outcome['outcome'],net_r=outcome['net_r']))
         return sorted(rows,key=lambda r:(r['slot'],r['isin']),reverse=True)[:200]
@@ -174,6 +177,7 @@ class Registry:
         from insights.alpha.model_lab import code_hash
         from insights.alpha.readiness import timestamp
         from insights.alpha.outcome_replay import LABELS
+        from patterns.math import rounded
         changes=self.records(('PROMOTED','ROLLBACK'),limit=1)
         key=changes[0]['body']['to'] if changes else None
         result=dict(status='RULES_ONLY',model=key,items=[])
@@ -196,9 +200,23 @@ class Registry:
             d=b['decision']
             if not d or d['quantity']<=0 or not d['estimate']['take'] or d['estimate']['score_r']<=0:
                 continue
-            result['items'].append(dict(symbol=b['instrument']['ticker'],isin=b['isin'],direction=d['raw']['direction'],
-                known=b['slot'],fill=b['fill'],timeframe='5m',patterns=d['raw']['patterns'],rule_score=d['raw']['rule_score'],
-                quantity=d['quantity'],size_reason=d.get('size_reason','Risk and liquidity limits'),
+            item=b['instrument']
+            derivative=item.get('instrument','EQUITY')!='EQUITY'
+            levels=None
+            rules=b.get('notice',{}).get('rules') or b.get('notice',{}).get('master',{})
+            tick=rules.get('tick')
+            if tick and d.get('close'):
+                sign=1 if d['raw']['direction']=='BUY' else -1
+                price=d['close']
+                stop=rounded(price-sign*d['atr']*LABELS.stop_atr,tick,sign<0)
+                t1=rounded(price+sign*d['atr']*LABELS.target_atr,tick,sign>0)
+                t2=rounded(price+sign*2*d['atr'],tick,sign>0)
+                if min(stop,t1,t2)>0:
+                    levels=dict(reference=price,stop=stop,target1=t1,target2=t2)
+            result['items'].append(dict(symbol=item['symbol'] if derivative else item['ticker'],isin=b['isin'],direction=d['raw']['direction'],
+                instrument=item,tab=('index-options' if item['instrument'].endswith('IDX') else 'fo-stocks') if derivative else 'intraday',
+                known=b['slot'],fill=b['fill'],timeframe=' + '.join(d['raw'].get('timeframes',['5m'])),patterns=d['raw']['patterns'],rule_score=d['raw']['rule_score'],
+                quantity=d['quantity'],indicative_levels=levels,size_reason=d.get('size_reason','Risk and liquidity limits'),
                 stop_distance=d['atr']*LABELS.stop_atr,target_distance=d['atr']*LABELS.target_atr,estimate=d['estimate']))
         result['items'].sort(key=lambda r:(-r['estimate']['score_r'],r['isin']))
         result['status']='RANKED' if result['items'] else 'NO_QUALIFYING_SETUP' if seen else 'AWAITING_FRESH_OBSERVATION'

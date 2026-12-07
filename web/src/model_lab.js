@@ -9,6 +9,7 @@ const pause=ms=>new Promise(resolve=>setTimeout(resolve,ms));
 export default function ModelLab({request,selected}){
   const [opened,setOpen]=useState(false),[catalog,setCatalog]=useState(null),[report,setReport]=useState(null);
   const [message,setMessage]=useState(''),[busy,setBusy]=useState(false);
+  const [plan,setPlan]=useState(''),[frames,setFrames]=useState(['5m','15m','1h']);
   const alive=useRef(true),lock=useRef(false);
   useEffect(()=>{alive.current=true;return()=>{alive.current=false;};},[]);
   async function reload(){
@@ -20,11 +21,11 @@ export default function ModelLab({request,selected}){
     const r=await request('lab/'+study+'/'+key);
     if(alive.current)setReport(r.experiment);
   }
-  async function watch(job){
+  async function watch(job,portfolio=false){
     while(alive.current && job.status==='RUNNING'){
       setMessage(job.stage);await pause(1000);
       if(!alive.current)return;
-      job=await request('lab/jobs/'+job.job_id);
+      job=await request((portfolio?'lab/portfolio/jobs/':'lab/jobs/')+job.job_id);
     }
     if(!alive.current)return;
     if(job.status==='FAILED')throw Error(job.error);
@@ -37,7 +38,13 @@ export default function ModelLab({request,selected}){
     try{await fn();}catch(e){if(alive.current)setMessage(e.message);}
     finally{lock.current=false;if(alive.current)setBusy(false);}
   }
-  function refresh(){return act(async()=>{const c=await reload();if(c.active_job)await watch(c.active_job);});}
+  function refresh(){return act(async()=>{const c=await reload();if(c.portfolio_job)await watch(c.portfolio_job,true);else if(c.active_job)await watch(c.active_job);});}
+  function upload(label,kind,path){
+    return h('p',null,h(Template,{kind,label:'Download '+label.toLowerCase()+' template'}),' ',h('label',null,label+' ',h('input',{type:'file',accept:'.json',disabled:busy,onChange:e=>{
+      const file=e.target.files[0];if(!file)return;act(async()=>{if(file.size>65536)throw Error('Choose a JSON file under 64 KB.');
+        const r=await request(path,JSON.parse(await file.text()));await reload();setMessage(words(r.status)+(r.date?' · '+r.date+' · '+r.sleeve:''));});
+    }})));
+  }
   function change(action){
     return act(async()=>{await request('lab/'+report.report_id+'/'+report.receipt_id+'/'+action,{});await reload();});
   }
@@ -58,6 +65,22 @@ export default function ModelLab({request,selected}){
         })},'Run model experiment'),
         h('button',{disabled:busy,onClick:refresh},'Refresh model status')),
       h('p',{role:'status'},message),
+      h('details',null,h('summary',null,'Shared portfolio · cash and F&O'),
+        h('p',null,'Use the selected cash reports above and optionally add a fixed-contract plan. All setups share ₹10 lakh of paper capital. Entries and exits use five-minute trades within the dated session.'),
+        h('label',null,'Fixed-contract history ',h('select',{value:plan,disabled:busy,onChange:e=>setPlan(e.target.value)},
+          h('option',{value:''},'Cash reports only'),...(catalog?.history||[]).filter(r=>r.fixed_contracts).map(r=>h('option',{key:r.id,value:r.id},r.id.slice(0,12)+' · '+r.status)))),
+        h('fieldset',null,h('legend',null,'Chart intervals'),...['5m','15m','1h','daily','weekly','monthly'].map(f=>h('button',{type:'button',key:f,disabled:busy,'aria-pressed':frames.includes(f),
+          onClick:()=>setFrames(frames.includes(f)?frames.filter(x=>x!==f):[...frames,f])},(frames.includes(f)?'✓ ':'')+f))),
+        h('button',{disabled:busy||!frames.length||(!plan&&!selected.length)||selected.some(r=>!r.stress_id),onClick:()=>act(async()=>{
+          const reports=selected.map(r=>({report_id:r.report_id,stress_id:r.stress_id}));
+          await watch(await request('lab/portfolio',{reports,plan:plan||null,frames}),true);
+        })},'Run shared portfolio'),
+        upload('Dated exchange calendar','calendar','lab/portfolio/calendar'),
+        ...[...new Set([catalog?.program,active].filter(r=>r?.book_version&&Object.values(r.securities).some(i=>i.segment==='NSE_FNO')).map(r=>r.receipt))].map(k=>
+          h('div',{key:k},h('p',null,'File the exact eligible contract before 09:15 IST for portfolio '+k.slice(0,10)+'.'),
+            catalog.mappings?.[k]&&h('p',null,catalog.mappings[k].day+' · '+(catalog.mappings[k].missing.length?
+              (catalog.mappings[k].deadline_passed?'Deadline passed for ':'Awaiting ')+catalog.mappings[k].missing.join(', '):'All contract mappings recorded.')),
+            upload('Pre-open contract mapping','mapping','lab/portfolio/'+k+'/mapping')))),
       list.length>0&&h('label',null,'Saved experiment ',h('select',{value:report?.receipt_id||'',disabled:busy,onChange:e=>{
         const r=list.find(x=>x.receipt_id===e.target.value);if(r)act(()=>read(r.report_id,r.receipt_id));
       }},h('option',{value:''},'Choose a result'),...list.map(r=>h('option',{key:r.receipt_id,value:r.receipt_id},r.session_date+' · '+r.receipt_id.slice(0,10))))),
@@ -72,12 +95,12 @@ export default function ModelLab({request,selected}){
         h('p',null,h('a',{href:reportUrl,download:'alpha-'+report.receipt_id.slice(0,8)+'.json'},'Download model experiment')),
         catalog?.program?.receipt===report.receipt_id?
           h('button',{disabled:busy,onClick:()=>change('pause')},'Pause after-close research'):
-          h('button',{disabled:busy,onClick:()=>change('enrol')},'Enable after-close research for these stocks'),
+          h('button',{disabled:busy,onClick:()=>change('enrol')},report.book_version?'Enable after-close portfolio research':'Enable after-close research for these stocks'),
         report.status==='READY_FOR_FORWARD'&&h('button',{disabled:busy,onClick:()=>change('freeze')},'Freeze for forward observation'),
         report.receipt_id===active?.receipt&&f?.eligible&&h('button',{disabled:busy,onClick:()=>change('promote')},'Promote evaluated model'),
         report.receipt_id===catalog?.champion&&h('button',{disabled:busy,onClick:()=>change('rollback')},'Roll back model')),
       catalog?.calendar_available===false&&(catalog.program||active)&&h('p',{role:'status'},'The research scheduler is waiting for the current exchange holiday file. Check INSIGHTS_HOLIDAY_FILE in your application settings.'),
-      (catalog?.recent_research||[]).map(r=>h('p',{key:r.id},r.day+' · '+(r.kind==='INGEST'?'Dhan history archived':r.kind==='DELAYED'?r.body.stage+' delayed · '+r.body.reason:words(r.body.status)))),
+      (catalog?.recent_research||[]).map(r=>h('p',{key:r.id},r.day+' · '+(r.kind==='INGEST'?words(r.body.chunks?.status||'Dhan history archived'):r.kind==='DELAYED'?r.body.stage+' delayed · '+r.body.reason:words(r.body.status)))),
       h('h4',null,'Forward observation'),
       h('p',null,active?'Holdout starts '+active.holdout_start+' · Paper starts '+active.paper_start+' · Paper ends '+active.paper_end:'No frozen candidate. Live tabs use the deterministic strategies.'),
       catalog?.fallback_reason&&h('p',null,catalog.fallback_reason),
