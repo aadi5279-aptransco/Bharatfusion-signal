@@ -22,11 +22,11 @@ def install(source, target):
         files+=sorted(p for p in (source/'patterns').rglob('*') if p.suffix in ('.py','.json','.md'))
     files.append(source/'tools'/'install_fii_holdings_update.py')
     files.append(source/'run_insights.py')
-    for name in ('UPDATE_PHASE4.bat','PHASE4_CHECK.bat','PHASE4_TABS.md','tools/benchmark_phase4_scanner.py','PHASE0_CHECK.bat','PHASE0_DATA_CONTRACT.md','PHASE2_CHECK.bat','PHASE2_PATTERNS.md','PHASE3_CHECK.bat','PHASE3_MODEL_LAB.md','requirements-phase3.txt','PHASE3_RESEARCH.md','PHASE3B_DATASETS.md','PHASE3D_REPAIR.md','PHASE3D_SESSION_FIX.md','PHASE3E_WORKBENCH.md'):
+    for name in ('UPDATE_AI_DASHBOARD.bat','insights/ai_dashboard/LICENSE.txt','UPDATE_PHASE4.bat','PHASE4_CHECK.bat','PHASE4_TABS.md','tools/benchmark_phase4_scanner.py','PHASE0_CHECK.bat','PHASE0_DATA_CONTRACT.md','PHASE2_CHECK.bat','PHASE2_PATTERNS.md','PHASE3_CHECK.bat','PHASE3_MODEL_LAB.md','requirements-phase3.txt','PHASE3_RESEARCH.md','PHASE3B_DATASETS.md','PHASE3D_REPAIR.md','PHASE3D_SESSION_FIX.md','PHASE3E_WORKBENCH.md'):
         if (source/name).is_file():files.append(source/name)
     scheduler_test=source/'tests'/'test_staged_scheduler.py'
     if scheduler_test.is_file():files.append(scheduler_test)
-    files+=sorted(p for p in (source/'web'/'src').rglob('*') if p.suffix in ('.js','.css'))
+    files+=sorted(p for p in (source/'web'/'src').rglob('*') if p.suffix in ('.js','.jsx','.css'))
     # A locally customized manifest keeps its own dependency resolution.
     lockfile=source/'web'/'package-lock.json'
     if lockfile.is_file():

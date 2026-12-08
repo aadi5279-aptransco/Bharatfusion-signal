@@ -82,6 +82,8 @@ def create_app(service=None):
     register_validation(app,service,research_local)
     from insights.alpha.lab_api import register as register_model_lab
     register_model_lab(app,service,research_local)
+    from insights.ai_dashboard.api import register as register_ai_dashboard
+    register_ai_dashboard(app,service,research_local)
     from insights.tab_api import register as register_tabs,describe
     register_tabs(app,service,research_local)
     def with_evidence(tab,data):

@@ -40,7 +40,7 @@ jobs:
           Set-Content (Join-Path $target 'local-install-marker.txt') 'existing installation'
           python -m venv --system-site-packages (Join-Path $target '.venv')
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          & (Join-Path $source 'UPDATE_PHASE4.bat') $target
+          & (Join-Path $source 'UPDATE_AI_DASHBOARD.bat') $target
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           if (!(Test-Path (Join-Path $target 'web/dist/index.html'))) { throw 'Missing production interface' }
           if ((Get-Content (Join-Path $target 'local-install-marker.txt')) -ne 'existing installation') { throw 'Local data changed' }
@@ -84,6 +84,7 @@ jobs:
           python -m pip install -r requirements-insights.txt -r requirements-orderflow.txt -r requirements-phase3.txt playwright
           python tests/browser_price_review.py
           python tests/browser_phase4_tabs.py
+          python tests/browser_ai_dashboard.py
 
 
   public-nse-archives:

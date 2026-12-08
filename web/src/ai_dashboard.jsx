@@ -1,0 +1,246 @@
+import React, {useEffect, useRef, useState} from 'react';
+import {CandlestickSeries, LineSeries, createChart, createSeriesMarkers} from 'lightweight-charts';
+import './ai_dashboard.css';
+
+const ROOT = '/api/v1/market-insights/ai-dashboard/';
+const panes = ['Smart Money', 'Sector Map', 'Stock Research', 'Swing Lab'];
+const nifty = ['NIFTY', 'BANKNIFTY', 'SENSEX'];
+const num = v => Number.isFinite(v) ? v.toLocaleString('en-IN', {maximumFractionDigits: 2}) : '—';
+const percent = v => Number.isFinite(v) ? (v > 0 ? '+' : '') + num(v) + '%' : '—';
+const price = v => Number.isFinite(v) ? '₹' + num(v) : '—';
+const date = s => s ? new Date(s).toLocaleString('en-IN', {timeZone:'Asia/Kolkata', dateStyle:'medium', timeStyle:'short'}) + ' IST' : '—';
+const query = values => new URLSearchParams(values).toString();
+
+async function call(path, options = {}) {
+  const response = await fetch(ROOT + path, {cache:'no-store', ...options});
+  const body = await response.json();
+  if (!response.ok) throw new Error(body.error || 'Request failed (' + response.status + ')');
+  return body;
+}
+
+function useData(path, interval = 0) {
+  const [state, setState] = useState({}), [revision, setRevision] = useState(0);
+  useEffect(() => {
+    if (!path) return;
+    const abort = new AbortController();
+    let timer;
+    const load = async () => {
+      setState(old => old.path === path ? {...old, loading:true} : {path, loading:true});
+      try {
+        const data = await call(path, {signal:abort.signal});
+        if (!abort.signal.aborted) setState({path, data});
+      } catch (err) {
+        if (!abort.signal.aborted) setState(old => ({...old, path, error:err.message, loading:false}));
+      } finally {
+        if (interval && !abort.signal.aborted) timer = setTimeout(load, interval);
+      }
+    };
+    load();
+    return () => {abort.abort(); clearTimeout(timer);};
+  }, [path, interval, revision]);
+  return {...(path && state.path === path ? state : {loading:!!path}), refresh:() => setRevision(x => x+1)};
+}
+
+function State({source}) {
+  if (source.error) return <p role="alert" className="ai-warning">{source.error} <button onClick={source.refresh}>Retry</button></p>;
+  if (source.data?.warning) return <p role="status" className="ai-warning">{source.data.warning} · Showing the saved observation.</p>;
+  return source.loading && !source.data ? <p role="status" className="muted">Loading data…</p> : null;
+}
+
+function Source({data}) {
+  if (!data) return null;
+  return <p className="ai-source">{data.source} · Source time {data.as_of || 'unavailable'} · Retrieved {date(data.fetched)}</p>;
+}
+
+function Grid({headers, rows, empty='No qualifying observations.'}) {
+  return rows.length ? <div className="ai-grid"><table><thead><tr>{headers.map(h=><th key={h}>{h}</th>)}</tr></thead>
+    <tbody>{rows.map((cells,i)=><tr key={i}>{cells.map((v,j)=><td key={j}>{v ?? '—'}</td>)}</tr>)}</tbody></table></div> : <p className="muted">{empty}</p>;
+}
+
+function Select({label, value, onChange, options}) {
+  return <label>{label}<select value={value} onChange={e=>onChange(e.target.value)}>{options.map(([k, v])=><option key={k} value={k}>{v}</option>)}</select></label>;
+}
+
+function Ticker({initial, onSubmit, label='Open chart', stockOnly=false}) {
+  const [text, setText] = useState(initial);
+  useEffect(()=>setText(initial),[initial]);
+  return <form className="ai-controls" onSubmit={e=>{e.preventDefault(); if(text.trim()) onSubmit(text.trim().toUpperCase());}}>
+    <label>{stockOnly?'Stock symbol':'Stock or index symbol'}<input required maxLength={25} value={text} onChange={e=>setText(e.target.value)} placeholder="RELIANCE"/></label>
+    <button type="submit">{label}</button></form>;
+}
+
+function StockButton({ticker,onClick}) {
+  return <button className="ai-link" onClick={()=>onClick(ticker)}>{ticker}</button>;
+}
+
+function Movers({rows,open}) {
+  const positive=rows.filter(x=>x.from_open>0).slice(0,4);
+  const negative=rows.filter(x=>x.from_open<0).slice(-4).reverse();
+  const scale=Math.max(0.01,...positive.concat(negative).map(s=>Math.abs(s.from_open)));
+  return <div className="ai-two ai-movers">{[['Strongest from open',positive],['Weakest from open',negative]].map(([title,stocks])=>
+    <div key={title}><h4>{title}</h4>{stocks.length?stocks.map(s=><button key={s.symbol} onClick={()=>open(s.symbol)}>
+      <span>{s.symbol}</span><i aria-hidden="true" style={{width:Math.abs(s.from_open)/scale*100+'%',background:s.from_open>0?'var(--green)':'var(--red)'}}/><b>{percent(s.from_open)}</b>
+    </button>):<p className="muted">No stocks on this side.</p>}</div>)}</div>;
+}
+
+function SmartMoney({open}) {
+  const tape=useData('smart-money',60000), indices=useData('indices',60000);
+  const [group,setGroup]=useState('All sectors'), [filter,setFilter]=useState(''), [direction,setDirection]=useState('Strongest first');
+  const data=tape.data, all=data?.rows || [];
+  const rows=all.filter(x=>(group==='All sectors'||x.sector===group) && (x.symbol+' '+x.name).toUpperCase().includes(filter.trim().toUpperCase()));
+  if(direction==='Weakest first') rows.reverse();
+  return <>
+    <div className="ai-header"><div><h2>Smart Money</h2><p>F&O stocks ranked by their move from the session open.</p></div><button onClick={()=>{tape.refresh(); indices.refresh();}}>Refresh quotes</button></div>
+    <div className="ai-metrics">{nifty.map(n=>{const item=indices.data?.tiles?.[n];
+      return <button key={n} onClick={()=>open(n)}>{n}<strong>{num(item?.last)}</strong><small>{item?.as_of?percent(item.today)+' · '+date(item.as_of):'Quote unavailable'}</small>{item?.warning&&<small>{item.warning}</small>}</button>;})}</div>
+    <State source={indices}/><State source={tape}/>{data && <>
+      <div className="ai-breadth"><b>{data.covered} ranked / {data.quoted} quoted</b><span className="ai-up">{data.up} above open</span><span className="ai-down">{data.down} below open</span><span>{data.flat} flat</span></div>
+      <Movers rows={all} open={open}/>
+      <div className="ai-controls"><label>Filter stocks<input value={filter} onChange={e=>setFilter(e.target.value)}/></label>
+        <Select label="Sector" value={group} onChange={setGroup} options={['All sectors',...new Set(all.map(x=>x.sector))].map(x=>[x,x])}/>
+        <Select label="Rank" value={direction} onChange={setDirection} options={['Strongest first','Weakest first'].map(x=>[x,x])}/></div>
+      <Grid headers={['Stock','Sector','Price','From open','From previous close','Turnover (₹ cr)']} rows={rows.map(x=>[<StockButton ticker={x.symbol} onClick={open}/>, x.sector,price(x.last),percent(x.from_open),percent(x.change),num(x.turnover_cr)])}/>
+      <Source data={data}/></>}
+  </>;
+}
+
+function Sectors({open}) {
+  const feed=useData('sectors',60000), [h,setH]=useState('today'), [selected,setSelected]=useState('');
+  const detail=useData(selected?'sector?'+query({index:selected}):null,60000), rows=[...(feed.data?.rows||[])].sort((a,b)=>(b[h+'_relative']??-Infinity)-(a[h+'_relative']??-Infinity));
+  return <><div className="ai-header"><div><h2>Sector Map</h2><p>Sector returns and their percentage-point lead or lag versus Nifty 50.</p></div>
+    <Select label="Horizon" value={h} onChange={setH} options={[['today','Today'],['week','One week'],['month','One month']]}/></div>
+    <State source={feed}/>{feed.data && <><p>Nifty 50 benchmark <strong>{percent(feed.data.nifty[h])}</strong></p>
+    <div className="ai-sector-map">{rows.map(s=><button key={s.index} aria-pressed={selected===s.index} className={s[h+'_relative']>0?'ahead':s[h+'_relative']<0?'behind':''} onClick={()=>setSelected(s.index)}>
+      <b>{s.name}</b><strong>{percent(s[h])}</strong><small>{num(s[h+'_relative'])} pp vs Nifty</small></button>)}</div><Source data={feed.data}/></>}
+    {selected && <><h3>{selected} constituents</h3><State source={detail}/>{detail.data &&
+      <Grid headers={['Stock','Company','Price','Session change']} rows={detail.data.rows.map(x=>[<StockButton ticker={x.symbol} onClick={open}/>,x.name,price(x.last),percent(x.change)])}/>}</>}
+  </>;
+}
+
+function CandleChart({data,layers,showTrades}) {
+  const ref=useRef(null);
+  useEffect(()=>{
+    if(!ref.current || !data?.candles?.length) return;
+    const style=getComputedStyle(ref.current), chart=createChart(ref.current,{autoSize:true,height:320,
+      layout:{background:{color:style.getPropertyValue('--panel').trim()},textColor:style.getPropertyValue('--muted').trim()},
+      grid:{vertLines:{visible:false},horzLines:{color:style.getPropertyValue('--line').trim()}},
+      localization:{timeFormatter:t=>date(t*1000)},timeScale:{timeVisible:data.timeframe!=='1d',tickMarkFormatter:t=>new Date(t*1000).toLocaleString('en-IN',
+        data.timeframe==='1d'?{timeZone:'Asia/Kolkata',day:'numeric',month:'short'}:{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',hour12:false})}});
+    const bars=chart.addSeries(CandlestickSeries,{upColor:'#159879',downColor:'#dd5265',borderVisible:false,wickUpColor:'#159879',wickDownColor:'#dd5265'});
+    bars.setData(data.candles);
+    const overlay=data.read?.chart, marks=[], shown=new Set(data.candles.map(b=>b.time));
+    if(layers && overlay) {
+      (overlay.events||[]).filter(v=>shown.has(v.time)).forEach(v=>marks.push({time:v.time,position:v.dir==='bull'?'belowBar':'aboveBar',shape:'circle',color:v.dir==='bull'?'#16876e':'#d14f67',text:v.type}));
+      for(const [collection,name,color] of [[overlay.obs,'OB','#9771c2'],[overlay.fvgs,'FVG','#be8937']]){
+        for(const zone of (collection||[]).slice(-3)){
+          const begin=zone.confirmed??zone.time, end=data.candles.at(-1).time;
+          if(begin>=end || !shown.has(begin)) continue;
+          for(const edge of ['lo','hi']){
+            const line=chart.addSeries(LineSeries,{color,lineWidth:1,lineStyle:2,title:name,lastValueVisible:false,priceLineVisible:false});
+            line.setData([{time:begin,value:zone[edge]},{time:end,value:zone[edge]}]);
+          }
+        }
+      }
+      if(overlay.vwap?.length) chart.addSeries(LineSeries,{color:'#4688bb',lineWidth:1,title:'VWAP',priceLineVisible:false}).setData(overlay.vwap);
+    }
+    if(showTrades && data.timeframe==='1d') {
+      const dates=new Map(data.candles.map(b=>[new Date(b.time*1000+19800000).toISOString().slice(0,10),b.time]));
+      const trades=data.trades||[];
+      trades.slice(-4).forEach(t=>{
+        const start=dates.get(t.date),end=dates.get(t.end);
+        if(!start||!end||end<=start) return;
+        for(const [field,color] of [['stop','#cf6373'],['t1','#418c73'],['t2','#36765f']]){
+          const line=chart.addSeries(LineSeries,{color,lineWidth:1,lineStyle:2,lastValueVisible:false,priceLineVisible:false});
+          line.setData([{time:start,value:t[field]},{time:end,value:t[field]}]);
+        }
+      });
+      trades.forEach(t=>{
+        if(dates.has(t.date)) marks.push({time:dates.get(t.date),position:'belowBar',shape:'arrowUp',color:'#159879',text:'Fill '+num(t.entry)});
+        if(dates.has(t.end)) marks.push({time:dates.get(t.end),position:'aboveBar',shape:'arrowDown',color:'#987546',text:'Exit '+num(t.exit)});
+      });
+    }
+    if(marks.length) createSeriesMarkers(bars,marks.sort((a,b)=>a.time-b.time));
+    chart.timeScale().fitContent();
+    return ()=>chart.remove();
+  },[data,layers,showTrades]);
+  return <div className="ai-chart" ref={ref} role="img" aria-label={'Completed candlesticks for '+data.symbol}/>;
+}
+
+function Plans({rows,indexPoints=false}) {
+  const unit=indexPoints?v=>num(v)+' pts':price;
+  return <Grid headers={['Stock','Strategy','State','Entry reference','T1 (2R)','T2 (3R)','Stop','Reason / entry condition']}
+    rows={rows.map(x=>[x.symbol,x.strategy,x.state,unit(x.entry),unit(x.t1),unit(x.t2),unit(x.stop),x.basis])} empty="No setup met the rules on the last completed bar."/>;
+}
+
+function Company({ticker}) {
+  const report=useData('research?'+query({symbol:ticker}));const d=report.data;
+  return <><h3>Company research</h3><State source={report}/>{d && <>
+    <h4>{d.name}</h4><p>{d.business}</p><p>{d.industry} · P/E {num(d.pe)} · Sector P/E {num(d.sector_pe)}</p>
+    {d.score && <details open><summary>Company rule score {num(d.score.total)} / 100 · {d.score.covered_weight}% of rubric weight available</summary>
+      <Grid headers={['Factor','Rule score / 10','Weight']} rows={Object.entries(d.score.components).map(([k,v])=>[k,num(v),d.score.weights[k]+'%'])}/></details>}
+    <Grid headers={['Quarter','Filing','Income (₹ cr)','Profit (₹ cr)','EPS (₹)']} rows={d.results.map(x=>[x.label,x.kind,num(x.income),num(x.profit),num(x.eps)])} empty="NSE quarterly filings unavailable."/>
+    <p>Debt/equity {num(d.balance?.de)} · Reported {d.balance?.as_of||'—'}</p>
+    {d.peers?.length>0 && <p>Other {d.peer_industry} constituents · {d.peers.join(', ')}</p>}
+    <div className="ai-two">{[['Strengths',d.strengths],['Risks',d.weaknesses]].map(([label,list])=><div key={label}><h4>{label}</h4>{list.length?list.map(v=><p key={v}>{v}</p>):<p className="muted">Insufficient qualifying evidence.</p>}</div>)}</div>
+    <Grid headers={['Economic driver','Exposure','3-month move']} rows={d.economy.map(v=>[v.factor,v.effect,percent(v.change)])} empty="No industry driver mapping available."/>
+    {d.news?.length>0 && <><h4>News and exchange disclosures</h4><ul>{d.news.map((n,i)=><li key={i}><a href={n.url} rel="noopener noreferrer" target="_blank">{n.title}</a></li>)}</ul></>}
+    <p className="ai-source">NSE filings and quotes · Public company, macro and news context · Retrieved {date(d.fetched)}{d.missing?.length?' · Unavailable: '+d.missing.join(', '):''}</p>
+  </>}</>;
+}
+
+function Research({ticker,setTicker}) {
+  const [tf,setTf]=useState(nifty.includes(ticker)?'5m':'1d'),[layers,setLayers]=useState(true),[past,setPast]=useState(true),[note,setNote]=useState(false);
+  const [strategy,setStrategy]=useState('VCP tightening break'),[exit,setExit]=useState('rr3_40');
+  const info=useData('lab'), feed=useData('chart?'+query({symbol:ticker,tf,strategy,exit}),tf==='1d'?0:60000);
+  const d=feed.data, rd=d?.read;
+  const select=t=>{setTicker(t);setNote(false);setTf(nifty.includes(t)?'5m':'1d');};
+  return <><h2>Stock Research</h2><Ticker initial={ticker} onSubmit={select}/>
+    <div className="ai-controls"><Select label="Timeframe" value={tf} onChange={setTf} options={['1m','5m','15m','60m','1d'].map(x=>[x,x])}/>
+    {tf==='1d' && !nifty.includes(ticker) && info.data && <><Select label="Chart strategy" value={strategy} onChange={setStrategy} options={info.data.strategies.map(x=>[x,x])}/><Select label="Chart exit" value={exit} onChange={setExit} options={Object.entries(info.data.exits)}/></>}
+    <label className="ai-check"><input type="checkbox" checked={layers} onChange={e=>setLayers(e.target.checked)}/>Structure, gaps and blocks</label>
+    {tf==='1d'&&<label className="ai-check"><input type="checkbox" checked={past} onChange={e=>setPast(e.target.checked)}/>Historical fills</label>}</div>
+    <State source={feed}/>{d && <><h3>{d.symbol} · {d.timeframe}</h3><CandleChart data={d} layers={layers} showTrades={past}/><Source data={d}/>
+      {rd && <><p>Structure <b>{rd.bias}</b> · Latest break {rd.structure?.last?.type||'—'} · ATR {num(rd.atr)} · VWAP {num(rd.vwap)}</p>
+      <p>Prior high {num(rd.liquidity?.pdh)} · Prior low {num(rd.liquidity?.pdl)} · Sweeps {rd.liquidity?.swept?.join(', ')||'None observed'}</p>
+      <details><summary>Structure events and price zones</summary><Grid headers={['Event','Time (IST)']} rows={(rd.events||[]).map(x=>[x.text,x.time])}/>
+        <Grid headers={['Zone','Direction','Low','High']} rows={[...(rd.order_blocks||[]).map(x=>['Order block',x]),...(rd.fvgs||[]).map(x=>['Fair-value gap',x])].map(([label,x])=>[label,x.dir>0?'Bullish':'Bearish',price(x.lo),price(x.hi)])}/></details></>}
+      {d.strategy_note && <p className="ai-warning">{d.strategy_note}</p>}
+      {(tf==='5m'||(tf==='1d'&&!nifty.includes(ticker))) && <><h3>{nifty.includes(ticker)?'Index levels in points':'Latest rule setups'}</h3><Plans indexPoints={nifty.includes(ticker)} rows={d.signals.map(s=>({...s,symbol:ticker}))}/></>}
+      {tf==='1d' && !nifty.includes(ticker) && <details><summary>Historical fills for {strategy}</summary><Grid headers={['Entry date','Next open','Stop','T1','T2','Exit date','Exit','Net R']} rows={[...(d.trades||[])].reverse().map(t=>[t.date,price(t.entry),price(t.stop),price(t.t1),price(t.t2),t.end,price(t.exit),num(t.net_r)])}/></details>}
+    </>}{!nifty.includes(ticker) && (note?<Company ticker={ticker}/>:<button onClick={()=>setNote(true)}>Load company filings and research</button>)}</>;
+}
+
+function Lab() {
+  const [scope,setScope]=useState('symbol'),[sym,setSym]=useState('RELIANCE'),[mode,setMode]=useState('rr3_40'),[problem,setProblem]=useState(''),[submitting,setSubmitting]=useState(false);
+  const feed=useData('lab',4000), d=feed.data, job=d?.job, report=d?.report, running=job?.state==='Running';
+  async function action(cancel=false){
+    setSubmitting(true);setProblem('');
+    try{await call(cancel?'lab/cancel':'lab',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(cancel?{}:{scope,symbol:sym,exit:mode})});feed.refresh();}
+    catch(ex){setProblem(ex.message);}finally{setSubmitting(false);}
+  }
+  return <><h2>Swing Lab</h2><p>Test the 23 uploaded swing rules on up to five years of completed daily prices. Each entry uses the next available open.</p>
+    <State source={feed}/>{d && <>
+    <div className="ai-controls"><Select label="Study scope" value={scope} onChange={setScope} options={[['symbol','One stock'],['universe','Current Nifty 500 and F&O stocks']]}/>
+    {scope==='symbol'&&<label>Study symbol<input value={sym} onChange={e=>setSym(e.target.value.toUpperCase())} maxLength={25}/></label>}
+    <Select label="Exit rule" value={mode} onChange={setMode} options={Object.entries(d.exits)}/>
+    <button onClick={()=>action()} disabled={running||submitting}>Run historical study</button>{running&&<button onClick={()=>action(true)}>Cancel study</button>}</div>
+    {problem&&<p role="alert">{problem}</p>}
+    <p role="status"><b>{job.state}</b>{job.total!=null?' · '+job.processed+' / '+job.total+' stocks · '+job.failed+' unavailable':''}{running&&job.current?' · '+job.current:''} {job.error||job.storage_warning}</p>
+    <p className="ai-source">Historical simulation on current constituents. Assumed round-trip costs and slippage {num(d.cost_pct)}%. A stop takes precedence when a bar touches both the stop and target. Results are in-sample and can reflect survivorship bias.</p>
+    <details><summary>Show all {d.strategies.length} strategies</summary><p>{d.strategies.join(' · ')}</p></details>
+    {report?<><h3>Last completed study</h3><p>{report.symbol||'Nifty 500 and F&O universe'} · {d.exits[report.mode]} · {report.first} to {report.last} · {report.covered}/{report.requested} stocks · Saved {date(report.completed)}</p>
+      <Grid headers={['Strategy','Closed trades','Win rate after costs','Mean net R']} rows={report.results.map(r=>[r.strategy,r.trades,percent(r.win_pct),num(r.mean_r)])} empty="No qualifying trades closed during the available history."/>
+      <h3>Latest setup radar</h3><Plans rows={report.radar}/>
+      <details><summary>VCP performance by stock</summary><Grid headers={['Symbol','Trades','Mean net R']} rows={(report.stock_profile||[]).map(r=>[r.symbol,r.trades,num(r.mean_r)])}/></details>
+      {report.failed.length>0&&<details><summary>Stocks with unavailable data ({report.failed.length})</summary><Grid headers={['Symbol','Reason']} rows={report.failed.map(v=>[v.symbol,v.reason])}/></details>}
+    </>:<p className="muted">Your first completed study will appear here.</p>}</>}</>;
+}
+
+export default function AiDashboard(){
+  const [pane,setPane]=useState('Smart Money'),[ticker,setTicker]=useState('RELIANCE');
+  const open=s=>{setTicker(s);setPane('Stock Research');};
+  return <section className="section ai-dashboard" aria-label="AI Dash board research">
+    <nav aria-label="AI Dash board views">{panes.map(p=><button key={p} aria-pressed={p===pane} onClick={()=>setPane(p)}>{p}</button>)}</nav>
+    {pane==='Smart Money'?<SmartMoney open={open}/>:pane==='Sector Map'?<Sectors open={open}/>:pane==='Stock Research'?<Research ticker={ticker} setTicker={setTicker}/>:<Lab/>}
+  </section>;
+}
