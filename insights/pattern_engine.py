@@ -22,17 +22,18 @@ def bars_from_frame(frame, timeframe, now, holidays):
     if f.index.has_duplicates or not f.index.is_monotonic_increasing:raise ValueError('Duplicate or unordered candles')
     if not {'open','high','low','close','volume'}.issubset(f):raise ValueError('OHLCV columns missing')
     if holidays is None:raise ValueError('Configured exchange calendar required')
-    regular=lambda d:d.weekday()<5 and d not in holidays
+    regular=lambda d:d.weekday()<5 and d not in holidays and d.isoformat() not in holidays
     if timeframe in INTERVALS:
         minutes=INTERVALS[timeframe]
         closed=f.index+pd.Timedelta(minutes=minutes)
         f=f[closed<=now]
         if any(not regular(d) for d in f.index.date):raise ValueError('Non-regular session requires reviewed session data')
         result=[]
-        for t,r in f.iterrows():
+        for r in f.itertuples():
+            t=r.Index
             result.append(Bar(t.to_pydatetime(),(t+pd.Timedelta(minutes=minutes)).to_pydatetime(),
-                *(float(r[k]) for k in ('open','high','low','close','volume')),
-                circuit_locked=bool(r.get('circuit_locked',False)),eligible=bool(r.get('eligible',True))))
+                float(r.open),float(r.high),float(r.low),float(r.close),float(r.volume),
+                circuit_locked=bool(getattr(r,'circuit_locked',False)),eligible=bool(getattr(r,'eligible',True))))
         return tuple(result)
     f=f[f.index.normalize()+pd.Timedelta(hours=15,minutes=40)<=now]
     f.index=f.index.normalize()
@@ -40,13 +41,14 @@ def bars_from_frame(frame, timeframe, now, holidays):
     if any(not regular(d) for d in f.index.date):raise ValueError('Unreviewed special-session daily candle')
     if timeframe=='daily':
         return tuple(Bar(t.to_pydatetime(),(t+pd.Timedelta(hours=15,minutes=40)).to_pydatetime(),
-            *(float(r[k]) for k in ('open','high','low','close','volume')),
-            circuit_locked=bool(r.get('circuit_locked',False)),eligible=bool(r.get('eligible',True))) for t,r in f.iterrows())
+            float(r.open),float(r.high),float(r.low),float(r.close),float(r.volume),
+            circuit_locked=bool(getattr(r,'circuit_locked',False)),eligible=bool(getattr(r,'eligible',True))) for r in f.itertuples() for t in (r.Index,))
     # Explicit start/end buckets. A weekly bar is released only after Sunday,
     # a monthly bar only after calendar month-end. This conservatively avoids
     # guessing a special session during the remainder of the period.
     groups={}
-    for t,r in f.iterrows():
+    for r in f.itertuples():
+        t=r.Index
         start=t-pd.Timedelta(days=t.weekday()) if timeframe=='weekly' else t.replace(day=1)
         groups.setdefault(start,[]).append((t,r))
     result=[]
@@ -58,7 +60,7 @@ def bars_from_frame(frame, timeframe, now, holidays):
         rs=[r for t,r in rows]
         result.append(Bar(start.to_pydatetime(),end.to_pydatetime(),float(rs[0].open),
             max(float(r.high) for r in rs),min(float(r.low) for r in rs),float(rs[-1].close),
-            sum(float(r.volume) for r in rs),any(bool(r.get('circuit_locked',False)) for r in rs),all(bool(r.get('eligible',True)) for r in rs)))
+            sum(float(r.volume) for r in rs),any(bool(getattr(r,'circuit_locked',False)) for r in rs),all(bool(getattr(r,'eligible',True)) for r in rs)))
     return tuple(result)
 
 

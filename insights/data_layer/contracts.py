@@ -59,7 +59,8 @@ def resolve_index_future(raw,item,now):
     if not segment:
         return None
     try:
-        tick=float(row.get('TICK_SIZE',0))
+        from insights.data_layer.tab_terms import tick_rupees
+        tick=tick_rupees(row.get('TICK_SIZE')) or 0
         tick=tick if math.isfinite(tick) and tick>0 else None
     except (ValueError,TypeError):
         tick=None

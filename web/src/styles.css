@@ -181,3 +181,13 @@
 .probability-track{display:inline-block;width:64px;height:7px;border-radius:4px;background:var(--line);overflow:hidden}
 .probability-track span{display:block;height:100%;background:var(--accent)}
 .probability-track .observed{background:var(--green)}
+
+.tab-evidence { margin-block: 1rem; }
+.tab-evidence > h3 { margin-top: 0; }
+.tab-evidence-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr)); gap:.8rem; }
+.tab-card { border:1px solid var(--line); border-radius:.65rem; padding:.85rem; }
+.tab-card p { margin-block:.45rem; }
+.tab-facts { display:grid; grid-template-columns:repeat(auto-fit,minmax(125px,1fr)); gap:.6rem; margin-block:.85rem; }
+.tab-facts dt,.tab-facts small { color:var(--muted); font-size:.78rem; }
+.tab-facts dd { margin:0; overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
+.tab-facts small { display:block; }

@@ -1,10 +1,11 @@
 import React,{useEffect,useState} from 'react';
+import {EvidenceCard} from './tab_evidence.js';
 const e=React.createElement;
 async function api(url,options={}){
  const r=await fetch(url,{...options,headers:{Accept:'application/json',...(options.headers||{})},cache:'no-store'});
  const b=await r.json();if(!r.ok)throw Error(b.error||b.status||`HTTP ${r.status}`);return b;
 }
-const BASE={universe:'fno',exchange:'NSE',limit:100,symbols:''};
+const BASE={universe:'fno',exchange:'NSE',limit:100,symbols:'',chart_timeframe:'daily',full_universe:false};
 const BUILTINS={
  'All loaded stocks':{},
  'Video: liquid uptrend':{fno:'yes',price_min:50,avg_volume_min:2000000,sma20:'above',sma50:'above',sma200:'above'},
@@ -13,11 +14,12 @@ const BUILTINS={
  'Strong daily trend':{signal:'uptrend',rsi_min:50,rsi_max:70},
  'Downtrend':{signal:'downtrend'}
 };
-const LABELS={symbol:'Stock / symbol',company:'Company',exchange:'Exchange',sector:'Sector',industry:'Industry',fno:'F&O',
+const LABELS={pattern_names:'Patterns',rule_score:'Top rule score',ai_probability_pct:'Model probability %',turnover:'Turnover proxy ₹',chart_timeframe:'Chart',pattern_asof:'Pattern as of',symbol:'Stock / symbol',company:'Company',exchange:'Exchange',sector:'Sector',industry:'Industry',fno:'F&O',
  price:'Close ₹',change_pct:'Day %',volume:'Volume',avg_volume:'Avg vol 20D',rvol:'Rel vol',rsi:'RSI 14',atr_pct:'ATR %',
  sma20:'SMA 20',sma50:'SMA 50',sma200:'SMA 200',perf_week:'1W %',perf_month:'1M %',perf_quarter:'3M %',high52:'52W high',low52:'52W low',
  market_cap_cr:'Mkt cap ₹ Cr',pe:'P/E',roe:'ROE %',debt_equity:'Debt/equity',dividend_yield:'Div yield %',asof:'Candle date',freshness:'Data',security_id:'Dhan ID',metadata_asof:'Fundamentals date'};
 const VIEWS={
+ 'Pattern evidence':['symbol','chart_timeframe','pattern_names','rule_score','ai_probability_pct','turnover','pattern_asof'],
  Overview:['symbol','exchange','sector','fno','price','change_pct','volume','avg_volume','rvol','asof','freshness'],
  Technical:['symbol','price','sma20','sma50','sma200','rsi','rvol','atr_pct','high52','low52','asof'],
  Performance:['symbol','price','change_pct','perf_week','perf_month','perf_quarter','volume','asof'],
@@ -25,11 +27,12 @@ const VIEWS={
 };
 const SORTABLE=['symbol','company','exchange','sector','price','change_pct','volume','avg_volume','rvol','rsi','atr_pct','sma20','sma50','sma200','perf_week','perf_month','perf_quarter','market_cap_cr','pe','roe','debt_equity','dividend_yield','asof'];
 const GROUPS={
+ 'Pattern evidence':['pattern','direction','timeframe','confirmation','rule_score_min','ai_probability_min','turnover_min'],
  Descriptive:['exchange','fno','sector','industry','index','price_min','price_max','avg_volume_min','freshness'],
  Fundamental:['market_cap_cr_min','market_cap_cr_max','pe_max','roe_min','debt_equity_max','dividend_yield_min'],
  Technical:['sma20','sma50','sma200','rsi_min','rsi_max','rvol_min','change_pct_min','change_pct_max','perf_week_min','perf_month_min','pattern','high52']
 };
-const FILTER_LABELS={exchange:'Exchange',fno:'F&O eligible',sector:'Sector',industry:'Industry',index:'Index membership',
+const FILTER_LABELS={direction:'Direction',timeframe:'Chart timeframe',confirmation:'Pattern status',rule_score_min:'Minimum rule score / 100',ai_probability_min:'Minimum model probability %',turnover_min:'Minimum turnover proxy ₹',exchange:'Exchange',fno:'F&O eligible',sector:'Sector',industry:'Industry',index:'Index membership',
  price_min:'Price above ₹',price_max:'Price below ₹',avg_volume_min:'Average volume ≥ shares',freshness:'Candle freshness',
  market_cap_cr_min:'Market cap ≥ ₹ Cr',market_cap_cr_max:'Market cap ≤ ₹ Cr',pe_max:'P/E ≤',roe_min:'ROE ≥ %',
  debt_equity_max:'Debt / equity ≤',dividend_yield_min:'Dividend yield ≥ %',sma20:'20-day SMA',sma50:'50-day SMA',sma200:'200-day SMA',
@@ -63,7 +66,7 @@ export default function ScannerPanel({onAnalyse}){
    catch(err){setError(err.message)}finally{setBusy(false)}
  };
  const running=data.refresh.status==='RUNNING';
- const changed=['universe','exchange','symbols'].some(k=>data.coverage.selection?.[k]!==settings[k]);
+ const changed=['universe','exchange','symbols','chart_timeframe','full_universe'].some(k=>data.coverage.selection?.[k]!==settings[k]);
  const updatePresets=next=>{try{localStorage.setItem('bharat-scanner-presets',JSON.stringify(next));setPresets(next)}catch{setError('Browser storage unavailable; preset was not saved')}};
  const choosePreset=value=>{
    setPreset(value);setPage(1);
@@ -82,7 +85,10 @@ export default function ScannerPanel({onAnalyse}){
    if(['sector','industry','index'].includes(key))choices=(data.facets[key]||[]).map(x=>[x,x]);
    if(key==='freshness')choices=[['fresh','Latest expected session'],['stale','Older candles']];
    if(key.startsWith('sma'))choices=[['above','Price above SMA'],['below','Price below SMA'],['cross_up','Crossed above'],['cross_down','Crossed below']];
-   if(key==='pattern')choices=[['doji','Doji'],['bullish_engulfing','Bullish engulfing']];
+   if(key==='pattern')choices=(data.pattern_catalogue||['Doji','Bullish Engulfing']).map(v=>[v,v]);
+   if(key==='direction')choices=['BUY','SELL','NEUTRAL'].map(v=>[v,v]);
+   if(key==='timeframe')choices=['5m','15m','1h','daily','weekly','monthly'].map(v=>[v,v]);
+   if(key==='confirmation')choices=['confirmed','forming'].map(v=>[v,v]);
    if(key==='high52')choices=[['near_high','Within 5% of high'],['near_low','Within 5% of low']];
    if(key==='avg_volume_min')choices=[['100000','1 lakh'],['500000','5 lakh'],['1000000','10 lakh'],['2000000','20 lakh'],['5000000','50 lakh']];
    return e('label',{key,htmlFor:'scan-'+key},FILTER_LABELS[key],choices?
@@ -101,6 +107,8 @@ export default function ScannerPanel({onAnalyse}){
      e('div',{className:'scanner-source-controls'},
        e('label',null,'Universe',e('select',{value:settings.universe,onChange:ev=>setSettings({...settings,universe:ev.target.value})},e('option',{value:'fno'},'F&O cash stocks'),e('option',{value:'all'},'All listed cash stocks'))),
        e('label',null,'Fetch exchange',e('select',{value:settings.exchange,onChange:ev=>setSettings({...settings,exchange:ev.target.value})},...['NSE','BSE','ALL'].map(x=>e('option',{value:x,key:x},x)))),
+       e('label',null,'Chart to scan',e('select',{value:settings.chart_timeframe,onChange:ev=>setSettings({...settings,chart_timeframe:ev.target.value})},...['5m','15m','1h','daily','weekly','monthly'].map(v=>e('option',{value:v,key:v},v)))),
+       e('label',null,e('input',{type:'checkbox',checked:settings.full_universe,onChange:ev=>setSettings({...settings,full_universe:ev.target.checked})}),' Scan all selected symbols'),
        e('label',null,'Batch size',e('select',{value:settings.limit,onChange:ev=>setSettings({...settings,limit:Number(ev.target.value)})},...[25,50,100,200,500].map(x=>e('option',{value:x,key:x},x)))),
        e('label',{className:'scanner-symbols'},'Optional exact symbols / Dhan IDs (comma separated)',e('input',{value:settings.symbols,onChange:ev=>setSettings({...settings,symbols:ev.target.value}),placeholder:'RELIANCE, INFY or 2885'})),
        e('button',{disabled:busy||running,onClick:()=>action('refresh',{...settings,offset:0})},'Load / refresh first batch'),
@@ -122,7 +130,7 @@ export default function ScannerPanel({onAnalyse}){
        ...[...Object.keys(GROUPS),'All'].map(name=>e('button',{key:name,className:group===name?'active':'',onClick:()=>setGroup(name)},name,
          e('span',null,(name==='All'?Object.values(GROUPS).flat():GROUPS[name]).filter(k=>filters[k]!=null&&filters[k]!=='').length||''))),
        e('button',{className:'scanner-reset',onClick:()=>{setFilters({});setPage(1);setPreset('')}},'Reset filters')),
-     e('div',{className:'scanner-filter-grid'},...(group==='All'?Object.values(GROUPS).flat():GROUPS[group]).map(control)),
+     e('div',{className:'scanner-filter-grid'},...(group==='All'?[...new Set(Object.values(GROUPS).flat())]:GROUPS[group]).map(control)),
      ['Fundamental','All'].includes(group)?e('p',{className:'small muted'},'Fundamentals available for ',data.metadata_covered||0,' loaded rows. Missing or expired values never pass an active filter; import dated metadata below.'):null,
      ['Descriptive','All'].includes(group)&&!data.facets.sector?.length?e('p',{className:'small muted'},'Sector, industry and index dropdowns populate from dated metadata imports.'):null),
    e('div',{className:'scanner-preset-save'},e('input',{value:presetName,onChange:ev=>setPresetName(ev.target.value),placeholder:'Name this preset',maxLength:60,'aria-label':'New preset name'}),
@@ -136,7 +144,7 @@ export default function ScannerPanel({onAnalyse}){
    e('div',{className:'scanner-status',role:'status'},
      e('strong',null,data.total||0,' matches'), ' / ',data.loaded||0,' loaded · Mapped universe: ',data.coverage.available_master??'not loaded',
      ' · ',data.refresh.status||'IDLE',running?` ${data.refresh.completed||0}/${data.refresh.requested||0} · ${data.refresh.current_symbol||''}`:'',
-     ' · Saved: ',data.coverage.saved_at||'—',
+     ' · Last query ',data.query_ms??'—',' ms · Last scan ',data.coverage.elapsed_seconds??'—',' s · Saved: ',data.coverage.saved_at||'—',
      data.refresh.previous_retained?' · Previous data retained after failed refresh':''),
    e('div',{className:'scanner-table-wrap'},e('table',{className:'scanner-table'},
      e('thead',null,e('tr',null,e('th',null,'#'),...VIEWS[view].map(key=>e('th',{key},
@@ -145,6 +153,10 @@ export default function ScannerPanel({onAnalyse}){
        e('td',null,((data.page||1)-1)*size+i+1),
        ...VIEWS[view].map(key=>e('td',{key,className:['change_pct','perf_week','perf_month','perf_quarter'].includes(key)?row[key]>0?'positive-text':row[key]<0?'negative-text':'':''},
          key==='symbol'?e('button',{className:'scanner-stock-link',title:row.company+' · '+row.exchange+' · ID '+row.security_id,onClick:()=>onAnalyse(row.symbol)},row.symbol):
+         key==='pattern_names'&&row.detections?.length?e('details',null,e('summary',null,row.pattern_names),
+          ...row.detections.filter(p=>!p.model).map((p,j)=>e(EvidenceCard,{key:j,r:{symbol:row.symbol,direction:p.direction,strategy:p.pattern,pattern:p.pattern,timeframe:p.timeframe,
+            rule_score:p.score,state:p.geometry_confirmed?'Confirmed geometry':'Forming',known_at:p.available_at,levels:p.levels,reasons:p.context,ai:{status:'Rule research'}}})),
+          ...(row.model_setups||[]).map((r,j)=>e(EvidenceCard,{key:'model'+j,r}))):
          key==='freshness'?e('span',{className:row.freshness==='FRESH'?'scanner-fresh':'scanner-stale'},row.freshness):display(key,row[key])))))))),
    !data.rows.length?e('div',{className:'scanner-empty'},data.loaded?'No loaded stocks match these filters. Reset filters or load the next batch.':'Load a batch to start scanning Indian stocks. Your Dhan data access must be active.'):null,
    e('div',{className:'scanner-pagination'},

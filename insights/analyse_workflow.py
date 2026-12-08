@@ -1,6 +1,7 @@
 """Read-only, cash-first Analyse view and batched gainers/losers choices."""
 from __future__ import annotations
 import re
+from pathlib import Path
 import pandas as pd
 from datetime import datetime
 from insights.config import IST, is_market_session
@@ -61,10 +62,15 @@ def analyse(service,symbol,now,expiry,calendar,normalize):
     requested_side=match.group(3).upper() if match else None
     item=service._lookup(underlying)
     if item is None:raise ValueError('Symbol not found in Dhan instrument master')
+    from insights import tab_evidence as te
     frames={};candles=[];history_errors=[]
     for period,days in ((5,10),(15,15),(60,40)):
         try:
             f=service.broker.history(item,now,minutes=period,lookback_days=days)
+            if not isinstance(f.index,pd.DatetimeIndex) or f.index.tz is None or f.index.has_duplicates or not f.index.is_monotonic_increasing:
+                raise ValueError('Invalid chart timestamps')
+            f=f[f.index+pd.Timedelta(minutes=period)<=now]
+            if f.empty:raise ValueError('No completed chart bars')
             frames[period]=f
             if period==5:
                 candles=[dict(time=int(t.timestamp()),open=float(row.open),
@@ -130,7 +136,22 @@ def analyse(service,symbol,now,expiry,calendar,normalize):
                         side_override=requested_side,requested_strike=strike)
         except ValueError as exc:note=str(exc)
     five=frames.get(5)
-    return dict(symbol=item['symbol'],asset_type=item.get('kind'),
+    chart_sets=[te.chart(frames.get(n),tf,item,now,calendar) for n,tf in ((5,'5m'),(15,'15m'),(60,'1h'))]
+    evidence_rows=[]
+    layer=getattr(service,'tab_integration',None)
+    if layer and isinstance(getattr(service,'root',None),(str,Path)):
+        underlying=dict(evidence.get('entry_plan') or {},symbol=item['symbol'],strategy='Underlying structure',direction='SELL' if bias=='BEARISH' else 'BUY',
+                        reasons=evidence.get('reasons') or [],tick_size=item.get('tick_size'),status=evidence['status'])
+        te.attach(underlying,item,chart_sets)
+        evidence_rows.extend(layer.publish('analyse',[underlying],now,calendar))
+        if smc_atm.get('entry') and smc_atm.get('contract'):
+            contract=smc_atm['contract']
+            premium=dict(smc_atm,symbol=contract.get('symbol',item['symbol']),strategy='ATM premium structure',direction=contract.get('side') or smc_atm['direction'],
+                         instrument_id=str(contract['security_id']),segment=option_item['segment'],instrument_type=option_item['instrument'])
+            te.attach(premium,item,chart_sets)
+            evidence_rows.extend(layer.publish('analyse',[premium],now,calendar))
+    return dict(symbol=item['symbol'],asset_type=item.get('kind'),charts=chart_sets,evidence_rows=evidence_rows,
+       model_identity=str(item['segment'])+':'+str(item['id']),
        expiry=selected,expiries=expiries[:15],metrics=metrics,plan=plan,
        atm_recommendation=atm,smc_model=model,smc_atm=smc_atm,
        spot=chain.get('last_price') if chain else (

@@ -96,6 +96,9 @@ def assess(broker,item,five,watches,now,calendar):
         side=r['direction'];leg=legs.get(side.lower()) or {};sid=str(leg.get('security_id') or '')
         r.update(strike=strike,expiry=expiry,symbol=f"{item['symbol']} {strike:g} {side}",security_id=sid,
                  strategy='ATM premium · opening/red-bar/Fib confirmation',signal_at=now.isoformat())
+        r.update(pcr=metrics['pcr'],max_pain=metrics['max_pain'],iv=positive(leg.get('implied_volatility')))
+        terms=getattr(broker,'option_terms',None)
+        if callable(terms) and sid:r.update(terms(item,sid,expiry,strike,side))
         r['warnings']=['False moves remain possible; confirmation filters cannot guarantee success.',
                        'Premium targets use 1.5R / 2.5R; theta, IV and slippage can change the outcome.']
         if expiry==now.date().isoformat():r['warnings'].append('EXPIRY DAY — accelerated time decay and sharp premium reversals')

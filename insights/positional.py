@@ -4,6 +4,7 @@ import math, os, threading, time, hashlib
 from datetime import datetime, timedelta
 from pathlib import Path
 import pandas as pd
+from insights import tab_evidence as te
 from insights.config import IST, is_market_session, WATCHLIST, MAX_SYMBOLS
 from insights.indicators import clean_bars
 from insights.stock_scanner import session_date, StockScanner
@@ -265,6 +266,12 @@ class PositionalScanner:
             attempted=set(progress.get('attempted',[]));assessed=set(progress.get('assessed',[]))
             visited=set();budget_exhausted=False
             with self._lock:self._state.update(total=len(items))
+            benchmark=None
+            if getattr(self,'integration',None):
+                try:
+                    index=next((m for m in self._call(self.broker.instruments) if m.get('kind')=='index' and m['symbol'].upper().replace(' ','') in ('NIFTY','NIFTY50')),None)
+                    if index:benchmark=self._call(lambda:self.broker.daily(index,now,days=70))
+                except (ValueError,RuntimeError,OSError,TimeoutError):pass
             for item in items:
                 key=item['segment']+':'+str(item['id'])
                 if self._stop.is_set() or time.monotonic()>=self._deadline:
@@ -284,6 +291,32 @@ class PositionalScanner:
                         except (ValueError,RuntimeError,OSError) as exc:errors.append({'symbol':item['symbol'],'error':'5m price unavailable: '+str(exc)[:140]})
                     ema_rows,checks=self.ema9.scan(item,now,holidays);ema9_checks.extend(checks)
                     candidates=carry_daily(signals,previous,d,item)+r1_setups(d,five,item,now,holidays)+ema_rows
+                    # The date at which a finished week becomes observable can differ from the last cash session.
+                    cache_key=(key,expected,now.date())
+                    if getattr(self,'_chart_date',None)!=now.date():
+                        self._chart_date=now.date()
+                        self._chart_cache={}
+                    if cache_key not in self._chart_cache:
+                        charts=[te.chart(d,tf,item,now,holidays) for tf in ('daily','weekly')]
+                        self._chart_cache[cache_key]=charts
+                    charts=self._chart_cache[cache_key]
+                    rs=te.relative_strength(d,benchmark,now,holidays)
+                    for pattern in te.patterns(charts):
+                        tf=pattern['timeframe']
+                        source=d
+                        if tf=='weekly':
+                            from insights.pattern_engine import bars_from_frame
+                            bars=bars_from_frame(d,tf,now,te.as_date_set(holidays))
+                            source=pd.DataFrame([(b.open,b.high,b.low,b.close,b.volume) for b in bars],
+                                index=pd.DatetimeIndex([b.time for b in bars]),columns=['open','high','low','close','volume'])
+                        extra=te.pattern_plan(pattern,item,source,now)
+                        if extra:
+                            new=setup(item,pattern['pattern']+' ('+tf+')',pd.Timestamp(pattern['time']),extra['entry'],extra['sl'],
+                                      extra['reasons'][0],'Review each daily close and exit by the fifth session.',side=extra['direction'],
+                                      t1=extra['t1'],t2=extra['t2'])
+                            if new:
+                                new.update(version=extra['version'],signal_end=pattern['available_at'],atr_stop=extra['sl'])
+                                candidates.append(new)
                     for r in candidates:
                         result=assess(r,five,now,holidays)
                         if r['strategy']==EMA9_NAME:
@@ -293,6 +326,10 @@ class PositionalScanner:
                         if r.get('tracking_status') and result['status'] in ('READY — REVIEW ENTRY','WAITING FOR ENTRY','EXTENDED — DO NOT CHASE','WAITING FOR PRICE','CLOSED — REVIEW NEXT SESSION'):
                             result['status']=r['tracking_status']
                         result['checked_at']=now.isoformat()
+                        if 'INTRADAY' not in str(r.get('timeframe','')).upper():
+                            te.attach(result,item,charts)
+                            result.update(relative_strength_pct=rs,atr_stop=r.get('atr_stop') or (te.number(r['entry']-1.5*float(d.atr.iloc[-1])) if r.get('side','BUY')=='BUY' else te.number(r['entry']+1.5*float(d.atr.iloc[-1]))),tick_size=item.get('tick_size'))
+                            if getattr(self,'integration',None):self.integration.publish('positional',[result],now,holidays)
                         rows.append(result)
                     assessed.add(key)
                     consecutive=0

@@ -165,6 +165,12 @@ class PremarketFollowthrough:
                 five=self.call(lambda:self.service.broker.history(item,cutoff,minutes=5,lookback_days=20))
                 fifteen=self.call(lambda:self.service.broker.history(item,cutoff,minutes=15,lookback_days=30))
                 row=assess(five,daily,fifteen,item,cutoff,self.holidays())
+                from insights import tab_evidence as te
+                if row.get('signals') and getattr(self.service,'tab_integration',None):
+                    charts=[te.chart(five.tail(320),'5m',item,cutoff,self.holidays()),te.chart(fifteen.tail(320),'15m',item,cutoff,self.holidays())]
+                    for plan in row['signals']:
+                        te.attach(plan,item,charts);plan['tick_size']=item.get('tick_size')
+                    self.service.tab_integration.publish('pre-market-live',row['signals'],now,self.holidays())
             except Exception as exc:row=dict(symbol=symbol,status='DATA UNAVAILABLE',reason=str(exc)[:120] if isinstance(exc,ValueError) else 'Source or strategy inputs unavailable',checks=[],context=[],signals=[])
             with self.lock:
                 result['rows']=[r for r in result['rows'] if r['symbol']!=symbol]+[row]

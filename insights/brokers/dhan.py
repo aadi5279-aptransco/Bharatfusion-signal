@@ -365,7 +365,8 @@ class DhanReadOnly:
         mask=(master['EXCH_ID'].isin(['NSE','BSE'])
               & (master['SEGMENT']=='E')
               & (master['INSTRUMENT']=='EQUITY'))
-        optional={'ISIN','ASM_GSM_FLAG'} & set(master.columns)
+        from insights.data_layer.tab_terms import tick_rupees
+        optional={'ISIN','ASM_GSM_FLAG','TICK_SIZE','UNDERLYING_SYMBOL'} & set(master.columns)
         subset=master.loc[mask,sorted(needed | optional)].copy().fillna('')
         # NSE regular EQ series; BSE cash series can differ.
         subset=subset[((subset.EXCH_ID=='NSE')&(subset.SERIES=='EQ'))
@@ -373,7 +374,8 @@ class DhanReadOnly:
         subset=subset[subset.SECURITY_ID.ne('') & subset.SYMBOL_NAME.ne('')]
         subset=subset[~subset.SYMBOL_NAME.str.contains('TEST|DUMMY',case=False,regex=True)]
         subset=subset.drop_duplicates(['EXCH_ID','SECURITY_ID'])
-        return [dict(symbol=row.SYMBOL_NAME,ticker='',id=row.SECURITY_ID,
+        return [dict(symbol=row.SYMBOL_NAME,ticker=str(getattr(row,'UNDERLYING_SYMBOL','')).strip(),id=row.SECURITY_ID,
+                     tick_size=tick_rupees(getattr(row,'TICK_SIZE',None)),
                      segment='NSE_EQ' if row.EXCH_ID=='NSE' else 'BSE_EQ',
                      instrument='EQUITY',kind='stock',
                      listed_exchange=row.EXCH_ID,isin=str(getattr(row,'ISIN','')).strip(),
@@ -390,10 +392,33 @@ class DhanReadOnly:
             self._nifty_master_day=day
         return self.longterm_instruments()
 
+    def next_stock_future(self,item,front,now):
+        from insights.data_layer.tab_terms import next_stock_future
+        import data as legacy_data
+        return next_stock_future(getattr(legacy_data,'_MASTER',None),item,front,now)
+
+    def option_terms(self,item,sid,expiry,strike,side):
+        from insights.data_layer.tab_terms import contract_terms
+        import data as legacy_data
+        return contract_terms(getattr(legacy_data,'_MASTER',None),item,sid,expiry,strike,side)
+
     def instruments(self):
         # Official Dhan-hosted detailed master via pre-existing source parser.
         import data as legacy_data
         legacy_data._MASTER=self.master.load()
-        try:return legacy_data.parse_master(legacy_data._MASTER)
+        try:
+            from insights.data_layer.tab_terms import tick_rupees
+            frame=legacy_data._MASTER
+            items=legacy_data.parse_master(frame)
+            if 'TICK_SIZE' in frame:
+                eq=frame[(frame.EXCH_ID=='NSE')&(frame.INSTRUMENT=='EQUITY')].drop_duplicates('SECURITY_ID')
+                ticks=dict(zip(eq.SECURITY_ID.astype(str),eq.TICK_SIZE))
+                for item in items:
+                    if item['segment']=='NSE_EQ':
+                        item['tick_size']=tick_rupees(ticks.get(str(item['id'])))
+            vix=frame[(frame.EXCH_ID=='NSE')&(frame.INSTRUMENT=='INDEX')&(frame.SYMBOL_NAME.str.upper().str.replace(' ','',regex=False)=='INDIAVIX')]
+            if len(vix)==1:
+                items.append(dict(id=str(vix.iloc[0].SECURITY_ID),symbol='India VIX',segment='IDX_I',instrument='INDEX',kind='volatility'))
+            return items
         except Exception:raise BrokerUnavailable('Official instrument mapping failed; inspect master schema') from None
 
