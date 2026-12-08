@@ -1639,6 +1639,8 @@ class InsightsService:
         self._thread=threading.Thread(target=loop,daemon=True,name='MarketInsightsScheduler');self._thread.start()
 
     def stop(self):
+        if getattr(self, "ai_dashboard", None) is not None:
+            self.ai_dashboard.lab.cancel.set()
         self._stop.set()
         self.stock_scanner.cancel()
         self.positional_scanner.stop()
