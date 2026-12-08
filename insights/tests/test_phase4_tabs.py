@@ -115,6 +115,22 @@ class Phase4Tabs(TestCase):
         self.assertFalse(matches(r,validate_filters(dict(timeframe='daily',rule_score_min=81))))
         with self.assertRaises(ValueError):validate_filters(dict(ai_probability_min=101))
 
+    def test_csv_exports_last_stock_beyond_ten_thousand(self):
+        import csv,io
+        from insights.api import create_app
+        from insights.service import InsightsService
+        service=InsightsService(Mock(),self.root)
+        rows=[dict(key='NSE_EQ:'+str(i),symbol=f'STOCK{i:05}',asof='2026-11-20') for i in range(10012)]
+        service.stock_scanner._write('snapshot',dict(rows=rows,coverage={}))
+        client=create_app(service).test_client()
+        base='/api/v1/market-insights/scanner'
+        export=client.get(base+'/export')
+        self.assertEqual(export.status_code,200)
+        items=list(csv.DictReader(io.StringIO(export.data.decode('utf-8-sig'))))
+        self.assertEqual((len(items),items[-1]['symbol']),(10012,'STOCK10011'))
+        page=client.get(base+'?page=10012&page_size=1').get_json()
+        self.assertEqual(page['rows'][0]['symbol'],'STOCK10011')
+
     def test_overnight_requires_checks_through_horizon(self):
         r=dict(plan('daily'),relative_strength_pct=2,atr_stop=97)
         self.assertIsNone(self.view('swing-trades',r)['levels'])

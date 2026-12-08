@@ -428,7 +428,7 @@ def create_app(service=None):
         return service.stock_scanner.snapshot(filters=json.loads(raw),
             sort=request.args.get('sort','symbol'),order=request.args.get('order','asc'),
             page=1 if export else int(request.args.get('page',1)),
-            page_size=10000 if export else min(100,int(request.args.get('page_size',50))))
+            page_size=None if export else min(100,int(request.args.get('page_size',50))))
 
     @app.get('/api/v1/market-insights/scanner')
     def scanner():

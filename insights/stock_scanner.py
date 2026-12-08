@@ -226,7 +226,8 @@ class StockScanner:
         started=time.perf_counter()
         now=now or datetime.now(IST);f=validate_filters({} if filters is None else filters)
         if sort not in SORT_FIELDS or order not in ('asc','desc'):raise ValueError('Unsupported sort')
-        if not 1<=page<=10000 or not 1<=page_size<=10000:raise ValueError('Invalid pagination')
+        # A missing page size is reserved for the CSV endpoint's complete saved snapshot.
+        if page<1 or (page_size is not None and not 1<=page_size<=10000):raise ValueError('Invalid pagination')
         saved=self._read('snapshot',dict(rows=[],coverage={}))
         metadata=self._read('metadata',{});rows=saved['rows'];expected=session_date(now,self.holidays())
         facets={k:set() for k in ('sector','industry','index')};meta_count=0
@@ -263,6 +264,8 @@ class StockScanner:
         missing=[r for r in matches_rows if r.get(sort) is None]
         present.sort(key=lambda r:r[sort].casefold() if isinstance(r[sort],str) else r[sort],reverse=order=='desc')
         ordered=present+missing
+        if page_size is None:
+            page,page_size=1,max(1,len(ordered))
         pages=max(1,math.ceil(len(ordered)/page_size));page=min(page,pages)
         with self._lock:state=dict(self._state)
         for row in ordered[(page-1)*page_size:page*page_size]:
@@ -281,7 +284,7 @@ class StockScanner:
         if universe not in ('fno','all') or exchange not in ('NSE','BSE','ALL'):raise ValueError('Invalid universe/exchange')
         try:offset=int(settings.get('offset',0));limit=int(settings.get('limit',100))
         except (ValueError,TypeError):raise ValueError('Offset/batch size must be integers') from None
-        if not 0<=offset<=10000 or not 1<=limit<=500:raise ValueError('Batch size 1–500; offset 0–10000')
+        if offset<0 or not 1<=limit<=500:raise ValueError('Batch size 1–500; nonnegative offset')
         symbols=settings.get('symbols','')
         if not isinstance(symbols,str) or len(symbols)>5000:raise ValueError('Invalid symbol list')
         tf=settings.get('chart_timeframe','daily')

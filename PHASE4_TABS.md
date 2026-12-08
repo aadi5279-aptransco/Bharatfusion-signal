@@ -61,4 +61,4 @@ Use Boolean values for restrictions and YYYY-MM-DD for coverage_through. Missing
 
 ## Performance verification
 
-From the project root run `python tools/benchmark_phase4_scanner.py`. The fixture creates 5,000 synthetic cash symbols in a temporary SQLite database, with 2,500 matching the filter. Seven queries cover loading, filtering on the same detection, sorting, and fetching page two. Each has a one-second budget. The scanner separately reports its actual Dhan scan duration and coverage. Fetch time depends on instrument count, timeframe, cache and provider limits.
+From the project root run `python tools/benchmark_phase4_scanner.py`. The fixture creates 5,000 synthetic cash symbols in a temporary SQLite database, with 2,500 matching the filter. Seven queries cover loading, filtering on the same detection, sorting, and fetching page two. Each has a one-second budget. A second fixture exports all 17,000 matching simulated listings and verifies the final symbol. The scanner separately reports its actual Dhan scan duration and coverage. Fetch time depends on instrument count, timeframe, cache and provider limits.
