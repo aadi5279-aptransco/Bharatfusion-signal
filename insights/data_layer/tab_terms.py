@@ -28,3 +28,20 @@ def contract_terms(master,item,sid,expiry,strike,side):
         return {'lot_size':int(lot),'tick_size':tick_rupees(r.TICK_SIZE)}
     except (TypeError,ValueError):
         return {}
+
+def next_stock_future(master,underlying,front,now):
+    """Require the actual first and second distinct, unexpired Dhan stock futures expiries."""
+    cols={'EXCH_ID','INSTRUMENT','UNDERLYING_SECURITY_ID','SECURITY_ID','SM_EXPIRY_DATE'}
+    if master is None or not cols<=set(master) or underlying.get('segment')!='NSE_EQ':return None
+    rows=master.loc[(master.EXCH_ID=='NSE')&(master.INSTRUMENT=='FUTSTK')&
+                    (master.UNDERLYING_SECURITY_ID.astype(str).str.removesuffix('.0')==str(underlying['id']))].copy()
+    rows['expiry']=pd.to_datetime(rows.SM_EXPIRY_DATE,errors='coerce').dt.date
+    rows=rows[rows.expiry.notna() & (rows.expiry>=now.date())].sort_values('expiry')
+    dates=list(rows.expiry.drop_duplicates())
+    if len(dates)<2:return None
+    current,following=(rows[rows.expiry==d] for d in dates[:2])
+    if len(current)!=1 or len(following)!=1 or str(current.iloc[0].SECURITY_ID).removesuffix('.0')!=str(front.get('id')):
+        return None
+    row=following.iloc[0]
+    return dict(id=str(row.SECURITY_ID).removesuffix('.0'),segment='NSE_FNO',instrument='FUTSTK',kind='future',
+                symbol=str(row.get('SYMBOL_NAME',row.SECURITY_ID)),expiry=row.expiry.isoformat())

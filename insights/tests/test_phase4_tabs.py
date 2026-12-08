@@ -10,7 +10,7 @@ import sqlite3
 import pandas as pd
 
 from insights.config import IST
-from insights.data_layer.tab_terms import contract_terms, tick_rupees
+from insights.data_layer.tab_terms import contract_terms, next_stock_future, tick_rupees
 from insights.stock_scanner import matches, validate_filters
 from insights.tab_api import describe
 from insights.tab_evidence import entry_closed, fifteen_from_five, levels, oi_state, square_off
@@ -161,6 +161,36 @@ class Phase4Tabs(TestCase):
         self.assertEqual(contract_terms(master,item,'1','2026-11-23',40000,'PE'),dict(lot_size=30,tick_size=.05))
         self.assertEqual(contract_terms(master,item,'1','2026-11-23',40000,'CE'),{})
         self.assertIsNone(tick_rupees(0))
+
+    def test_iv_uses_prior_session_closes_for_the_exact_contract(self):
+        store=self.layer.store
+        for i in range(20):
+            t=NOW-timedelta(days=20-i)
+            store.observed_iv('NSE_FNO:777',t,10+i)
+            store.observed_iv('NSE_FNO:777',t-timedelta(minutes=1),80)
+        value,sessions=store.observed_iv('NSE_FNO:777',NOW,19.5)
+        self.assertEqual((value,sessions),(50,20))
+        self.assertEqual(store.observed_iv('NSE_FNO:778',NOW,19.5),(None,0))
+
+    def test_next_future_requires_exact_front_and_unique_following_expiry(self):
+        rows=[dict(EXCH_ID='NSE',INSTRUMENT='FUTSTK',UNDERLYING_SECURITY_ID='2885',SECURITY_ID=s,SM_EXPIRY_DATE=d)
+              for s,d in [('10','2026-11-23'),('11','2026-12-29'),('12','2027-01-25')]]
+        self.assertEqual(next_stock_future(pd.DataFrame(rows),CASH,{'id':'10'},NOW)['id'],'11')
+        self.assertIsNone(next_stock_future(pd.DataFrame(rows),CASH,{'id':'11'},NOW))
+        self.assertIsNone(next_stock_future(pd.DataFrame(rows+[rows[1]]),CASH,{'id':'10'},NOW))
+
+    def test_options_retain_dated_fees_and_contract_tick(self):
+        from dataclasses import asdict
+        from insights.alpha.cash_costs import TARIFF
+        schedule=dict(asdict(TARIFF),version='illustrative-option-test',valid_from='2026-11-01',valid_until='2026-11-30')
+        self.layer.store.import_records([observation({'fees':schedule},subject='NSE_FNO:777')])
+        row=dict(plan(),direction='PE',instrument_id='777',segment='NSE_FNO',instrument_type='OPTIDX',
+                 expiry='2026-11-23',strike=25000,lot_size=25,quote_asof=NOW.isoformat(),sl=97.981,t1=103.01)
+        view=self.view('index-options',row)
+        self.assertGreater(view['risk']['round_trip_cost_inr'],0)
+        self.assertEqual(view['levels']['target1'],103.05)
+        self.assertEqual(view['levels']['stop'],97.95)
+        self.assertIsNone(self.view('index-options',dict(row,entry=100.03))['levels'])
 
     def test_dashboard_deduplicates_by_execution_identity(self):
         view=self.view('intraday',plan());snap=dict(updated_at=NOW.isoformat(),signals=[{'tab_evidence':view}])

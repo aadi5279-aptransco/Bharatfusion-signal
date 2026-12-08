@@ -1040,7 +1040,7 @@ function App(){
  },[refreshBusy,active,exitState]);
  const searchVersion=useRef(0);
  const onSearch=async(symbol,expiry)=>{const v=++searchVersion.current;setBusy(true);setError('');try{const response=await api('/api/v1/market-insights/analyse?symbol='+encodeURIComponent(symbol.trim())+(expiry?'&expiry='+encodeURIComponent(expiry):''));if(v===searchVersion.current)setData(response);}catch(ex){if(v===searchVersion.current){setData({});setError(ex.message);}}finally{if(v===searchVersion.current)setBusy(false);}};
- const select=label=>{searchVersion.current++;setBusy(false);setActive(route[label]?label:'Dashboard');setError('');setData({});};
+ const select=label=>{if(label===active)return;searchVersion.current++;setBusy(false);setActive(route[label]?label:'Dashboard');setError('');setData({});};
  if(exitState==='requested')return e('main',{className:'content'},e('section',{className:'panel',style:{padding:32}},e('h1',null,'Exit requested'),e('p',null,'BharatSignal is shutting down its local server and background scans. You can close this browser tab.'),e('p',null,'To open it again, double-click START_INSIGHTS.bat. Your settings and saved data are retained.')));
  return e('div',{className:'shell'},
   e('aside',{className:'sidebar'},e('div',{className:'brand'},e('div',{className:'brand-icon'},'B'),e('div',null,e('strong',null,'BHARATSIGNAL'),e('small',null,'FUSION · PRO'))),

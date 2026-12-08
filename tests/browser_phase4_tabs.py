@@ -22,7 +22,7 @@ def run():
         svc.tab_integration.prepare('intraday',issued,NOW,set(),{})
         svc.analyse=lambda symbol,now,expiry:dict(symbol=symbol,evidence_rows=[issued['tab_evidence']],
                 model_identity='NSE_EQ:2885',charts=[],candles=[])
-        svc.analyse_candidates=lambda *a,**kw:dict(indices=[],gainers=[],losers=[],fno_symbols=[],coverage=0,universe=0)
+        svc.analyse_choices=lambda *a,**kw:dict(indices=[],gainers=[],losers=[],fno_symbols=[],coverage=0,universe=0)
         svc.stock_scanner._write('snapshot',dict(rows=[dict(symbol='RELIANCE',company='Reliance',key='NSE_EQ:2885',
             exchange='NSE',security_id='2885',asof='2026-11-20',price=100,fno=True,evidence_version=1,
             detections=issued['charts'][0]['patterns'])],coverage={}))
@@ -51,7 +51,7 @@ def run():
                         expect(panel.get_by_text('RELIANCE · BUY',exact=True)).to_be_visible()
                 nav.get_by_role('button',name='Scanner').click()
                 page.locator('.scanner-view-tabs').get_by_role('button',name='Pattern evidence',exact=True).click()
-                page.locator('.scanner-table').get_by_text('Inside Bar',exact=True).click()
+                page.locator('.scanner-table summary').filter(has_text='Inside Bar').click()
                 expect(page.locator('.scanner-table').get_by_text('Why this setup',exact=True)).to_be_visible()
                 expect(page.get_by_role('link',name='Export filtered CSV')).to_be_visible()
                 nav.get_by_role('button',name='Analyse').click()

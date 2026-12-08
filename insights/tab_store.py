@@ -25,6 +25,8 @@ CREATE TABLE IF NOT EXISTS issues(id TEXT PRIMARY KEY, tab TEXT, symbol TEXT, kn
 CREATE INDEX IF NOT EXISTS tab_issue_time ON issues(issued);
 CREATE TABLE IF NOT EXISTS checks(id TEXT PRIMARY KEY, checked TEXT, status TEXT);
 CREATE TABLE IF NOT EXISTS settlements(id TEXT PRIMARY KEY REFERENCES issues(id), settled TEXT, body TEXT);
+CREATE TABLE IF NOT EXISTS option_iv(subject TEXT, day TEXT, observed TEXT, iv REAL,
+  PRIMARY KEY(subject,day));
 CREATE TABLE IF NOT EXISTS daily_patterns(symbol TEXT,session TEXT,body TEXT, PRIMARY KEY(symbol,session));
 """
 
@@ -104,6 +106,17 @@ class TabStore:
         return {k:{'value':json.loads(v),'asof':a,'published_at':p,'expires_at':e,'source':s}
                 for k,(a,p,e,s,v) in {x[0]:x[1:] for x in values}.items() if e>clock}
 
+    def observed_iv(self,subject,stamp,iv):
+        """Use one final observed sample from each prior day for this exact option contract."""
+        with self.db() as db:
+            prior=[r[0] for r in db.execute('SELECT iv FROM option_iv WHERE subject=? AND day<? ORDER BY day DESC LIMIT 252',
+                                            (subject,stamp.date().isoformat()))]
+            db.execute('INSERT INTO option_iv VALUES(?,?,?,?) ON CONFLICT(subject,day) DO UPDATE SET observed=excluded.observed,iv=excluded.iv WHERE excluded.observed>option_iv.observed',
+                       (subject,stamp.date().isoformat(),stamp.isoformat(),iv))
+        if len(prior)<20:return None,len(prior)
+        rank=sum(1 if v<iv else .5 if v==iv else 0 for v in prior)
+        return round(100*rank/len(prior),2),len(prior)
+
     def save_day(self,ticker,session,charts):
         if ticker and session and charts:
             with self.db() as db:
@@ -148,8 +161,10 @@ class TabStore:
             row=json.loads(data);out=json.loads(res) if res else {}
             if len(latest)<100:
                 latest.append(dict(row,issued_at=when,outcome=out,review=review))
-            for category,name in [('tab',row['source_tab']),('pattern',row['pattern'] or 'Strategy only'),('model',row['ai']['model'] or 'Deterministic')]:
-                groups[category,name].append(out)
+            names=set(row.get('patterns') or [row.get('pattern') or 'Strategy only'])
+            groups['tab',row['source_tab']].append(out)
+            groups['model',row['ai']['model'] or 'Deterministic'].append(out)
+            for name in names:groups['pattern',name].append(out)
         return dict(rows=latest,total=len(records),groups=[dict(category=c,name=n,**performance(g)) for (c,n),g in sorted(groups.items())])
 
 

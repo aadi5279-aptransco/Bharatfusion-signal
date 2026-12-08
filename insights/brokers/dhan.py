@@ -392,6 +392,11 @@ class DhanReadOnly:
             self._nifty_master_day=day
         return self.longterm_instruments()
 
+    def next_stock_future(self,item,front,now):
+        from insights.data_layer.tab_terms import next_stock_future
+        import data as legacy_data
+        return next_stock_future(getattr(legacy_data,'_MASTER',None),item,front,now)
+
     def option_terms(self,item,sid,expiry,strike,side):
         from insights.data_layer.tab_terms import contract_terms
         import data as legacy_data

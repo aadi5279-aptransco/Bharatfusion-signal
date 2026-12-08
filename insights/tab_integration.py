@@ -4,7 +4,7 @@ from math import isfinite
 
 from insights.config import IST, is_market_session
 from insights.tab_evidence import card, entry_closed, identity, issued_card, levels, model_state, number, patterns, side, ts
-from insights.tab_store import TabStore, guard_risk
+from insights.tab_store import TabStore, fees_record, guard_risk
 
 TABS=('dashboard','scanner','positional','analyse','pre-market','intraday','btst','fii-stock-deals',
       'index-options','fo-stocks','swing-trades','multibagger','track-record')
@@ -110,6 +110,21 @@ class TabIntegration:
             lot=number(row.get('lot_size') or contract.get('lot_size',{}).get('value'))
             margin=number(contract.get('margin_per_lot',{}).get('value'))
             percentile=number(contract.get('iv_percentile',{}).get('value'))
+            iv=number(row.get('iv'))
+            if iv and iv>0 and q and execution.get('id') and now.date()==q.date() and abs((now-q).total_seconds())<=120:
+                estimate,days=self.store.observed_iv(data_id(execution),q,iv)
+                risk['iv_sample_days']=days
+                if percentile is None:percentile=estimate
+            opt_tick=number(row.get('tick_size') or contract.get('tick_size',{}).get('value'))
+            if levels(row):
+                if not opt_tick or opt_tick<=0:
+                    blockers.append('Dated option tick size unavailable')
+                elif abs(row['entry']/opt_tick-round(row['entry']/opt_tick))>1e-6:
+                    blockers.append('Quoted premium is off the contract tick grid')
+                else:
+                    from patterns.math import rounded
+                    row.update(sl=rounded(row['sl'],opt_tick,False),t1=rounded(row['t1'],opt_tick,True),
+                               t2=rounded(row['t2'],opt_tick,True))
             risk.update(lot_size=lot,margin_per_lot=margin,iv_percentile=percentile,expiry=row.get('expiry'),
                         strike=row.get('strike'),pcr=row.get('pcr'),max_pain=row.get('max_pain'),
                         expiry_day=row.get('expiry')==str(day),theta='Long option premium can decay before expiry',
@@ -118,12 +133,21 @@ class TabIntegration:
             if not margin and risk['max_premium_risk_inr']:
                 risk['funding_basis']='Full long-option premium per lot, before charges'
             elif not margin:blockers.append('Dated margin or premium funding unavailable for this contract')
+            schedule=contract.get('fees',{}).get('value')
+            risk['round_trip_cost_inr']=None
+            if schedule and lot and lot.is_integer() and lot>0 and levels(row):
+                try:
+                    tariff=fees_record(schedule)
+                    risk['round_trip_cost_inr']=round(tariff.leg(row['entry'],int(lot),1,day)['total']+
+                                                       tariff.leg(row['t1'],int(lot),-1,day)['total'],2)
+                except ValueError:pass
             if not execution.get('id') or not row.get('expiry') or not row.get('strike'):blockers.append('Exact contract mapping incomplete')
             if tab=='fo-stocks':
                 blockers.extend(guard_risk(flags,day,day,('fo_ban','circuit_locked')))
                 front=flags.get('front_oi',{});nxt=flags.get('next_oi',{})
                 a,b=number(front.get('value')),number(nxt.get('value'))
-                risk['rollover_pct']=round(100*b/(a+b),2) if a is not None and b is not None and a+b>0 and front['asof']==nxt['asof'] else None
+                if a is not None and b is not None:
+                    risk['rollover_pct']=round(100*b/(a+b),2) if a is not None and b is not None and a+b>0 and front['asof']==nxt['asof'] else None
                 if not row.get('quote_verified'):blockers.append('Option bid/ask trade-time verification required')
         if tab=='pre-market':
             blockers.append('Prior-session watchlist. Entries require a later completed breakout or breakdown')
@@ -160,7 +184,7 @@ class TabIntegration:
         if tab=='multibagger':
             view['state']='Combined research candidate' if not blockers else 'Watch'
         row['tab_evidence']=view
-        if record and view['levels'] and execution.get('id') and execution.get('instrument')!='INDEX' and confirmed:
+        if record and view['levels'] and execution.get('id') and execution.get('instrument')!='INDEX':
             issued=max(now,self.clock())
             if issued.date()==now.date() and not (tab in ('intraday','pre-market-live') and entry_closed(issued)):
                 self.store.issue(view,issued)
@@ -194,7 +218,7 @@ class TabIntegration:
             updated=ts(snap.get('updated_at'))
             if not updated or updated.date()!=now.date() or updated>now:
                 continue
-            if tab in ('intraday','fo-stocks','index-options') and (entry_closed(now) or (now-updated).total_seconds()>600):
+            if tab in ('intraday','fo-stocks','index-options') and ((tab=='intraday' and entry_closed(now)) or (now-updated).total_seconds()>600):
                 continue
             if tab=='btst' and not time(15)<=now.time()<time(15,25):
                 continue

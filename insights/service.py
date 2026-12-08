@@ -1097,7 +1097,7 @@ class InsightsService:
     def scan_fo(self,now):
         now=now.astimezone(IST)
         signals=[];unavailable=0;fib_setups=[];opening_setups=[]
-        oi_rows=[]
+        oi_rows=[];front_interest={}
         selected=self.liquidity.selected('fo-stocks',now)
         picks=list(selected)
         for item in picks:
@@ -1145,7 +1145,8 @@ class InsightsService:
                             choch_up=smc['choch_up'],choch_down=smc['choch_down'],
                             fvg_up=smc['fvg_up'],fvg_down=smc['fvg_down'],rvol=smc['rvol']),
                    order_flow_proxy='FUTURES OI BUILDUP + CHAIN OI; NOT TRADE DELTA')
-                plan['risk_context']={'oi_buildup':oi_class}
+                plan['risk_context']={'oi_buildup':oi_class,'rollover_pct':None}
+                front_interest[item['symbol']]=(item,future,f.index[-1],te.number(f.oi.iloc[-1]))
                 chain_info=options.chain_metrics(chain)
                 plan.update(pcr=chain_info['pcr'],max_pain=chain_info['max_pain'])
                 term=getattr(self.broker,'option_terms',None)
@@ -1163,6 +1164,19 @@ class InsightsService:
             except (BrokerUnavailable,ValueError,KeyError):unavailable+=1
         eligible=len(signals)
         signals=fo_selection.top_eight(signals)
+        resolve=getattr(self.broker,'next_stock_future',None)
+        for row in signals:
+            if not callable(resolve) or row['underlying'] not in front_interest:continue
+            item,front,stamp,a=front_interest[row['underlying']]
+            try:
+                following=resolve(item,front,now)
+                if not following or a is None or a<0:continue
+                hist=self.broker.history(following,now,minutes=15,lookback_days=3,oi=True)
+                if hist is None or hist.index.has_duplicates or stamp not in hist.index:continue
+                b=te.number(hist.at[stamp,'oi'])
+                if b is not None and b>=0 and a+b>0:
+                    row['risk_context'].update(rollover_pct=round(100*b/(a+b),2),rollover_at=(stamp+pd.Timedelta(minutes=15)).isoformat())
+            except (BrokerUnavailable,TypeError,ValueError,KeyError,AttributeError):continue
         chosen={p['underlying'] for p in signals}
         opening_setups=[r for r in opening_setups if r.get('underlying') in chosen]
         fib_setups=[r for r in fib_setups if r.get('underlying') in chosen]
@@ -1462,6 +1476,11 @@ class InsightsService:
             finally:self._job_lock.release()
         if after_close:
             try:
+                retry_key=(local.date().isoformat(),'phase4-close-replay',int(local.timestamp())//300)
+                if retry_key not in self._done and getattr(self,'tab_integration',None):
+                    self._done.add(retry_key)
+                    from insights.tab_outcomes import reconcile
+                    reconcile(self,local,calendar)
                 key=(local.date().isoformat(),'longterm-daily')
                 prepared_count=0
                 cached=self.snapshot('pre-market')
