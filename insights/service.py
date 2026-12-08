@@ -1146,7 +1146,8 @@ class InsightsService:
                             fvg_up=smc['fvg_up'],fvg_down=smc['fvg_down'],rvol=smc['rvol']),
                    order_flow_proxy='FUTURES OI BUILDUP + CHAIN OI; NOT TRADE DELTA')
                 plan['risk_context']={'oi_buildup':oi_class,'rollover_pct':None}
-                front_interest[item['symbol']]=(item,future,f.index[-1],te.number(f.oi.iloc[-1]))
+                if 'oi' in f and not f.empty:
+                    front_interest[item['symbol']]=(item,future,f.index[-1],te.number(f.oi.iloc[-1]))
                 chain_info=options.chain_metrics(chain)
                 plan.update(pcr=chain_info['pcr'],max_pain=chain_info['max_pain'])
                 term=getattr(self.broker,'option_terms',None)
