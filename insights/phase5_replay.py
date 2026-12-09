@@ -1,6 +1,6 @@
 """Replay hash-checked research exports using only their pre-holdout chart excerpts."""
 from collections import defaultdict
-from datetime import timedelta
+from datetime import datetime, timedelta
 import json
 from pathlib import Path
 from time import perf_counter
@@ -13,6 +13,8 @@ from insights.alpha.lab_data import NAMES, WINDOW, structure
 from insights.alpha.readiness import timestamp
 from insights.alpha.report_check import inspect_report
 from insights.indicators import add_features
+from insights.config import IST
+from insights.phase5_gold import read_gold
 from patterns import Bar, Context, scan
 
 
@@ -36,7 +38,7 @@ def reference_parity(frame):
                 reference='TA-Lib '+talib.__version__,indicators=results)
 
 
-def replay(export):
+def replay(export, gold=None):
     summary = inspect_report(export)
     if summary['issues']:
         raise ValueError('Research export failed integrity or chronology checks')
@@ -66,12 +68,15 @@ def replay(export):
     score_values = set()
     elapsed = []
     ctx = Context(source='Immutable Dhan snapshot; research geometry only')
+    at_closes={}
     for i,bar in enumerate(bars):
         cutoff_time=bar.closed_at
         prefix=bars[:i+1]
         left=scan(prefix,'5m',cutoff_time,context=ctx)
         right=scan(bars,'5m',cutoff_time,context=ctx)
         clocks+=1
+        if gold is not None:
+            at_closes[cutoff_time]={item.pattern for item in left if item.available_at==cutoff_time}
         evidence+=len(left)
         if left!=right:
             mismatch['rules'].append(cutoff_time.isoformat())
@@ -96,7 +101,8 @@ def replay(export):
     parity=reference_parity(df)
     exercised=clocks>0 and evidence>0 and probes>0 and len(score_values)>1
     status='FAIL' if mismatch or parity['status']=='FAIL' else 'BLOCKED' if not exercised or parity['status']=='BLOCKED' else 'PASS'
-    return dict(status=status,report_id=summary['report_id'],symbol=summary['symbol'],source='Saved Dhan research export',
+    gold_result=read_gold(gold,at_closes,summary['report_id'],datetime.now(IST)) if gold else dict(status='BLOCKED',reason='Independent labelled panel not supplied')
+    return dict(status=status,gold=gold_result,report_id=summary['report_id'],symbol=summary['symbol'],source='Saved Dhan research export',
                 research_bars=len(bars),bars_per_session={str(k):len(v) for k,v in group.items()},
                 rule_clocks=clocks,rule_outputs_compared=evidence,model_comparisons=probes,
                 distinct_witness_scores=len(score_values),model_kind='Fixed logistic diagnostic, no fit or champion evaluation',
@@ -105,5 +111,5 @@ def replay(export):
                 p95_paired_feature_and_score_ms=float(np.percentile(elapsed,95)) if elapsed else None)
 
 
-def load_replay(path):
-    return replay(json.loads(Path(path).read_text(encoding='utf-8-sig')))
+def load_replay(path,gold=None):
+    return replay(json.loads(Path(path).read_text(encoding='utf-8-sig')),gold)

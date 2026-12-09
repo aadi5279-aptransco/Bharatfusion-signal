@@ -58,7 +58,7 @@ def save_report(path, report):
         temp.unlink(missing_ok=True)
 
 
-def run(root, *, research=None, benchmarks=None, stresses=None, suite=False, ui=False, broker=False):
+def run(root, *, research=None, gold=None, benchmarks=None, stresses=None, suite=False, ui=False, broker=False):
     now=datetime.now(IST)
     path=root/'phase5_reports'/('phase5-'+now.strftime('%Y%m%d-%H%M%S')+'-'+uuid4().hex[:8]+'.json')
     checks={k:dict(status='BLOCKED',required=v) for k,v in REQUIRED_EVIDENCE.items()}
@@ -73,7 +73,7 @@ def run(root, *, research=None, benchmarks=None, stresses=None, suite=False, ui=
         save_report(path,report)
     checkpoint()
     for name,enabled,fn in [('5.3 paper-forward',True,lambda:prospective(root,now)),('local_regression',suite,lambda:run_offline()),('local_browser',ui,lambda:run_offline(ui=True)),
-                            ('saved_history',bool(research),lambda:load_replay(research)),
+                            ('saved_history',bool(research or gold),lambda:load_replay(research,gold)),
                             ('historical_benchmarks',bool(benchmarks),lambda:benchmark(benchmarks,checks['saved_history'].get('report_id'))),
                             ('historical_stress',bool(stresses),lambda:stress(stresses,checks['saved_history'].get('report_id'),checks['historical_benchmarks'].get('receipt_id')))]:
         if enabled:
@@ -98,6 +98,7 @@ def main():
     load_dotenv(Path(__file__).resolve().parents[1]/'.env',override=False)
     cli=argparse.ArgumentParser(description=__doc__)
     cli.add_argument('--research',type=Path,help='An exported Phase 3 research-preparation JSON')
+    cli.add_argument('--gold',type=Path,help='Independent exhaustive labels at selected closes in the research export')
     cli.add_argument('--benchmarks',type=Path,help='Optional matched benchmark export')
     cli.add_argument('--stresses',type=Path,help='Optional matched stress export, requires benchmark export')
     cli.add_argument('--suite',action='store_true',help='Run three local regression suites in isolated child processes')

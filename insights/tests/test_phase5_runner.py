@@ -92,6 +92,21 @@ class RunnerTests(unittest.TestCase):
             reg.return_value.records.assert_called_once_with(('FROZEN',),limit=1)
             decision.assert_not_called()
 
+    def test_gold_confusion_matrix_includes_missed_and_negative_bars(self):
+        from datetime import timedelta
+        from insights.phase5_gold import compare_gold
+        times=[datetime(2026,11,18,10,tzinfo=IST)+timedelta(minutes=5*i) for i in range(4)]
+        observed=dict(zip(times,[{'Hammer'},{'Hammer'},set(),set()]))
+        data=dict(version='phase5-gold-v1',scope='all_pattern_names_at_labeled_closes',
+                  report_id='fixture',reviewer='Independent analyst',blind_review=True,
+                  annotated_at=times[-1].isoformat(),
+                  labels=[dict(closed_at=t.isoformat(),patterns=['Hammer'] if i in (0,2) else []) for i,t in enumerate(times)])
+        result=compare_gold(data,observed,'fixture',times[-1])['per_pattern']['Hammer']
+        self.assertEqual([result[k] for k in ('tp','fp','fn','tn')],[1,1,1,1])
+        self.assertEqual((result['precision'],result['recall'],result['f1']),(.5,.5,.5))
+        with self.assertRaises(ValueError):compare_gold(data,observed,'different-report',times[-1])
+        with self.assertRaises(ValueError):compare_gold(dict(data,labels=data['labels']*2),observed,'fixture',times[-1])
+
     def test_tampered_export_rejected_before_replay(self):
         with patch('insights.phase5_replay.inspect_report',return_value={'issues':{'hash':1}}), patch('insights.phase5_replay.scan') as scan:
             with self.assertRaises(ValueError):replay({})

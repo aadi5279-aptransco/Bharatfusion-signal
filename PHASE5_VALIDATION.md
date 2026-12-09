@@ -74,3 +74,23 @@ The initial regression run produced `Ran 7 tests ... FAILED (failures=22)`, incl
 - The accelerated scheduler test dispatches the trading day in five-minute steps, repeating each tick to catch duplicate jobs. The broker and archive reads are fixtures. Live latency, account-wide quota and memory through a full trading day need separate measurement.
 - Existing frozen research is checked read-only. A source revision mismatch requires fresh research and validation. For a current frozen model the runner keeps the period sealed through the paper window, then checks the registry, receipt, policy and per-pattern comparisons. The regular research and paper workers run through the application.
 - Additional acceptance work includes multi-year corporate-action verification, independent gold labels and recall, real/degraded endpoint coverage, live load, 24 months of rolling self-correction, untouched holdout and paper-forward edge after stress and costs. Each is identified explicitly in the JSON.
+
+## Independent chart labels
+
+Supply a blind, manually annotated JSON panel with `--gold "C:\reports\gold.json"` alongside `--research`. Every selected five-minute close must list **all** pattern names seen by the reviewer. An empty list records a reviewed close with no pattern. Leave an unreviewed close out. The optional panel uses this schema.
+
+```json
+{
+  "version": "phase5-gold-v1",
+  "report_id": "<report_id from the research export>",
+  "reviewer": "<reviewer alias>",
+  "blind_review": true,
+  "scope": "all_pattern_names_at_labeled_closes",
+  "annotated_at": "2026-12-08T18:00:00+05:30",
+  "labels": [
+    {"closed_at": "2026-11-18T10:00:00+05:30", "patterns": []}
+  ]
+}
+```
+
+The example illustrates the format. Replace the example clock and labels with independent observations. The report includes true positives, false positives, false negatives, true negatives, precision, recall, F1 and support warnings for each pattern in the catalogue. Only labeled clocks enter the denominator. Model-generated proposals alone cannot establish recall.
