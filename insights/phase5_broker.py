@@ -30,11 +30,18 @@ class ProbeTransport(Transport):
             self.allowed[SANDBOX_IDENTITY_READ] = 'profile'
         self.sent=Counter()
         self.profile_error = None
+        self.profile_identity_mismatch = False
         super().__init__(folder,lambda:credentials,sender=self.send_probe)
 
     def request(self, method, path, payload=None):
         try:
-            return super().request(method, path, payload)
+            raw = super().request(method, path, payload)
+            if self.environment == 'live' and (method, path) == ('GET', '/profile'):
+                client, _ = self.credentials()
+                self.profile_identity_mismatch = profile_identity(response_data(raw), client) == 'MISMATCH'
+                if self.profile_identity_mismatch:
+                    raise DataError('Live profile does not match configured client ID')
+            return raw
         except DataError as exc:
             if (method, path) == ('GET', '/profile'):
                 self.profile_error = (exc.code, exc.http_status)
@@ -95,9 +102,10 @@ NEXT_ACTION = {
     'INVALID_RESPONSE': 'Check the endpoint and code in the report with Dhan. A valid response is required.',
     'REQUEST_REJECTED': 'Check the indicated endpoint and safe broker code with Dhan.',
     'INVALID_HISTORY': 'Dhan returned incomplete or inconsistent chart fields. Review the history stage before retrying.',
-    'EMPTY_HISTORY': 'The sandbox returned empty arrays for the seven-day sample. Check chart availability with Dhan.',
+    'EMPTY_HISTORY': 'Dhan returned empty arrays for the seven-day sample. Check chart availability for this environment.',
     'NO_COMPLETED_HISTORY': 'The sample contained only forming candles. Retry after a five-minute candle closes.',
-    'OUTSIDE_REQUESTED_WINDOW': 'The returned history predates the seven-day request. Check sandbox history coverage.',
+    'OUTSIDE_REQUESTED_WINDOW': 'Every completed candle predates the requested week. Review the requested and returned dates.',
+    'FUTURE_HISTORY': 'The response included a candle opening after the request clock. Check the returned timestamps with Dhan.',
 }
 
 
@@ -131,33 +139,47 @@ def response_data(raw):
     return raw.get('data', raw) if isinstance(raw, dict) else None
 
 
-def sandbox_identity(data, client):
+def profile_identity(data, client):
     value = data.get('dhanClientId') if isinstance(data, dict) else None
     if value is None or value == '':
         return 'UNVERIFIED'
     return 'VERIFIED' if str(value) == str(client) else 'MISMATCH'
 
 
-def sandbox_history(wire, now):
-    start = (now - timedelta(days=7)).replace(microsecond=0)
+def history_probe(wire, asof):
+    """Uncached NIFTY 5m read. Both environments use exactly the same IST clock."""
+    if asof.tzinfo is None or asof.utcoffset() is None:
+        raise ValueError('History comparison requires a timezone-aware clock')
+    end = asof.astimezone(IST).replace(microsecond=0)
+    start = end - timedelta(days=7)
+    window = dict(from_ist=start.isoformat(), to_ist=end.isoformat())
     payload = dict(securityId='13', exchangeSegment='IDX_I', instrument='INDEX', interval='5', oi=False,
-                   fromDate=start.strftime('%Y-%m-%d %H:%M:%S'), toDate=now.strftime('%Y-%m-%d %H:%M:%S'))
+                   fromDate=start.strftime('%Y-%m-%d %H:%M:%S'), toDate=end.strftime('%Y-%m-%d %H:%M:%S'))
     try:
         raw = response_data(wire.request('POST', '/charts/intraday', payload))
     except DataError as exc:
-        return request_problem(exc)
-    if isinstance(raw,dict) and all(raw.get(k) == [] for k in ('timestamp','open','high','low','close','volume')):
-        return problem('EMPTY_HISTORY')
+        return dict(request_problem(exc), window=window)
+    if isinstance(raw, dict) and all(raw.get(k) == [] for k in ('timestamp','open','high','low','close','volume')):
+        return dict(problem('EMPTY_HISTORY'), window=window)
     try:
-        data, quality = validate(raw, 5, now)
+        data, quality = validate(raw, 5, end)
     except (DataError, ValueError, OverflowError, TypeError):
-        return problem('INVALID_HISTORY')
-    if not data['timestamp']:
-        return problem('NO_COMPLETED_HISTORY')
-    count = sum(t >= start.timestamp() for t in data['timestamp'])
-    if not count:
-        return problem('OUTSIDE_REQUESTED_WINDOW')
-    return dict(status='PASS', rows=count, sample='NIFTY index 5m', quality=quality)
+        return dict(problem('INVALID_HISTORY'), window=window)
+    # The history validator removes forming candles. An opening time after the
+    # request clock is a different anomaly and cannot authorize a live comparison.
+    if any(float(ts) > asof.timestamp() for ts in raw['timestamp']):
+        return dict(problem('FUTURE_HISTORY'), window=window)
+    times = data['timestamp']
+    first_epoch = start.timestamp()
+    in_window = sum(t >= first_epoch for t in times)
+    window.update(completed_rows=len(times), in_window_rows=in_window,
+                  first_completed_ist=datetime.fromtimestamp(times[0], IST).isoformat() if times else None,
+                  last_completed_ist=datetime.fromtimestamp(times[-1], IST).isoformat() if times else None)
+    if not times:
+        return dict(problem('NO_COMPLETED_HISTORY'), window=window, quality=quality)
+    if not in_window:
+        return dict(problem('OUTSIDE_REQUESTED_WINDOW'), window=window, quality=quality)
+    return dict(status='PASS', rows=in_window, sample='NIFTY index 5m', quality=quality, window=window)
 
 
 def read_sandbox(wire, now):
@@ -183,17 +205,20 @@ def read_sandbox(wire, now):
         plan = str(profile.get('dataPlan', '')).strip().lower()
         if plan:
             result['entitlement'] = {'active':'ACTIVE','inactive':'INACTIVE','deactive':'INACTIVE'}.get(plan,'UNRECOGNIZED')
-        identity = sandbox_identity(profile, client)
+        identity = profile_identity(profile, client)
         result['identity'] = dict(status=identity, endpoint='/profile')
         if identity == 'MISMATCH':
             return blocked('profile', problem('CLIENT_ID_MISMATCH'))
         result['profile'] = dict(status='RECEIVED', entitlement=result['entitlement'])
 
-    history = sandbox_history(wire, now)
+    history = history_probe(wire, now)
     result['history'] = history
     if history['status'] == 'PASS':
         result.update(history, live_permitted=True)
         return result
+    if history['reason'] == 'OUTSIDE_REQUESTED_WINDOW' and result['identity']['status'] == 'VERIFIED':
+        result['live_comparison_available'] = True
+        history['next_action'] = 'Run PHASE5_CHECK.bat --compare-live to test the same week on the live read-only connection.'
     if history['reason'] != 'CAPABILITY_UNAVAILABLE':
         return blocked('history', history)
 
@@ -201,7 +226,7 @@ def read_sandbox(wire, now):
     # before testing live with an independently configured token. Never record balances.
     if result['identity']['status'] != 'VERIFIED':
         try:
-            identity = sandbox_identity(response_data(wire.request(*SANDBOX_IDENTITY_READ)), client)
+            identity = profile_identity(response_data(wire.request(*SANDBOX_IDENTITY_READ)), client)
         except DataError as exc:
             result['identity'] = dict(endpoint='/fundlimit')
             failure = request_problem(exc)
@@ -215,7 +240,25 @@ def read_sandbox(wire, now):
     return blocked('history', history)
 
 
-def run_broker(root, checkpoint, *, environ=None, factory=ProbeTransport, sandbox=read_sandbox, live=history_matrix):
+def live_profile_issue(wire):
+    if wire.profile_identity_mismatch:
+        return dict(status='BLOCKED', stage='profile', reason='LIVE_CLIENT_ID_MISMATCH',
+                    next_action='Use a client ID and token issued for the same live Dhan account.')
+    issue = dict(status='BLOCKED', stage='profile', reason='LIVE_PROFILE_OR_ENTITLEMENT_UNVERIFIED',
+                 next_action='Check live token validity and data entitlement in Dhan Web, then rerun the same check.')
+    if wire.profile_error is not None:
+        issue['code'], status = wire.profile_error
+        if status is not None:
+            issue['http_status'] = status
+    return issue
+
+
+def history_attempts(wire):
+    return sum(wire.sent.get(path, 0) for path in ('/charts/historical', '/charts/intraday'))
+
+
+def run_broker(root, checkpoint, *, environ=None, factory=ProbeTransport, sandbox=read_sandbox,
+               live=history_matrix, compare_live=False):
     env=os.environ if environ is None else environ
     stages={'sandbox':dict(stage='credentials', **problem('CREDENTIALS_MISSING')),
             'live':dict(status='NOT_RUN',reason='Sandbox prerequisite incomplete')}
@@ -228,12 +271,19 @@ def run_broker(root, checkpoint, *, environ=None, factory=ProbeTransport, sandbo
     if not all(creds):
         return stages
     wire=factory(root/'phase5_sandbox',creds,'sandbox')
+    asof = datetime.now(IST)
     try:
-        stages['sandbox']=sandbox(wire,datetime.now(IST))
+        stages['sandbox']=sandbox(wire,asof)
     except (DataError,ValueError,KeyError,TypeError,OSError) as exc:
         detail=request_problem(exc) if isinstance(exc,DataError) else problem('INVALID_RESPONSE')
         stages['sandbox']=dict(stage='sandbox', **detail)
-    stages['sandbox']['requests_by_path']=dict(wire.sent)
+    sandbox_result = stages['sandbox']
+    if compare_live and sandbox_result.get('live_comparison_available'):
+        sandbox_result['live_permitted'] = True
+        sandbox_result['continuation'] = 'INDEPENDENT_LIVE_COMPARISON'
+        sandbox_result['next_action'] = 'Read components.live for the independent result for the same requested dates.'
+        sandbox_result['history']['next_action'] = sandbox_result['next_action']
+    sandbox_result['requests_by_path']=dict(wire.sent)
     save()
     if not stages['sandbox'].get('live_permitted', False):
         return stages
@@ -253,29 +303,46 @@ def run_broker(root, checkpoint, *, environ=None, factory=ProbeTransport, sandbo
     print('Sandbox check recorded. Starting the separately authenticated live read-only check.', flush=True)
     wire=factory(root,creds,'live')
     b=DhanReadOnly(*creds,transport=wire,allow_renewal=False)
+    entry = {}
+    stages['live'] = entry
+
+    def record(**values):
+        entry.update(values, requests_by_path=dict(wire.sent), history_network_attempts=history_attempts(wire))
+        save()
+
     try:
-        report=live(True,broker=b,cash_samples=cap_samples)
-        fresh=sum(wire.sent[path] for path in ('/charts/historical','/charts/intraday'))
-        stages['live']=dict(status='PASS' if report.get('smoke_checks_passed') and fresh else 'BLOCKED',
-                            checked_at=report['checked_at'],profile=report.get('profile',{}).get('status'),
-                            checks=report['checks'],history_network_attempts=fresh,source_status=report['status'],
-                            requests_by_path=dict(wire.sent),quota=wire.status()['requests'],
-                            scope='Read-only smoke matrix. May include completed locally cached partitions.')
-        entry = stages['live']
+        if compare_live:
+            profile = b.check_profile()
+            entry['profile'] = profile.get('status')
+            if entry['profile'] != 'VERIFIED RESPONSE' or str(profile.get('data_plan','')).strip().lower() != 'active':
+                record(**live_profile_issue(wire))
+                return stages
+            comparison = history_probe(wire, asof)
+            entry['history_comparison'] = comparison
+            if comparison['status'] != 'PASS':
+                if comparison['reason'] in ('AUTH_OR_ACCESS_REJECTED','CAPABILITY_UNAVAILABLE'):
+                    comparison['next_action'] = 'Check the live token and live historical data access in Dhan Web.'
+                public = {k:comparison[k] for k in ('status','reason','code','http_status','next_action') if k in comparison}
+                record(stage='history_comparison', **public)
+                return stages
+            record(status='RUNNING', stage='matrix')
+            print('Live comparison passed. Checking the wider read-only history matrix.', flush=True)
+        before_matrix = history_attempts(wire)
+        report = live(True, broker=b, cash_samples=cap_samples)
+        attempts = history_attempts(wire) - before_matrix
+        entry.update(status='PASS' if report.get('smoke_checks_passed') and attempts else 'BLOCKED',
+                     stage='matrix', checked_at=report['checked_at'], profile=report.get('profile',{}).get('status',entry.get('profile')),
+                     checks=report['checks'], matrix_history_network_attempts=attempts, source_status=report['status'],
+                     quota=wire.status()['requests'], scope='Read-only smoke matrix. May include completed locally cached partitions.')
         if entry['status'] == 'BLOCKED':
             if entry['profile'] != 'VERIFIED RESPONSE':
-                entry.update(stage='profile', reason='LIVE_PROFILE_OR_ENTITLEMENT_UNVERIFIED',
-                             next_action='Check live token validity and data entitlement in Dhan Web, then rerun --broker.')
-                if wire.profile_error is not None:
-                    entry['code'], status = wire.profile_error
-                    if status is not None:
-                        entry['http_status'] = status
+                entry.update(live_profile_issue(wire))
             else:
-                entry.update(stage='matrix', reason='LIVE_MATRIX_INCOMPLETE',
-                             next_action='Review source_status, history_network_attempts and individual checks in components.live.')
+                entry.update(reason='LIVE_MATRIX_INCOMPLETE',
+                             next_action='Review source_status, matrix_history_network_attempts and individual checks in components.live.')
     except (DataError,ValueError,KeyError,TypeError,OSError) as exc:
-        stages['live']=dict(status='BLOCKED',stage='matrix',reason='LIVE_MATRIX_ERROR',
-                            next_action='Review the live code and request counts before rerunning --broker.',
-                            requests_by_path=dict(wire.sent),code=exc.code if isinstance(exc,DataError) else 'INVALID_RESPONSE')
-    save()
+        entry.update(status='BLOCKED', stage='matrix', reason='LIVE_MATRIX_ERROR',
+                     next_action='Review the live code and request counts before rerunning the same check.',
+                     code=exc.code if isinstance(exc,DataError) else 'INVALID_RESPONSE')
+    record()
     return stages

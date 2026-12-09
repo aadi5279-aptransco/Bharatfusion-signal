@@ -55,6 +55,16 @@ jobs:
           if ((Get-FileHash (Join-Path $source 'insights/phase5_broker.py')).Hash -ne (Get-FileHash (Join-Path $target 'insights/phase5_broker.py')).Hash) { throw 'Broker update missing' }
           $backups = @(Get-ChildItem (Join-Path $target 'update_backups') -Recurse -File)
           if ($backups.Count -ne 2 -or 'phase5_broker.py' -notin $backups.Name) { throw 'Unexpected broker update backup' }
+          $env:BHARATSIGNAL_INSIGHTS_HOME = Join-Path $env:RUNNER_TEMP 'Phase5 comparison reports'
+          $env:PYTHON_DOTENV_DISABLED = '1'
+          Get-ChildItem Env:DHAN_* | Remove-Item
+          & (Join-Path $target 'PHASE5_CHECK.bat') --compare-live
+          if ($LASTEXITCODE -ne 2) { throw 'Expected an incomplete comparison without credentials' }
+          $reports = @(Get-ChildItem (Join-Path $env:BHARATSIGNAL_INSIGHTS_HOME 'phase5_reports') -Filter '*.json')
+          if ($reports.Count -ne 1) { throw 'Expected one comparison report' }
+          $result = Get-Content -Raw $reports[0].FullName | ConvertFrom-Json
+          if ($result.components.sandbox.reason -ne 'CREDENTIALS_MISSING' -or $result.components.live.status -ne 'NOT_RUN') { throw 'Unexpected comparison evidence' }
+          exit 0
   offline-tests:
     runs-on: ubuntu-latest
     timeout-minutes: 15

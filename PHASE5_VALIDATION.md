@@ -5,22 +5,28 @@ This update collects evidence for the Phase 5 acceptance review. Tests can run a
 ## Already running Phase 5
 
 1. Exit the application. Extract the update ZIP into a separate folder and open Command Prompt in the folder containing `UPDATE_PHASE5_BROKER.bat`.
-2. Apply the small broker update and use the installed checker.
+2. Apply the small broker update and switch to the installed folder.
 
    ```bat
    UPDATE_PHASE5_BROKER.bat "H:\BharatSignal_Fusion_Ready\BharatSignal_Fusion_Insights"
    cd /d "H:\BharatSignal_Fusion_Ready\BharatSignal_Fusion_Insights"
-   PHASE5_CHECK.bat --broker
    ```
 
    Wait for the update's tests to print `OK` before running the broker check. Only changed files in the six-file update are copied and their installed predecessors are backed up. The existing Python environment and browser build are reused.
-3. The broker check prints its JSON path, then the sandbox and live results. Read `stage`, `reason`, `code` (when supplied), `next_action` and `requests_by_path` for the stage that stopped. Each invocation writes a separate report. The local regression and browser components show `NOT_RUN` when only `--broker` is requested.
+3. Use `PHASE5_CHECK.bat --broker` for the regular broker check. If your last report shows a verified sandbox identity and `OUTSIDE_REQUESTED_WINDOW`, use this command after the update. It reruns the sandbox check and requests the identical seven-day NIFTY 5-minute range directly from live Dhan after verifying the separate live profile and entitlement.
+
+   ```bat
+   PHASE5_CHECK.bat --compare-live
+   ```
+
+4. The final `Report` line gives the new JSON path. Read `components.sandbox.history.window` for the requested dates, first and last completed candles in IST, and the number inside the requested week. Read `components.live.history_comparison` for the independent live result. An in-window live response starts the broader matrix. The matrix must make its own history requests. Each invocation writes a separate report. Offline suites are recorded only when selected.
 
 | Sandbox evidence | Next action taken by the checker |
 | --- | --- |
 | Valid, completed NIFTY five-minute candles within the last seven days | Record the row count and start the separately configured live read-only test. |
 | Explicit chart capability or access restriction and a matching sandbox identity | Record sandbox history as blocked, then test the live account. |
-| Rejected credentials, identity mismatch, invalid data, empty history or connectivity failure | Stop before live and print the reason and next action. |
+| Completed candles older than the requested week and a verified sandbox ID | `--broker` stops. `--compare-live` keeps sandbox history blocked and separately checks live entitlement and the same chart dates. |
+| Older candles with an unverified identity, rejected credentials, identity mismatch, malformed history, empty history, future openings or a connectivity failure | Stop before live and print the reason and next action. |
 
 ## Full update for an earlier phase
 
@@ -73,6 +79,8 @@ Run these commands from the installed application folder.
 .venv\Scripts\python.exe -m unittest insights.tests.test_phase5_session -v
 ```
 
+The window comparison can be reproduced with `python -m unittest insights.tests.test_phase5_sandbox.WindowComparisonTests -v`. The original checker stopped at a verified sandbox account with older completed candles. The comparison tests exercise sandbox-only dates, independent live results, access failures, invalid histories and a matrix served from cache.
+
 The initial regression run produced `Ran 7 tests ... FAILED (failures=22)`, including subtests. After the repairs the same seven tests produced `OK`. The historical prediction entry point also gained an explicit decision clock.
 
 | Regression test | Failure on the initial revision | Repair and observed rerun |
@@ -89,7 +97,7 @@ The initial regression run produced `Ran 7 tests ... FAILED (failures=22)`, incl
 ## Scope of the evidence
 
 - The historical replay verifies the source hash, merges matching chart excerpts, excludes the reserved holdout and compares full-input versus truncated-input rule outputs and fixed logistic scores. The current model test exercises five fitted model variants on independent synthetic fixtures. Neither observation measures trading performance.
-- The sandbox probe records the profile's reported plan and also checks completed five-minute history. If the chart explicitly reports an unavailable operation or data entitlement, a matching sandbox client ID can qualify the separate live diagnostic. If the profile omitted an ID, a sandbox-only GET /fundlimit checks identity. The report stores the match status, discarding the response body and sandbox balances. The live probe allows five reads and checks live data entitlement. Both environments reject renewal, trading calls and redirects. Each has a 400-attempt ceiling.
+- The sandbox probe records the profile's reported plan and also checks completed five-minute history. If the chart explicitly reports an unavailable operation or data entitlement, a matching sandbox client ID can qualify the separate live diagnostic. If the profile omitted an ID, a sandbox-only GET /fundlimit checks identity. The report stores the match status, discarding the response body and sandbox balances. The optional live window comparison uses the same sandbox request clock, a direct market-data request to the live host, and separate credentials. It records the date coverage of each environment. The live probe allows five reads and checks live data entitlement. Both environments reject renewal, trading calls and redirects. Each has a 400-attempt ceiling.
 - The live matrix uses the official Dhan master and current Nifty 100, Midcap 150 and Smallcap 250 constituent files. It tests an index, mapped equity and index futures, ATM call/put legs and cash samples, for daily and 1/5/15/25/60-minute histories. A missing mapping, entitlement or actual history request leaves the smoke gate open. Live cache partitions are resumable. Current membership is used only to select smoke-test instruments.
 - The accelerated scheduler test dispatches the trading day in five-minute steps, repeating each tick to catch duplicate jobs. The broker and archive reads are fixtures. Live latency, account-wide quota and memory through a full trading day need separate measurement.
 - Existing frozen research is checked read-only. A source revision mismatch requires fresh research and validation. For a current frozen model the runner keeps the period sealed through the paper window, then checks the registry, receipt, policy and per-pattern comparisons. The regular research and paper workers run through the application.

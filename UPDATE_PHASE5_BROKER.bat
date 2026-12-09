@@ -14,5 +14,5 @@ pushd "%APP_DIR%" || exit /b 1
 set "TEST_RESULT=%ERRORLEVEL%"
 popd
 if not "%TEST_RESULT%"=="0" exit /b %TEST_RESULT%
-echo Broker update verified. Run PHASE5_CHECK.bat --broker from "%APP_DIR%".
+echo Broker update verified. For an older sandbox sample, run PHASE5_CHECK.bat --compare-live from "%APP_DIR%".
 exit /b 0

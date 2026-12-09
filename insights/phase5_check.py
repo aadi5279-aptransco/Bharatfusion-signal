@@ -58,7 +58,8 @@ def save_report(path, report):
         temp.unlink(missing_ok=True)
 
 
-def run(root, *, research=None, gold=None, benchmarks=None, stresses=None, suite=False, ui=False, broker=False):
+def run(root, *, research=None, gold=None, benchmarks=None, stresses=None, suite=False, ui=False, broker=False, compare_live=False):
+    broker = broker or compare_live
     now=datetime.now(IST)
     path=root/'phase5_reports'/('phase5-'+now.strftime('%Y%m%d-%H%M%S')+'-'+uuid4().hex[:8]+'.json')
     checks={k:dict(status='BLOCKED',required=v) for k,v in REQUIRED_EVIDENCE.items()}
@@ -85,7 +86,7 @@ def run(root, *, research=None, gold=None, benchmarks=None, stresses=None, suite
     checkpoint({'secret_scan':scan_files(PROJECT,[path])})
     if broker and report['overall']!='FAIL':
         print('Checking sandbox before live read-only. Report in progress:',path,flush=True)
-        run_broker(root,checkpoint)
+        run_broker(root,checkpoint,compare_live=compare_live)
     elif broker:
         checkpoint({'sandbox':dict(status='NOT_RUN',reason='An offline check failed'),
                     'live':dict(status='NOT_RUN',reason='An offline check failed')})
@@ -104,12 +105,21 @@ def main():
     cli.add_argument('--suite',action='store_true',help='Run three local regression suites in isolated child processes')
     cli.add_argument('--ui',action='store_true',help='Run three installed Playwright browser scenarios against local fixtures')
     cli.add_argument('--broker',action='store_true',help='Probe sandbox first. Test live read-only after a working sandbox chart or verified sandbox identity with an explicit chart capability restriction.')
+    cli.add_argument('--compare-live',action='store_true',
+                     help='Check the same seven-day chart on sandbox and live read-only. A verified sandbox identity with older completed bars qualifies for this diagnostic.')
     args=cli.parse_args()
     root=Path(os.environ.get('BHARATSIGNAL_INSIGHTS_HOME',Path.home()/'.bharatsignal-insights'))
     path,report=run(root,**vars(args))
     for key,item in report['components'].items():
         print(item['status'].ljust(8),key)
-        if args.broker and key in ('sandbox','live'):
+        if (args.broker or args.compare_live) and key in ('sandbox','live'):
+            sample = item.get('history' if key == 'sandbox' else 'history_comparison', {})
+            window = sample.get('window', {})
+            if window:
+                print('  5-minute NIFTY history:', sample['status'], '| requested (IST)', window['from_ist'], 'to', window['to_ist'])
+                if window.get('completed_rows'):
+                    print('  completed (IST):', window['first_completed_ist'], 'to', window['last_completed_ist'],
+                          '| in requested week:', window['in_window_rows'], 'of', window['completed_rows'])
             for field in ('stage','reason','code','http_status','next_action'):
                 if field in item:
                     print('  '+field+':', item[field])
