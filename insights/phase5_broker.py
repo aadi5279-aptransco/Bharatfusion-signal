@@ -11,7 +11,7 @@ from urllib.request import Request, build_opener
 from insights.brokers.dhan import DhanReadOnly
 from insights.config import IST
 from insights.data_layer.history import validate
-from insights.data_layer.transport import DataError, NoRedirect, ReadOnlyViolation, Transport
+from insights.data_layer.transport import ALLOWED, SANDBOX_IDENTITY_READ, DataError, NoRedirect, ReadOnlyViolation, Transport
 from insights.phase0_check import run as history_matrix
 
 READS = frozenset({('GET','/profile'),('POST','/charts/historical'),('POST','/charts/intraday'),
@@ -25,16 +25,28 @@ class ProbeTransport(Transport):
         if environment not in ('sandbox','live'):
             raise ValueError('Unknown Dhan environment')
         self.environment=environment
+        self.allowed = {operation: ALLOWED[operation] for operation in READS}
+        if environment == 'sandbox':
+            self.allowed[SANDBOX_IDENTITY_READ] = 'profile'
         self.sent=Counter()
+        self.profile_error = None
         super().__init__(folder,lambda:credentials,sender=self.send_probe)
 
-    def request(self,method,path,payload=None):
-        if (method,path) not in READS:
-            raise ReadOnlyViolation('Phase 5 accepts only the five read operations')
-        return super().request(method,path,payload)
+    def request(self, method, path, payload=None):
+        try:
+            return super().request(method, path, payload)
+        except DataError as exc:
+            if (method, path) == ('GET', '/profile'):
+                self.profile_error = (exc.code, exc.http_status)
+            raise
+
+    def send_to(self, environment, method, path, payload, headers):
+        if environment != self.environment or (method, path) not in self.allowed:
+            raise ReadOnlyViolation('Phase 5 destination or operation blocked')
+        return super().send_to(environment, method, path, payload, headers)
 
     def send_probe(self,method,path,payload,headers):
-        if (method,path) not in READS:
+        if (method,path) not in self.allowed:
             raise ReadOnlyViolation('Phase 5 operation blocked')
         if sum(self.sent.values())>=400:
             raise DataError('Phase 5 request budget exhausted')
@@ -72,49 +84,173 @@ def cap_samples(broker):
         yield title,lambda t=title,f=file,n=count:representative(broker,t,f,n)
 
 
-def read_sandbox(wire,now):
-    raw=wire.request('GET','/profile')
-    profile=raw.get('data',raw)
-    if not isinstance(profile,dict) or str(profile.get('dataPlan','')).lower()!='active':
-        raise DataError('Sandbox profile did not establish active data entitlement')
-    chart=wire.request('POST','/charts/intraday',dict(securityId='13',exchangeSegment='IDX_I',
-        instrument='INDEX',interval='5',oi=False,fromDate=(now-timedelta(days=7)).strftime('%Y-%m-%d %H:%M:%S'),
-        toDate=now.strftime('%Y-%m-%d %H:%M:%S')))
-    raw=chart.get('data',chart)
-    data,quality=validate(raw,5,now)
+NEXT_ACTION = {
+    'CREDENTIALS_MISSING': 'Set both sandbox variables in the installed application .env and rerun --broker.',
+    'AUTH_OR_ACCESS_REJECTED': 'Check the sandbox client ID and token in Dhan DevPortal, then rerun --broker.',
+    'CLIENT_ID_MISMATCH': 'Use a client ID and token issued for the same sandbox account.',
+    'IDENTITY_UNVERIFIED': 'Ask Dhan DevPortal support which authenticated read returns your sandbox client ID.',
+    'CAPABILITY_UNAVAILABLE': 'Check sandbox historical-data access with Dhan using the endpoint and safe code in this report.',
+    'RATE_LIMITED': 'Wait for the broker cooldown before running --broker again.',
+    'SERVICE_UNAVAILABLE': 'Retry --broker after connectivity or Dhan service recovers.',
+    'INVALID_RESPONSE': 'Check the endpoint and code in the report with Dhan. A valid response is required.',
+    'REQUEST_REJECTED': 'Check the indicated endpoint and safe broker code with Dhan.',
+    'INVALID_HISTORY': 'Dhan returned incomplete or inconsistent chart fields. Review the history stage before retrying.',
+    'EMPTY_HISTORY': 'The sandbox returned empty arrays for the seven-day sample. Check chart availability with Dhan.',
+    'NO_COMPLETED_HISTORY': 'The sample contained only forming candles. Retry after a five-minute candle closes.',
+    'OUTSIDE_REQUESTED_WINDOW': 'The returned history predates the seven-day request. Check sandbox history coverage.',
+}
+
+
+def problem(reason, code=None, http_status=None):
+    detail = dict(status='BLOCKED', reason=reason, next_action=NEXT_ACTION[reason])
+    if code:
+        detail['code'] = code
+    if isinstance(http_status, int) and 100 <= http_status <= 599:
+        detail['http_status'] = http_status
+    return detail
+
+
+def request_problem(exc):
+    code = exc.code
+    if code in ('AUTH_REJECTED', 'HTTP_401', 'HTTP_403', 'DH-901', '807', '808', '809', '810'):
+        reason = 'AUTH_OR_ACCESS_REJECTED'
+    elif code in ('HTTP_404', 'HTTP_405', 'HTTP_501', 'DH-902', '806'):
+        reason = 'CAPABILITY_UNAVAILABLE'
+    elif code in ('HTTP_429', 'DH-904', '805'):
+        reason = 'RATE_LIMITED'
+    elif code == 'CONNECTION_UNAVAILABLE' or code.startswith('HTTP_5'):
+        reason = 'SERVICE_UNAVAILABLE'
+    elif code in ('EMPTY_RESPONSE', 'INVALID_JSON'):
+        reason = 'INVALID_RESPONSE'
+    else:
+        reason = 'REQUEST_REJECTED'
+    return problem(reason, code, exc.http_status)
+
+
+def response_data(raw):
+    return raw.get('data', raw) if isinstance(raw, dict) else None
+
+
+def sandbox_identity(data, client):
+    value = data.get('dhanClientId') if isinstance(data, dict) else None
+    if value is None or value == '':
+        return 'UNVERIFIED'
+    return 'VERIFIED' if str(value) == str(client) else 'MISMATCH'
+
+
+def sandbox_history(wire, now):
+    start = (now - timedelta(days=7)).replace(microsecond=0)
+    payload = dict(securityId='13', exchangeSegment='IDX_I', instrument='INDEX', interval='5', oi=False,
+                   fromDate=start.strftime('%Y-%m-%d %H:%M:%S'), toDate=now.strftime('%Y-%m-%d %H:%M:%S'))
+    try:
+        raw = response_data(wire.request('POST', '/charts/intraday', payload))
+    except DataError as exc:
+        return request_problem(exc)
+    if isinstance(raw,dict) and all(raw.get(k) == [] for k in ('timestamp','open','high','low','close','volume')):
+        return problem('EMPTY_HISTORY')
+    try:
+        data, quality = validate(raw, 5, now)
+    except (DataError, ValueError, OverflowError, TypeError):
+        return problem('INVALID_HISTORY')
     if not data['timestamp']:
-        raise DataError('No completed sandbox history available')
-    return dict(status='PASS',environment='sandbox',entitlement='ACTIVE',rows=len(data['timestamp']),
-                sample='NIFTY index 5m',quality=quality)
+        return problem('NO_COMPLETED_HISTORY')
+    count = sum(t >= start.timestamp() for t in data['timestamp'])
+    if not count:
+        return problem('OUTSIDE_REQUESTED_WINDOW')
+    return dict(status='PASS', rows=count, sample='NIFTY index 5m', quality=quality)
+
+
+def read_sandbox(wire, now):
+    client, _ = wire.credentials()
+    result = dict(status='BLOCKED', environment='sandbox', entitlement='NOT_REPORTED',
+                  identity=dict(status='UNVERIFIED'), history=dict(status='NOT_RUN'), live_permitted=False)
+
+    def blocked(stage, details):
+        result[stage] = dict(result.get(stage, {}), **details)
+        result.update(stage=stage, **details)
+        return result
+
+    try:
+        profile = response_data(wire.request('GET', '/profile'))
+    except DataError as exc:
+        failure = request_problem(exc)
+        if failure['reason'] != 'CAPABILITY_UNAVAILABLE':
+            return blocked('profile', failure)
+        result['profile'] = failure
+    else:
+        if not isinstance(profile, dict):
+            return blocked('profile', problem('INVALID_RESPONSE'))
+        plan = str(profile.get('dataPlan', '')).strip().lower()
+        if plan:
+            result['entitlement'] = {'active':'ACTIVE','inactive':'INACTIVE','deactive':'INACTIVE'}.get(plan,'UNRECOGNIZED')
+        identity = sandbox_identity(profile, client)
+        result['identity'] = dict(status=identity, endpoint='/profile')
+        if identity == 'MISMATCH':
+            return blocked('profile', problem('CLIENT_ID_MISMATCH'))
+        result['profile'] = dict(status='RECEIVED', entitlement=result['entitlement'])
+
+    history = sandbox_history(wire, now)
+    result['history'] = history
+    if history['status'] == 'PASS':
+        result.update(history, live_permitted=True)
+        return result
+    if history['reason'] != 'CAPABILITY_UNAVAILABLE':
+        return blocked('history', history)
+
+    # A sandbox may omit chart access. Verify the configured sandbox identity
+    # before testing live with an independently configured token. Never record balances.
+    if result['identity']['status'] != 'VERIFIED':
+        try:
+            identity = sandbox_identity(response_data(wire.request(*SANDBOX_IDENTITY_READ)), client)
+        except DataError as exc:
+            result['identity'] = dict(endpoint='/fundlimit')
+            failure = request_problem(exc)
+            if failure['reason'] == 'CAPABILITY_UNAVAILABLE':
+                failure['next_action'] = NEXT_ACTION['IDENTITY_UNVERIFIED']
+            return blocked('identity', failure)
+        result['identity'] = dict(status=identity, endpoint='/fundlimit')
+        if identity != 'VERIFIED':
+            return blocked('identity', problem('CLIENT_ID_MISMATCH' if identity == 'MISMATCH' else 'IDENTITY_UNVERIFIED'))
+    result['live_permitted'] = True
+    return blocked('history', history)
 
 
 def run_broker(root, checkpoint, *, environ=None, factory=ProbeTransport, sandbox=read_sandbox, live=history_matrix):
     env=os.environ if environ is None else environ
-    stages={'sandbox':dict(status='BLOCKED',reason='Sandbox credentials required locally'),
-            'live':dict(status='NOT_RUN',reason='Sandbox profile and history must pass first')}
+    stages={'sandbox':dict(stage='credentials', **problem('CREDENTIALS_MISSING')),
+            'live':dict(status='NOT_RUN',reason='Sandbox prerequisite incomplete')}
     def save():
         checkpoint(dict(stages))
     save()
-    creds=(env.get('DHAN_SANDBOX_CLIENT_ID'),env.get('DHAN_SANDBOX_ACCESS_TOKEN'))
+    sandbox_client = (env.get('DHAN_SANDBOX_CLIENT_ID') or '').strip()
+    sandbox_token = (env.get('DHAN_SANDBOX_ACCESS_TOKEN') or '').strip()
+    creds = (sandbox_client, sandbox_token)
     if not all(creds):
         return stages
     wire=factory(root/'phase5_sandbox',creds,'sandbox')
     try:
         stages['sandbox']=sandbox(wire,datetime.now(IST))
     except (DataError,ValueError,KeyError,TypeError,OSError) as exc:
-        stages['sandbox']=dict(status='BLOCKED',reason='Sandbox profile, entitlement or chart unavailable',
-                               code=exc.code if isinstance(exc,DataError) else 'INVALID_RESPONSE')
+        detail=request_problem(exc) if isinstance(exc,DataError) else problem('INVALID_RESPONSE')
+        stages['sandbox']=dict(stage='sandbox', **detail)
     stages['sandbox']['requests_by_path']=dict(wire.sent)
     save()
-    if stages['sandbox']['status']!='PASS':
+    if not stages['sandbox'].get('live_permitted', False):
         return stages
-    creds=(env.get('DHAN_CLIENT_ID'),env.get('DHAN_ACCESS_TOKEN'))
+    creds = ((env.get('DHAN_CLIENT_ID') or '').strip(), (env.get('DHAN_ACCESS_TOKEN') or '').strip())
     if not all(creds):
-        stages['live']=dict(status='BLOCKED',reason='Live read-only credentials required locally')
+        stages['live']=dict(status='BLOCKED',stage='credentials',reason='LIVE_CREDENTIALS_MISSING',
+                            next_action='Set DHAN_CLIENT_ID and DHAN_ACCESS_TOKEN locally in the installed .env.')
+        save()
+        return stages
+    if creds[1] == sandbox_token:
+        stages['live']=dict(status='BLOCKED',stage='credentials',reason='TOKEN_REUSED_ACROSS_ENVIRONMENTS',
+                            next_action='Use the token from Dhan Web for live and the token from DevPortal for sandbox.')
         save()
         return stages
     # Use the installation's live quota and resumable candle cache. Sandbox
     # candles and authentication are confined to a different directory.
+    print('Sandbox check recorded. Starting the separately authenticated live read-only check.', flush=True)
     wire=factory(root,creds,'live')
     b=DhanReadOnly(*creds,transport=wire,allow_renewal=False)
     try:
@@ -125,8 +261,21 @@ def run_broker(root, checkpoint, *, environ=None, factory=ProbeTransport, sandbo
                             checks=report['checks'],history_network_attempts=fresh,source_status=report['status'],
                             requests_by_path=dict(wire.sent),quota=wire.status()['requests'],
                             scope='Read-only smoke matrix. May include completed locally cached partitions.')
+        entry = stages['live']
+        if entry['status'] == 'BLOCKED':
+            if entry['profile'] != 'VERIFIED RESPONSE':
+                entry.update(stage='profile', reason='LIVE_PROFILE_OR_ENTITLEMENT_UNVERIFIED',
+                             next_action='Check live token validity and data entitlement in Dhan Web, then rerun --broker.')
+                if wire.profile_error is not None:
+                    entry['code'], status = wire.profile_error
+                    if status is not None:
+                        entry['http_status'] = status
+            else:
+                entry.update(stage='matrix', reason='LIVE_MATRIX_INCOMPLETE',
+                             next_action='Review source_status, history_network_attempts and individual checks in components.live.')
     except (DataError,ValueError,KeyError,TypeError,OSError) as exc:
-        stages['live']=dict(status='BLOCKED',reason='Live read-only matrix could not complete',
+        stages['live']=dict(status='BLOCKED',stage='matrix',reason='LIVE_MATRIX_ERROR',
+                            next_action='Review the live code and request counts before rerunning --broker.',
                             requests_by_path=dict(wire.sent),code=exc.code if isinstance(exc,DataError) else 'INVALID_RESPONSE')
     save()
     return stages

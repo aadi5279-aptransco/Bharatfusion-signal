@@ -64,11 +64,13 @@ class RunnerTests(unittest.TestCase):
             self.assertEqual(wire.sent,{})
             self.assertEqual(wire.status()['requests'],{})
 
-    def test_unknown_sandbox_plan_stops_before_charts(self):
+    def test_inactive_sandbox_plan_and_invalid_chart_remain_unverified(self):
         wire=Mock()
-        wire.request.return_value={'data':{'dataPlan':'Inactive'}}
-        with self.assertRaises(DataError):read_sandbox(wire,datetime.now(IST))
-        self.assertEqual(wire.request.call_count,1)
+        wire.credentials.return_value=('sandbox-id','sandbox-token')
+        wire.request.side_effect=[{'data':{'dataPlan':'Inactive'}}, {'data':{}}]
+        sample=read_sandbox(wire,datetime.now(IST))
+        self.assertEqual((sample['entitlement'],sample['reason'],sample['live_permitted']),('INACTIVE','INVALID_HISTORY',False))
+        self.assertEqual(wire.request.call_count,2)
 
     def test_reports_fail_closed_and_do_not_overwrite_other_runs(self):
         with TemporaryDirectory() as folder:

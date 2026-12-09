@@ -12,10 +12,33 @@ ALLOWED={('GET','/profile'):'profile',('GET','/RenewToken'):'profile',
  ('POST','/optionchain'):'chain',('POST','/optionchain/expirylist'):'chain',
  ('POST','/marketfeed/quote'):'quote'}
 LIMITS={'data':4.0,'quote':.9,'chain':1/3.1,'profile':2.0}
+SANDBOX_IDENTITY_READ = ('GET', '/fundlimit')
+
+
+def provider_code(obj):
+    if not isinstance(obj, dict):
+        return None
+    remarks = obj.get('remarks')
+    value = obj.get('errorCode') or (remarks.get('error_code') if isinstance(remarks, dict) else None)
+    return str(value) if re.fullmatch(r'(?:DH-)?[0-9]{3}', str(value)) else None
+
+
+def http_provider_code(exc):
+    # Read only bounded client-error JSON. Discard the body and all free text.
+    if not (400 <= exc.code < 500) or exc.code in (401, 403, 429) or exc.fp is None:
+        return None
+    try:
+        body = exc.read(4097)
+        return provider_code(json.loads(body)) if len(body) <= 4096 else None
+    except (ValueError, OSError, TypeError):
+        return None
+
+
 class DataError(RuntimeError):
-    def __init__(self,message,code='DATA_ERROR'):
+    def __init__(self,message,code='DATA_ERROR',http_status=None):
         super().__init__(message)
-        self.code=code if re.fullmatch(r'(?:DH-)?[0-9]{3}|HTTP_[0-9]{3}|DATA_ERROR|AUTH_REJECTED|CONNECTION_UNAVAILABLE',str(code)) else 'DATA_ERROR'
+        self.http_status=http_status
+        self.code=str(code) if re.fullmatch(r'(?:DH-)?[0-9]{3}|HTTP_[0-9]{3}|DATA_ERROR|AUTH_REJECTED|CONNECTION_UNAVAILABLE|INVALID_JSON|EMPTY_RESPONSE',str(code)) else 'DATA_ERROR'
 class ReadOnlyViolation(DataError):pass
 
 class NoRedirect(HTTPRedirectHandler):
@@ -33,6 +56,8 @@ class Bucket:
 
 _BUCKETS={k:Bucket(v) for k,v in LIMITS.items()}
 class Transport:
+    allowed = ALLOWED
+
     def __init__(self,root,credentials,sender=None,buckets=None,sleep=time.sleep):
         self.path=Path(root)/'dhan_data.sqlite';self.path.parent.mkdir(parents=True,exist_ok=True)
         self.credentials=credentials;self.sender=sender or self._send;self.buckets=buckets or _BUCKETS;self.sleep=sleep
@@ -62,18 +87,20 @@ class Transport:
     @staticmethod
     def send_to(environment,method,path,payload,headers):
         origins = {'sandbox': 'https://sandbox.dhan.co/v2', 'live': 'https://api.dhan.co/v2'}
-        if environment not in origins or (method,path) not in ALLOWED:
+        sandbox_identity = environment == 'sandbox' and (method, path) == SANDBOX_IDENTITY_READ
+        if environment not in origins or ((method,path) not in ALLOWED and not sandbox_identity):
             raise ReadOnlyViolation('Blocked Dhan destination or operation')
         req=Request(origins[environment]+path,data=json.dumps(payload).encode() if payload is not None else None,headers=headers,method=method)
         with build_opener(NoRedirect()).open(req,timeout=20) as response:
             raw=response.read(20_000_001)
         if len(raw)>20_000_000:raise DataError('Oversized Dhan response')
+        if not raw.strip():raise DataError('Empty Dhan response', code='EMPTY_RESPONSE')
         try:return json.loads(raw)
-        except (ValueError,UnicodeError):raise DataError('Dhan response is not valid JSON') from None
+        except (ValueError,UnicodeError):raise DataError('Dhan response is not valid JSON', code='INVALID_JSON') from None
     def request(self,method,path,payload=None):
         # Before credentials, quota, sleep, network or payload interpretation.
-        if (method,path) not in ALLOWED:raise ReadOnlyViolation('Blocked non-allow-listed Dhan operation')
-        category=ALLOWED[(method,path)]
+        if (method,path) not in self.allowed:raise ReadOnlyViolation('Blocked non-allow-listed Dhan operation')
+        category=self.allowed[(method,path)]
         client,token=self.credentials()
         if not client or not token:raise DataError('Dhan credentials missing; configure locally')
         headers={'Content-Type':'application/json','Accept':'application/json','access-token':token,'client-id':str(client)}
@@ -81,18 +108,23 @@ class Transport:
             self.buckets[category].acquire();self.reserve(category)
             try:
                 obj=self.sender(method,path,payload,headers)
-                if not isinstance(obj,dict) or not obj:raise DataError('Empty or invalid Dhan response')
-                if obj.get('status')=='failure' or obj.get('errorCode') or obj.get('errorMessage'):
-                    remarks=obj.get('remarks');code=str(obj.get('errorCode') or (remarks.get('error_code','') if isinstance(remarks,dict) else ''))
+                if not isinstance(obj,dict) or not obj:raise DataError('Empty or invalid Dhan response',code='EMPTY_RESPONSE')
+                if str(obj.get('status','')).lower() in ('failure','error') or obj.get('errorCode') or obj.get('errorMessage') or obj.get('errorType'):
+                    code=provider_code(obj) or 'DATA_ERROR'
                     if code in ('805','DH-805','429'):raise HTTPError('',429,'rate limit',{},None)
                     raise DataError('Dhan rejected request; check token, subscription and instrument mapping',code=code)
                 self.last_error='';self.last_success=datetime.now(IST).isoformat();return obj
             except HTTPError as exc:
+                try:
+                    upstream_code = http_provider_code(exc)
+                finally:
+                    exc.close()
                 if exc.code in (401,403):
-                    self.last_error='Authentication/entitlement rejected; check token and Data API plan';raise DataError(self.last_error,code='AUTH_REJECTED') from None
+                    self.last_error='Authentication/entitlement rejected; check token and Data API plan';raise DataError(self.last_error,code='AUTH_REJECTED',http_status=exc.code) from None
                 retry=exc.code==429 or 500<=exc.code<600
                 message=f'Dhan HTTP {exc.code}; no response body or credentials logged'
-                error_code=f'HTTP_{exc.code}'
+                error_code=upstream_code or f'HTTP_{exc.code}'
+                http_status=exc.code
                 header=exc.headers.get('Retry-After','') if exc.headers else ''
                 try:
                     delay=max(0,float(header))
@@ -102,7 +134,7 @@ class Transport:
                 # A very long server cooldown terminates the operation so a worker
                 # never blocks indefinitely or retries earlier than requested.
                 if not math.isfinite(delay) or delay>120:retry=False
-            except (URLError,TimeoutError,OSError):retry=True;message='Dhan connection timeout/unavailable';delay=0;error_code='CONNECTION_UNAVAILABLE'
+            except (URLError,TimeoutError,OSError):retry=True;message='Dhan connection timeout/unavailable';delay=0;error_code='CONNECTION_UNAVAILABLE';http_status=None
             except DataError as exc:self.last_error=str(exc);raise
-            if not retry or attempt==3:self.last_error=message;raise DataError(message,code=error_code) from None
+            if not retry or attempt==3:self.last_error=message;raise DataError(message,code=error_code,http_status=http_status) from None
             self.sleep(max(delay,min(8,2**attempt)+random.uniform(0,.25)))

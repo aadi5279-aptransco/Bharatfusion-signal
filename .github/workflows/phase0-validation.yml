@@ -23,7 +23,7 @@ jobs:
       - name: Install application test dependencies
         run: python -m pip install -r requirements-insights.txt -r requirements-orderflow.txt -r requirements-phase3.txt -r requirements-phase5.txt
       - name: Windows SQLite cleanup and research regression
-        run: python -m unittest insights.tests.test_alpha_research insights.tests.test_alpha_datasets insights.tests.test_alpha_readiness insights.tests.test_alpha_repair insights.tests.test_alpha_sessions insights.tests.test_alpha_workbench insights.tests.test_session_evidence insights.tests.test_price_basis insights.tests.test_outcome_replay insights.tests.test_research_benchmarks insights.tests.test_replay_stress insights.tests.test_multi_validation insights.tests.test_probability_validation insights.tests.test_alpha_lab insights.tests.test_alpha_lifecycle insights.tests.test_alpha_market_book insights.tests.test_phase5_regressions insights.tests.test_phase5_runner insights.tests.test_phase5_session -v
+        run: python -m unittest insights.tests.test_alpha_research insights.tests.test_alpha_datasets insights.tests.test_alpha_readiness insights.tests.test_alpha_repair insights.tests.test_alpha_sessions insights.tests.test_alpha_workbench insights.tests.test_session_evidence insights.tests.test_price_basis insights.tests.test_outcome_replay insights.tests.test_research_benchmarks insights.tests.test_replay_stress insights.tests.test_multi_validation insights.tests.test_probability_validation insights.tests.test_alpha_lab insights.tests.test_alpha_lifecycle insights.tests.test_alpha_market_book insights.tests.test_phase5_regressions insights.tests.test_phase5_runner insights.tests.test_phase5_session insights.tests.test_phase5_sandbox -v
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -46,6 +46,15 @@ jobs:
           if ((Get-Content (Join-Path $target 'local-install-marker.txt')) -ne 'existing installation') { throw 'Local data changed' }
           $backups = @(Get-ChildItem (Join-Path $target 'update_backups') -Recurse -File)
           if ($backups.Count -ne 1 -or $backups[0].Name -ne 'model_lab.py') { throw 'Expected only the changed source in the backup' }
+          Add-Content (Join-Path $target 'insights/phase5_broker.py') '# Prior broker checker'
+          $ui = Join-Path $target 'web/dist/index.html'
+          $uiTime = (Get-Item $ui).LastWriteTimeUtc
+          & (Join-Path $source 'UPDATE_PHASE5_BROKER.bat') $target
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ((Get-Item $ui).LastWriteTimeUtc -ne $uiTime) { throw 'Broker update rebuilt the frontend' }
+          if ((Get-FileHash (Join-Path $source 'insights/phase5_broker.py')).Hash -ne (Get-FileHash (Join-Path $target 'insights/phase5_broker.py')).Hash) { throw 'Broker update missing' }
+          $backups = @(Get-ChildItem (Join-Path $target 'update_backups') -Recurse -File)
+          if ($backups.Count -ne 2 -or 'phase5_broker.py' -notin $backups.Name) { throw 'Unexpected broker update backup' }
   offline-tests:
     runs-on: ubuntu-latest
     timeout-minutes: 15

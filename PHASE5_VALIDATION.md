@@ -2,7 +2,27 @@
 
 This update collects evidence for the Phase 5 acceptance review. Tests can run after market close. Live paper observations require an eligible frozen model and elapsed trading sessions. The runner never promotes a model.
 
-## Update the installed application
+## Already running Phase 5
+
+1. Exit the application. Extract the update ZIP into a separate folder and open Command Prompt in the folder containing `UPDATE_PHASE5_BROKER.bat`.
+2. Apply the small broker update and use the installed checker.
+
+   ```bat
+   UPDATE_PHASE5_BROKER.bat "H:\BharatSignal_Fusion_Ready\BharatSignal_Fusion_Insights"
+   cd /d "H:\BharatSignal_Fusion_Ready\BharatSignal_Fusion_Insights"
+   PHASE5_CHECK.bat --broker
+   ```
+
+   Wait for the update's tests to print `OK` before running the broker check. Only changed files in the six-file update are copied and their installed predecessors are backed up. The existing Python environment and browser build are reused.
+3. The broker check prints its JSON path, then the sandbox and live results. Read `stage`, `reason`, `code` (when supplied), `next_action` and `requests_by_path` for the stage that stopped. Each invocation writes a separate report. The local regression and browser components show `NOT_RUN` when only `--broker` is requested.
+
+| Sandbox evidence | Next action taken by the checker |
+| --- | --- |
+| Valid, completed NIFTY five-minute candles within the last seven days | Record the row count and start the separately configured live read-only test. |
+| Explicit chart capability or access restriction and a matching sandbox identity | Record sandbox history as blocked, then test the live account. |
+| Rejected credentials, identity mismatch, invalid data, empty history or connectivity failure | Stop before live and print the reason and next action. |
+
+## Full update for an earlier phase
 
 1. Use **Logout / Exit** in the application. Download the GitHub revision for this update and use **Extract All** into a separate folder.
 2. Open the extracted folder containing `UPDATE_PHASE5.bat`. Type `cmd` in its File Explorer address bar and press Enter.
@@ -69,7 +89,7 @@ The initial regression run produced `Ran 7 tests ... FAILED (failures=22)`, incl
 ## Scope of the evidence
 
 - The historical replay verifies the source hash, merges matching chart excerpts, excludes the reserved holdout and compares full-input versus truncated-input rule outputs and fixed logistic scores. The current model test exercises five fitted model variants on independent synthetic fixtures. Neither observation measures trading performance.
-- The sandbox probe requires its own successful profile, active entitlement and completed five-minute history before the live probe can start. Unsupported sandbox market data yields a blocked report. The Phase 5 transport allows five reads and rejects account changes, token renewal and trading calls. Credentials stay on the selected Dhan host. Each environment has a 400-attempt ceiling for this probe.
+- The sandbox probe records the profile's reported plan and also checks completed five-minute history. If the chart explicitly reports an unavailable operation or data entitlement, a matching sandbox client ID can qualify the separate live diagnostic. If the profile omitted an ID, a sandbox-only GET /fundlimit checks identity. The report stores the match status, discarding the response body and sandbox balances. The live probe allows five reads and checks live data entitlement. Both environments reject renewal, trading calls and redirects. Each has a 400-attempt ceiling.
 - The live matrix uses the official Dhan master and current Nifty 100, Midcap 150 and Smallcap 250 constituent files. It tests an index, mapped equity and index futures, ATM call/put legs and cash samples, for daily and 1/5/15/25/60-minute histories. A missing mapping, entitlement or actual history request leaves the smoke gate open. Live cache partitions are resumable. Current membership is used only to select smoke-test instruments.
 - The accelerated scheduler test dispatches the trading day in five-minute steps, repeating each tick to catch duplicate jobs. The broker and archive reads are fixtures. Live latency, account-wide quota and memory through a full trading day need separate measurement.
 - Existing frozen research is checked read-only. A source revision mismatch requires fresh research and validation. For a current frozen model the runner keeps the period sealed through the paper window, then checks the registry, receipt, policy and per-pattern comparisons. The regular research and paper workers run through the application.

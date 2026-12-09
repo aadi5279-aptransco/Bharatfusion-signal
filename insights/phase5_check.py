@@ -84,7 +84,7 @@ def run(root, *, research=None, gold=None, benchmarks=None, stresses=None, suite
             checkpoint()
     checkpoint({'secret_scan':scan_files(PROJECT,[path])})
     if broker and report['overall']!='FAIL':
-        print('Checking sandbox before live read-only',flush=True)
+        print('Checking sandbox before live read-only. Report in progress:',path,flush=True)
         run_broker(root,checkpoint)
     elif broker:
         checkpoint({'sandbox':dict(status='NOT_RUN',reason='An offline check failed'),
@@ -103,12 +103,18 @@ def main():
     cli.add_argument('--stresses',type=Path,help='Optional matched stress export, requires benchmark export')
     cli.add_argument('--suite',action='store_true',help='Run three local regression suites in isolated child processes')
     cli.add_argument('--ui',action='store_true',help='Run three installed Playwright browser scenarios against local fixtures')
-    cli.add_argument('--broker',action='store_true',help='Use local sandbox credentials, then live read-only credentials if the sandbox profile and history pass')
+    cli.add_argument('--broker',action='store_true',help='Probe sandbox first. Test live read-only after a working sandbox chart or verified sandbox identity with an explicit chart capability restriction.')
     args=cli.parse_args()
     root=Path(os.environ.get('BHARATSIGNAL_INSIGHTS_HOME',Path.home()/'.bharatsignal-insights'))
     path,report=run(root,**vars(args))
     for key,item in report['components'].items():
         print(item['status'].ljust(8),key)
+        if args.broker and key in ('sandbox','live'):
+            for field in ('stage','reason','code','http_status','next_action'):
+                if field in item:
+                    print('  '+field+':', item[field])
+            if 'requests_by_path' in item:
+                print('  requests:', json.dumps(item['requests_by_path'],sort_keys=True))
     print('Overall',report['overall'])
     print('Report',path)
     return {'PASS':0,'FAIL':1,'BLOCKED':2}[report['overall']]
