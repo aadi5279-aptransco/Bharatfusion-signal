@@ -1,0 +1,4 @@
+# Independent validation dependencies. No runtime broker keys are required to install.
+TA-Lib==0.6.8
+playwright>=1.50,<2
+python-dotenv>=1.2.1,<2

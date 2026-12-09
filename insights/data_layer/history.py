@@ -8,10 +8,24 @@ import hashlib,json,math,time,threading
 from datetime import datetime,timedelta
 import pandas as pd
 from insights.config import IST
+from insights.alpha.sessions import daily_close_minute
 from .transport import DataError
 
 COLS=('open','high','low','close','volume')
-def validate(raw,period,now):
+def closed_start_limit(period, now, segment=None):
+    # Upper bound on a completed candle's opening timestamp, inclusive.
+    if now.tzinfo is None or now.utcoffset() is None:
+        raise DataError('History validation requires a timezone-aware clock')
+    local = pd.Timestamp(now).tz_convert(IST)
+    if period == 1440:
+        completed = local.hour*60 + local.minute >= daily_close_minute(segment,local.date())
+        end = local.normalize() + pd.Timedelta(days=int(completed))
+        return end.timestamp() - .000001
+    return (local - pd.Timedelta(minutes=period)).timestamp()
+
+
+def validate(raw,period,now,segment=None):
+    limit = closed_start_limit(period, now, segment)
     if not isinstance(raw,dict):raise DataError('History data object missing')
     keys=list(COLS)+['timestamp']
     if not all(isinstance(raw.get(k),list) for k in keys):raise DataError('History arrays missing')
@@ -29,12 +43,12 @@ def validate(raw,period,now):
             oi=float(raw['open_interest'][i]) if 'open_interest' in raw else None
             if oi is not None and (not math.isfinite(oi) or oi<0):raise ValueError()
         except (ValueError,TypeError,OverflowError):raise DataError('Invalid timestamp/OHLCV/OI; response quarantined') from None
-        complete=(stamp.date()<now.date() or (stamp.date()==now.date() and (now.hour,now.minute)>=(15,40))) if period==1440 else stamp+pd.Timedelta(minutes=period)<=now
-        if not complete:forming+=1;continue
+        if t > limit:forming+=1;continue
         row=v+([oi] if oi is not None else [])
         if t in rows:
             if rows[t]!=row:raise DataError('Conflicting duplicate candles; response quarantined')
             duplicate+=1
+            continue
         rows[t]=row;zero+=int(vol==0)
     times=sorted(rows)
     for a,b in zip(times,times[1:]):
@@ -58,6 +72,9 @@ class HistoryStore:
         now=now or datetime.now(IST)
         period=int(payload.get('interval',1440))
         if period not in (1,5,15,25,60,1440):raise DataError('Unsupported Dhan interval')
+        segment = payload.get('exchangeSegment')
+        limit = closed_start_limit(period, now, segment)
+        now = pd.Timestamp(now).tz_convert(IST)
         start=pd.Timestamp(payload['fromDate']);end=pd.Timestamp(payload['toDate'])
         start=start.tz_localize(IST) if start.tzinfo is None else start.tz_convert(IST)
         end=end.tz_localize(IST) if end.tzinfo is None else end.tz_convert(IST)
@@ -66,13 +83,16 @@ class HistoryStore:
         # intraday 90-day ceiling. A restart reuses already committed partitions.
         cursor=start.normalize().replace(day=1);all_rows={};has_oi=bool(payload.get('oi'));reports=[]
         anchor=pd.Timestamp(now).normalize()+pd.Timedelta(hours=9,minutes=15)
-        cutoff=(anchor+pd.Timedelta(minutes=((pd.Timestamp(now)-anchor).total_seconds()//(period*60))*period)).timestamp() if period<1440 else (pd.Timestamp(now).normalize()-pd.Timedelta(days=int((now.hour,now.minute)<(15,40)))).timestamp()
+        cutoff=(anchor+pd.Timedelta(minutes=((pd.Timestamp(now)-anchor).total_seconds()//(period*60))*period)).timestamp() if period<1440 else pd.Timestamp(limit,unit='s',tz='UTC').tz_convert(IST).normalize().timestamp()
+        start_epoch, end_epoch = start.timestamp(), end.timestamp()
         with self.lock:
             while cursor<end:
                 stop=cursor+pd.offsets.MonthBegin(1)
                 stop=min(stop,end)
                 request=dict(payload,fromDate=cursor.strftime('%Y-%m-%d' if period==1440 else '%Y-%m-%d %H:%M:%S'),toDate=stop.strftime('%Y-%m-%d' if period==1440 else '%Y-%m-%d %H:%M:%S'))
                 identity=dict(payload);identity.pop('fromDate');identity.pop('toDate');identity.update(path=path,month=cursor.strftime('%Y-%m'))
+                if period == 1440 and daily_close_minute(segment,(stop-pd.Timedelta(microseconds=1)).date()) != 940:
+                    identity['daily_close_rule'] = 'NSE_1545'
                 key=hashlib.sha256(json.dumps(identity,sort_keys=True).encode()).hexdigest()
                 with self.transport.db() as db:cached=db.execute('SELECT payload,fetched FROM history_chunks WHERE key=?',(key,)).fetchone()
                 cache=json.loads(cached[0]) if cached else None
@@ -86,7 +106,7 @@ class HistoryStore:
                     response=self.transport.request('POST',path,request)
                     raw=response.get('data',response)
                     try:
-                        raw,quality=validate(raw,period,now)
+                        raw,quality=validate(raw,period,now,segment)
                         if has_oi and 'open_interest' not in raw:raise DataError('Requested OI unavailable')
                     except DataError as exc:
                         with self.transport.db() as db:
@@ -101,7 +121,7 @@ class HistoryStore:
                         db.execute('INSERT OR REPLACE INTO history_chunks VALUES(?,?,?)',(key,json.dumps(saved),time.time()))
                         db.execute('INSERT OR REPLACE INTO data_quality VALUES(?,?,?)',(key,now.isoformat(),json.dumps(quality)));db.commit()
                 for i,t in enumerate(raw['timestamp']):
-                    if start.timestamp()<=t<end.timestamp():all_rows[t]=[raw[k][i] for k in list(COLS)+(['open_interest'] if has_oi else [])]
+                    if start_epoch<=t<end_epoch and t<=limit:all_rows[t]=[raw[k][i] for k in list(COLS)+(['open_interest'] if has_oi else [])]
                 reports.append(quality);cursor=cursor+pd.offsets.MonthBegin(1)
         self.last_quality=dict(status='VALIDATED',chunks=len(reports),reports=reports[-3:],adjustment_status='UNVERIFIED',last_bar=pd.Timestamp(max(all_rows),unit='s',tz='UTC').tz_convert(IST).isoformat() if all_rows else None)
         result={k:[all_rows[t][j] for t in sorted(all_rows)] for j,k in enumerate(list(COLS)+(['open_interest'] if has_oi else []))};result['timestamp']=sorted(all_rows)

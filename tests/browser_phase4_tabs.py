@@ -1,6 +1,6 @@
 """Exercise the built Market Insights UI and real Flask tab routes without a Dhan account."""
 from pathlib import Path
-from shutil import which
+from browser_runtime import executable
 from tempfile import TemporaryDirectory
 from threading import Thread
 import sys
@@ -31,10 +31,12 @@ def run():
         thread=Thread(target=server.serve_forever,daemon=True);thread.start()
         try:
             with sync_playwright() as pw:
-                browser=pw.chromium.launch(executable_path=which('google-chrome') or which('chromium'),args=['--no-sandbox'])
+                browser=pw.chromium.launch(executable_path=executable(),args=['--no-sandbox'])
                 page=browser.new_page()
                 errors=[]
                 page.on('pageerror',lambda e:errors.append(str(e)))
+                page.on('console',lambda msg: errors.append(msg.text) if msg.type=='error' else None)
+                page.on('response',lambda res: errors.append(f'HTTP {res.status} {res.url.split("?")[0]}') if res.status>=500 else None)
                 page.goto('http://127.0.0.1:'+str(server.server_port))
                 nav=page.get_by_role('navigation')
                 panels={'Dashboard':'Market context and top opportunities','Positional':'Positional setup evidence',
