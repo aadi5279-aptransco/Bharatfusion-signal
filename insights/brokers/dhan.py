@@ -16,6 +16,12 @@ from insights.alpha.sessions import daily_close_minute
 
 BrokerUnavailable=DataError
 
+class LocalTokenExpired(BrokerUnavailable):
+    """The configured token's expiry has passed according to the local clock."""
+    def __init__(self, expiry):
+        super().__init__('Dhan token expiry has passed on this PC; check the clock and active token in Dhan Web')
+        self.expiry = expiry
+
 
 def _expires_at(token):
     """JWT exp is a renewal scheduling hint, NOT an authentication check."""
@@ -23,7 +29,7 @@ def _expires_at(token):
         segment=token.split('.')[1]
         payload=json.loads(base64.urlsafe_b64decode(segment+'='*(-len(segment)%4)))
         return int(payload['exp'])
-    except (IndexError,ValueError,KeyError,TypeError):return None
+    except (IndexError,ValueError,KeyError,TypeError,OverflowError):return None
 
 
 def _regular_cash_session_bars(frame, item, minutes):
@@ -89,8 +95,9 @@ class DhanReadOnly:
         self._last_ok=None
         self.allow_renewal=allow_renewal
         self.transport=transport or Transport(ROOT,lambda:(self.client_id,self._token))
+        self._profile_lock=threading.Lock()
         self._profile={'status':'NOT CHECKED'}
-        self._profile_checked=0.0
+        self._profile_checked=None
         self.master=Master(self.transport)
 
     def configured(self):return bool(self.client_id and self._token)
@@ -99,9 +106,9 @@ class DhanReadOnly:
         if not self.configured():raise BrokerUnavailable('Set DHAN_CLIENT_ID and DHAN_ACCESS_TOKEN locally')
         with self._lock:
             expiry=_expires_at(self._token)
-            if self.allow_renewal and expiry and expiry-time.time()<1800 and os.getenv('DHAN_WEB_GENERATED_TOKEN','false').lower()=='true':
+            if self.allow_renewal and expiry is not None and expiry<time.time()+1800 and os.getenv('DHAN_WEB_GENERATED_TOKEN','false').lower()=='true':
                 self._renew_token()
-            elif expiry and expiry<=time.time():raise BrokerUnavailable('Dhan token expired; renew it in Dhan Web')
+            elif expiry is not None and expiry<=time.time():raise LocalTokenExpired(expiry)
             if self._client is None:
                 self._client=Client(self.transport)
             return self._client
@@ -119,15 +126,32 @@ class DhanReadOnly:
 
     def check_profile(self):
         """Only public status fields are returned; client ID/token never reach the UI."""
-        if time.monotonic()-self._profile_checked<60:return dict(self._profile)
-        self._profile_checked=time.monotonic()
+        with self._profile_lock:
+            if self._profile_checked is None or time.monotonic()-self._profile_checked>=60:
+                self._profile=self._read_profile()
+                self._profile_checked=time.monotonic()
+            return dict(self._profile)
+
+    def _read_profile(self):
         try:
             self._sdk()
-            raw=self.transport.request('GET','/profile');raw=raw.get('data',raw)
+            raw=self.transport.request('GET','/profile')
+            raw=raw.get('data',raw) if isinstance(raw,dict) else None
             if not isinstance(raw,dict) or 'dataPlan' not in raw:raise BrokerUnavailable('Profile schema unavailable')
-            self._profile=dict(status='VERIFIED RESPONSE' if str(raw.get('dataPlan','')).lower()=='active' else 'DATA PLAN INACTIVE',data_plan=raw.get('dataPlan'),data_validity=raw.get('dataValidity'),token_validity=raw.get('tokenValidity'),checked_at=datetime.now(IST).isoformat())
-        except BrokerUnavailable as exc:self._profile=dict(status='UNAVAILABLE',error=str(exc),checked_at=datetime.now(IST).isoformat())
-        return dict(self._profile)
+            plan = str(raw['dataPlan']).strip().lower()
+            status = {'active':'VERIFIED RESPONSE', 'inactive':'DATA PLAN INACTIVE',
+                      'deactive':'DATA PLAN INACTIVE'}.get(plan, 'DATA PLAN UNVERIFIED')
+            return dict(status=status,data_plan=raw.get('dataPlan'),data_validity=raw.get('dataValidity'),
+                        token_validity=raw.get('tokenValidity'),checked_at=datetime.now(IST).isoformat())
+        except BrokerUnavailable as exc:
+            profile=dict(status='UNAVAILABLE',error=str(exc),checked_at=datetime.now(IST).isoformat())
+            if isinstance(exc, LocalTokenExpired):
+                profile['local_reason']='LOCAL_TOKEN_EXPIRED'
+                try:
+                    profile['token_expiry_ist']=datetime.fromtimestamp(exc.expiry,IST).isoformat()
+                except (OSError,OverflowError,ValueError):
+                    pass  # Out-of-range expiry still blocks the request.
+            return profile
 
     def data_status(self):
         quality=self._client.history.last_quality if isinstance(self._client,Client) else {}

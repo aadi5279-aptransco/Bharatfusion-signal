@@ -33,6 +33,9 @@ class ProbeTransport(Transport):
         super().__init__(folder,lambda:credentials,sender=self.send_probe)
 
     def request(self, method, path, payload=None):
+        if self.environment == 'live' and (method, path) == ('GET','/profile'):
+            self.profile_error = None
+            self.profile_identity_mismatch = False
         try:
             raw = super().request(method, path, payload)
             if self.environment == 'live' and (method, path) == ('GET', '/profile'):
@@ -133,8 +136,7 @@ def problem(reason, code=None, http_status=None):
     return detail
 
 
-def request_problem(exc):
-    code = exc.code
+def request_reason(code):
     if code in ('AUTH_REJECTED', 'HTTP_401', 'HTTP_403', 'DH-901', '807', '808', '809', '810'):
         reason = 'AUTH_OR_ACCESS_REJECTED'
     elif code in ('HTTP_404', 'HTTP_405', 'HTTP_501', 'DH-902', '806'):
@@ -147,7 +149,11 @@ def request_problem(exc):
         reason = 'INVALID_RESPONSE'
     else:
         reason = 'REQUEST_REJECTED'
-    return problem(reason, code, exc.http_status)
+    return reason
+
+
+def request_problem(exc):
+    return problem(request_reason(exc.code), exc.code, exc.http_status)
 
 
 def response_data(raw):
@@ -255,17 +261,35 @@ def read_sandbox(wire, now):
     return blocked('history', history)
 
 
-def live_profile_issue(wire):
-    if wire.profile_identity_mismatch:
-        return dict(status='BLOCKED', stage='profile', reason='LIVE_CLIENT_ID_MISMATCH',
-                    next_action='Use a client ID and token issued for the same live Dhan account.')
-    issue = dict(status='BLOCKED', stage='profile', reason='LIVE_PROFILE_OR_ENTITLEMENT_UNVERIFIED',
-                 next_action='Check live token validity and data entitlement in Dhan Web, then rerun the same check.')
-    if wire.profile_error is not None:
-        issue['code'], status = wire.profile_error
-        if status is not None:
-            issue['http_status'] = status
-    return issue
+def live_profile_issue(wire, profile, previous_attempts=0):
+    attempts = wire.sent.get('/profile', 0) - previous_attempts
+    details = dict(status='BLOCKED', stage='profile', profile_request_attempts=attempts)
+    if not attempts:
+        if profile.get('local_reason') == 'LOCAL_TOKEN_EXPIRED':
+            reason = 'LIVE_TOKEN_EXPIRED_LOCALLY'
+            action = 'Check the PC clock. If correct, generate a fresh live token in Dhan Web, update DHAN_ACCESS_TOKEN in the reported source, and rerun.'
+            if profile.get('token_expiry_ist'):
+                details['token_expiry_ist'] = profile['token_expiry_ist']
+        else:
+            reason = 'LIVE_PROFILE_NOT_SENT'
+            action = 'Check the installed live settings and local data-health status, then rerun. No live profile request was sent.'
+    elif wire.profile_identity_mismatch:
+        reason, action = 'LIVE_CLIENT_ID_MISMATCH', 'Use a client ID and token issued for the same live Dhan account.'
+    elif wire.profile_error is not None:
+        code, http_status = wire.profile_error
+        details['code'] = code
+        if http_status is not None:
+            details['http_status'] = http_status
+        reason, action = {
+            'AUTH_OR_ACCESS_REJECTED': ('LIVE_AUTH_OR_ACCESS_REJECTED','Check the live client ID, token validity and API access in Dhan Web.'),
+            'RATE_LIMITED': ('LIVE_PROFILE_RATE_LIMITED','Allow the broker cooldown to finish before rerunning the check.'),
+            'SERVICE_UNAVAILABLE': ('LIVE_PROFILE_SERVICE_UNAVAILABLE','Retry after connectivity or the live Dhan service recovers.'),
+        }.get(request_reason(code), ('LIVE_PROFILE_REQUEST_FAILED','Use the reported live profile code to check the failed request with Dhan.'))
+    elif profile.get('status') == 'DATA PLAN INACTIVE' and str(profile.get('data_plan','')).strip().lower() in ('inactive','deactive'):
+        reason, action = 'LIVE_DATA_PLAN_INACTIVE', 'The live profile reported inactive data access. Check the Data API subscription status in Dhan Web.'
+    else:
+        reason, action = 'LIVE_PROFILE_RESPONSE_UNVERIFIED', 'The live profile response did not establish an active data plan. Check the account status in Dhan Web.'
+    return dict(details, reason=reason, next_action=action)
 
 
 def history_attempts(wire):
@@ -330,7 +354,7 @@ def run_broker(root, checkpoint, *, environ=None, factory=ProbeTransport, sandbo
             profile = b.check_profile()
             entry['profile'] = profile.get('status')
             if entry['profile'] != 'VERIFIED RESPONSE' or str(profile.get('data_plan','')).strip().lower() != 'active':
-                record(**live_profile_issue(wire))
+                record(**live_profile_issue(wire, profile))
                 return stages
             comparison = history_probe(wire, asof)
             entry['history_comparison'] = comparison
@@ -343,6 +367,7 @@ def run_broker(root, checkpoint, *, environ=None, factory=ProbeTransport, sandbo
             record(status='RUNNING', stage='matrix')
             print('Live comparison passed. Checking the wider read-only history matrix.', flush=True)
         before_matrix = history_attempts(wire)
+        previous_profiles = wire.sent.get('/profile', 0)
         report = live(True, broker=b, cash_samples=cap_samples)
         attempts = history_attempts(wire) - before_matrix
         checks = report['checks']
@@ -354,7 +379,7 @@ def run_broker(root, checkpoint, *, environ=None, factory=ProbeTransport, sandbo
                      quota=wire.status()['requests'], scope='Read-only smoke matrix. May include completed locally cached partitions.')
         if entry['status'] == 'BLOCKED':
             if entry['profile'] != 'VERIFIED RESPONSE':
-                entry.update(live_profile_issue(wire))
+                entry.update(live_profile_issue(wire, report.get('profile',{}), previous_profiles))
             else:
                 entry.update(reason='LIVE_MATRIX_INCOMPLETE',
                              next_action='Review source_status, matrix_history_network_attempts and individual checks in components.live.')

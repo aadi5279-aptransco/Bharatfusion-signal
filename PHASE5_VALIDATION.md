@@ -21,6 +21,23 @@ This update collects evidence for the Phase 5 acceptance review. Tests can run a
 
 4. The final `Report` line gives the new JSON path. Read `components.sandbox.history.window` for the requested dates, first and last completed candles in IST, and the number inside the requested week. Read `components.live.history_comparison` for the independent live result. An in-window live response starts the broader matrix. The matrix must make its own history requests. Each invocation writes a separate report. Offline suites are recorded only when selected.
 
+### When the live check stops at the profile
+
+The 9 December 21:03 IST report contained an empty live request count. The earlier generic message could not establish the live token's expiry or the account's subscription status. The updated checker reports the number of attempts during the failed profile check and prints the effective live token source. You can run it after market close.
+
+| Live reason | Action |
+| --- | --- |
+| `LIVE_TOKEN_EXPIRED_LOCALLY` | Compare the recorded token expiry in IST with the PC clock. If the clock is correct, generate a fresh token in Dhan Web under **My Profile → Get Trading & Data APIs → Generate Access Token**. Update the active source of `DHAN_ACCESS_TOKEN`. |
+| `LIVE_PROFILE_NOT_SENT` | The app stopped locally before sending this profile request. Check the installed configuration and local data-health status. |
+| `LIVE_AUTH_OR_ACCESS_REJECTED` or `LIVE_CLIENT_ID_MISMATCH` | Check that the live token and live client ID belong to the same account and check their validity in Dhan Web. |
+| `LIVE_DATA_PLAN_INACTIVE` | Dhan explicitly reported inactive live data access. Check the Data APIs status for the account. |
+| `LIVE_PROFILE_RATE_LIMITED` or `LIVE_PROFILE_SERVICE_UNAVAILABLE` | Retry after the indicated broker cooldown or after connectivity returns. |
+| `LIVE_PROFILE_REQUEST_FAILED` or `LIVE_PROFILE_RESPONSE_UNVERIFIED` | Review the reported code and check the profile status in Dhan Web. |
+
+The console and the JSON field `live_token_source` show `INSTALLED_ENV_FILE` when the installed application's `.env` supplied the live token. For that source, open Command Prompt in the installed folder, run `notepad .env`, update only the value after `DHAN_ACCESS_TOKEN=`, and save. `PROCESS_ENVIRONMENT` means the variable was already set when the checker started, even if its value was empty. To deliberately use the installed `.env` for a retry from that Command Prompt, run `set "DHAN_ACCESS_TOKEN="` first. This clears that shell's copy. `UNSET` means neither source supplied the variable.
+
+Run `PHASE5_CHECK.bat --compare-live` in the installed folder after any correction. A successful live profile advances to the NIFTY check and then the instrument matrix. Share only the new Phase 5 JSON.
+
 ### Reading the December matrix update
 
 - `components.live.matrix_counts` counts independent checks. Each check in `components.live.checks` identifies the instrument and interval.

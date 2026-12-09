@@ -58,7 +58,7 @@ def save_report(path, report):
         temp.unlink(missing_ok=True)
 
 
-def run(root, *, research=None, gold=None, benchmarks=None, stresses=None, suite=False, ui=False, broker=False, compare_live=False):
+def run(root, *, research=None, gold=None, benchmarks=None, stresses=None, suite=False, ui=False, broker=False, compare_live=False, live_token_source=None):
     broker = broker or compare_live
     now=datetime.now(IST)
     path=root/'phase5_reports'/('phase5-'+now.strftime('%Y%m%d-%H%M%S')+'-'+uuid4().hex[:8]+'.json')
@@ -67,6 +67,8 @@ def run(root, *, research=None, gold=None, benchmarks=None, stresses=None, suite
     report=dict(version='phase5-validation-v1',checked_at=now.isoformat(),components=checks,overall='BLOCKED',
                 optimisation_trials_this_run=0,holdout_evaluated_by_runner=False,paper_sessions_collected_by_runner=0,
                 production_promotion=False)
+    if broker and live_token_source in ('PROCESS_ENVIRONMENT','INSTALLED_ENV_FILE','UNSET'):
+        report['live_token_source'] = live_token_source
     def checkpoint(changes=None):
         if changes:
             checks.update(changes)
@@ -94,9 +96,18 @@ def run(root, *, research=None, gold=None, benchmarks=None, stresses=None, suite
     return path,report
 
 
-def main():
+def load_check_settings(path):
+    """Identify the effective configuration source while preserving dotenv precedence."""
     from dotenv import load_dotenv
-    load_dotenv(Path(__file__).resolve().parents[1]/'.env',override=False)
+    inherited = 'DHAN_ACCESS_TOKEN' in os.environ
+    load_dotenv(path,override=False)
+    if inherited:
+        return 'PROCESS_ENVIRONMENT'
+    return 'INSTALLED_ENV_FILE' if 'DHAN_ACCESS_TOKEN' in os.environ else 'UNSET'
+
+
+def main():
+    live_token_source = load_check_settings(Path(__file__).resolve().parents[1]/'.env')
     cli=argparse.ArgumentParser(description=__doc__)
     cli.add_argument('--research',type=Path,help='An exported Phase 3 research-preparation JSON')
     cli.add_argument('--gold',type=Path,help='Independent exhaustive labels at selected closes in the research export')
@@ -109,7 +120,9 @@ def main():
                      help='Check the same seven-day chart on sandbox and live read-only. A verified sandbox identity with older completed bars qualifies for this diagnostic.')
     args=cli.parse_args()
     root=Path(os.environ.get('BHARATSIGNAL_INSIGHTS_HOME',Path.home()/'.bharatsignal-insights'))
-    path,report=run(root,**vars(args))
+    if args.broker or args.compare_live:
+        print('Live token source:', live_token_source, flush=True)
+    path,report=run(root,live_token_source=live_token_source,**vars(args))
     for key,item in report['components'].items():
         print(item['status'].ljust(8),key)
         if (args.broker or args.compare_live) and key in ('sandbox','live'):
@@ -120,7 +133,7 @@ def main():
                 if window.get('completed_rows'):
                     print('  completed (IST):', window['first_completed_ist'], 'to', window['last_completed_ist'],
                           '| in requested week:', window['in_window_rows'], 'of', window['completed_rows'])
-            for field in ('stage','reason','code','http_status','next_action'):
+            for field in ('stage','reason','profile_request_attempts','token_expiry_ist','code','http_status','next_action'):
                 if field in item:
                     print('  '+field+':', item[field])
             if 'requests_by_path' in item:

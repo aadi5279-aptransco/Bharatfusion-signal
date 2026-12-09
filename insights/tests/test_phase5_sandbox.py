@@ -219,6 +219,96 @@ class WindowComparisonTests(unittest.TestCase):
             self.assertNotIn(private,json.dumps(stages))
         return stages, calls, matrix
 
+
+    def test_expired_local_token_preserves_reason_without_contacting_live(self):
+        import base64
+        expiry = self.old
+        claim = base64.urlsafe_b64encode(json.dumps({'exp':int(expiry.timestamp())}).encode()).decode().rstrip('=')
+        token = 'fixture.' + claim + '.example'
+        with patch('insights.brokers.dhan.time.time',return_value=self.asof.timestamp()):
+            stages,calls,matrix = self.check(self.bars(self.old), live_token=token)
+        live = stages['live']
+        self.assertEqual(live['reason'],'LIVE_TOKEN_EXPIRED_LOCALLY')
+        self.assertEqual((live['profile_request_attempts'],live['history_network_attempts']), (0,0))
+        self.assertEqual(live['token_expiry_ist'],expiry.isoformat())
+        self.assertEqual(live['requests_by_path'],{})
+        self.assertFalse(any(env=='live' for env,_,_ in calls))
+        matrix.assert_not_called()
+        self.assertNotIn(token,json.dumps(stages))
+
+    def test_regular_broker_mode_preserves_local_expiry(self):
+        import base64
+        claim = base64.urlsafe_b64encode(b'{"exp":1}').decode().rstrip('=')
+        env=dict(DHAN_SANDBOX_CLIENT_ID='sbx',DHAN_SANDBOX_ACCESS_TOKEN='sandbox-fixture',
+                 DHAN_CLIENT_ID='live',DHAN_ACCESS_TOKEN='demo.'+claim+'.example')
+        with TemporaryDirectory() as folder, patch.object(ProbeTransport,'send_to') as send:
+            stages = run_broker(Path(folder),Mock(),environ=env,sandbox=lambda *_:dict(status='PASS',live_permitted=True))
+        self.assertEqual(stages['live']['reason'],'LIVE_TOKEN_EXPIRED_LOCALLY')
+        self.assertEqual(stages['live']['profile_request_attempts'],0)
+        send.assert_not_called()
+
+    def test_local_profile_failure_counts_only_this_check(self):
+        from insights.phase5_broker import live_profile_issue
+        wire=Mock(sent={'/profile':1},profile_error=('HTTP_403',403))
+        profile={'status':'UNAVAILABLE','local_reason':'LOCAL_TOKEN_EXPIRED'}
+        issue=live_profile_issue(wire,profile,previous_attempts=1)
+        self.assertEqual((issue['profile_request_attempts'],issue['reason']), (0,'LIVE_TOKEN_EXPIRED_LOCALLY'))
+        self.assertNotIn('code',issue)
+
+    def test_sent_profile_distinguishes_server_rejection_plan_and_service(self):
+        for kwargs,reason in (
+                ({'live_plan':'Deactive'}, 'LIVE_DATA_PLAN_INACTIVE'),
+                ({'live_plan':'unexpected'}, 'LIVE_PROFILE_RESPONSE_UNVERIFIED'),
+                ({'live_failure':DataError('private-body','AUTH_REJECTED',403)}, 'LIVE_AUTH_OR_ACCESS_REJECTED'),
+                ({'live_failure':DataError('private-body','HTTP_429',429)}, 'LIVE_PROFILE_RATE_LIMITED'),
+                ({'live_failure':DataError('private-body','CONNECTION_UNAVAILABLE')}, 'LIVE_PROFILE_SERVICE_UNAVAILABLE'),
+                ({'live_failure':DataError('private-body','DATA_ERROR')}, 'LIVE_PROFILE_REQUEST_FAILED')):
+            with self.subTest(reason=reason):
+                stages,calls,matrix=self.check(self.bars(self.old),**kwargs)
+                live=stages['live']
+                self.assertEqual((live['reason'],live['profile_request_attempts'],live['history_network_attempts']), (reason,1,0))
+                self.assertEqual([p for env,p,_ in calls if env=='live'], ['/profile'])
+                self.assertNotIn('token_expiry_ist',live)
+                self.assertNotIn('sandbox',live['next_action'].lower())
+                matrix.assert_not_called()
+
+    def test_unsent_profile_without_expiry_evidence_does_not_infer_expiry(self):
+        from insights.brokers.dhan import DhanReadOnly
+        with patch.object(DhanReadOnly,'check_profile',return_value={'status':'UNAVAILABLE','error':'private-body'}):
+            stages,calls,matrix=self.check(self.bars(self.old))
+        self.assertEqual(stages['live']['reason'],'LIVE_PROFILE_NOT_SENT')
+        self.assertEqual(stages['live']['profile_request_attempts'],0)
+        self.assertNotIn('token_expiry_ist',stages['live'])
+        matrix.assert_not_called()
+
+    def test_new_broker_checks_profile_during_first_minute_of_system_uptime(self):
+        from insights.brokers.dhan import DhanReadOnly
+        with TemporaryDirectory() as folder:
+            wire=ProbeTransport(Path(folder),('client','fixture'),'live')
+            broker=DhanReadOnly('client','fixture',transport=wire,allow_renewal=False)
+            with patch('insights.brokers.dhan.time.monotonic',return_value=3), \
+                    patch.object(wire,'request',return_value={'dataPlan':'Active'}) as request:
+                self.assertEqual(broker.check_profile()['status'],'VERIFIED RESPONSE')
+                self.assertEqual(broker.check_profile()['status'],'VERIFIED RESPONSE')
+            request.assert_called_once_with('GET','/profile')
+
+    def test_cli_token_source_respects_environment_precedence_without_printing_values(self):
+        from insights.phase5_check import load_check_settings
+        import os
+        with TemporaryDirectory() as folder:
+            settings=Path(folder)/'.env'
+            settings.write_text('DHAN_ACCESS_TOKEN=file-example\n',encoding='utf-8')
+            for inherited,source,value in ((None,'INSTALLED_ENV_FILE','file-example'),
+                                         ('inherited-example','PROCESS_ENVIRONMENT','inherited-example'),
+                                         ('','PROCESS_ENVIRONMENT','')):
+                with self.subTest(source=source), patch.dict(os.environ,{},clear=True):
+                    if inherited is not None:
+                        os.environ['DHAN_ACCESS_TOKEN']=inherited
+                    self.assertEqual(load_check_settings(settings),source)
+                    self.assertEqual(os.environ['DHAN_ACCESS_TOKEN'],value)
+            with patch.dict(os.environ,{},clear=True):
+                self.assertEqual(load_check_settings(Path(folder)/'absent'),'UNSET')
+
     def test_utc_and_ist_request_the_same_week_and_naive_clock_is_rejected(self):
         from datetime import timezone
         from insights.phase5_broker import history_probe
@@ -326,7 +416,8 @@ class WindowComparisonTests(unittest.TestCase):
                 self.assertTrue(compare_live)
                 checkpoint(stages)
             stdout=StringIO()
-            with patch.dict('os.environ',{'BHARATSIGNAL_INSIGHTS_HOME':folder}), patch('dotenv.load_dotenv'), \
+            private_value = 'example-'.join(('transient','input'))
+            with patch.dict('os.environ',{'BHARATSIGNAL_INSIGHTS_HOME':folder,'DHAN_ACCESS_TOKEN':private_value}), patch('dotenv.load_dotenv'), \
                     patch('sys.argv',['phase5','--compare-live']),patch('insights.phase5_check.run_broker',side_effect=send_check),redirect_stdout(stdout):
                 self.assertEqual(main(),2)
             reports=list((Path(folder)/'phase5_reports').glob('*.json'))
@@ -336,3 +427,6 @@ class WindowComparisonTests(unittest.TestCase):
             self.assertIn(self.old.isoformat(),stdout.getvalue())
             self.assertIn(self.recent.isoformat(),stdout.getvalue())
             self.assertFalse(receipt['production_promotion'])
+            self.assertEqual(receipt['live_token_source'],'PROCESS_ENVIRONMENT')
+            self.assertIn('Live token source: PROCESS_ENVIRONMENT',stdout.getvalue())
+            self.assertNotIn(private_value,json.dumps(receipt)+stdout.getvalue())

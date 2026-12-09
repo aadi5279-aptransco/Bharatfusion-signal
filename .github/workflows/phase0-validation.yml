@@ -63,6 +63,7 @@ jobs:
           $reports = @(Get-ChildItem (Join-Path $env:BHARATSIGNAL_INSIGHTS_HOME 'phase5_reports') -Filter '*.json')
           if ($reports.Count -ne 1) { throw 'Expected one comparison report' }
           $result = Get-Content -Raw $reports[0].FullName | ConvertFrom-Json
+          if ($result.live_token_source -ne 'UNSET') { throw 'Installed checker must identify the unset live token source' }
           if ($result.components.sandbox.reason -ne 'CREDENTIALS_MISSING' -or $result.components.live.status -ne 'NOT_RUN') { throw 'Unexpected comparison evidence' }
           exit 0
   offline-tests:
