@@ -1,0 +1,76 @@
+# Phase 5 validation on Windows
+
+This update collects evidence for the Phase 5 acceptance review. Tests can run after market close. Live paper observations require an eligible frozen model and elapsed trading sessions. The runner never promotes a model.
+
+## Update the installed application
+
+1. Use **Logout / Exit** in the application. Download the GitHub revision for this update and use **Extract All** into a separate folder.
+2. Open the extracted folder containing `UPDATE_PHASE5.bat`. Type `cmd` in its File Explorer address bar and press Enter.
+3. Run the following command, replacing the quoted path only if your installation is elsewhere.
+
+   ```bat
+   UPDATE_PHASE5.bat "H:\BharatSignal_Fusion_Ready\BharatSignal_Fusion_Insights"
+   ```
+
+   The updater uses the installed Python environment, installs the test dependencies, runs focused checks and builds the frontend with npm. The source update backs up only previously installed files it changes under `update_backups`. It preserves local credentials and research databases.
+
+4. Switch to the installed folder and run the regression and browser checks.
+
+   ```bat
+   cd /d "H:\BharatSignal_Fusion_Ready\BharatSignal_Fusion_Insights"
+   PHASE5_CHECK.bat --suite --ui
+   ```
+
+   Chrome or Edge can run the browser checks. If neither is available, install the matching Playwright Chromium once with `.venv\Scripts\python.exe -m playwright install chromium`. Use `PHASE5_CHECK.bat --suite` for the Python suites alone.
+
+5. To compare a saved Dhan research export, pass its actual path. The two optional receipts must belong to that same research report.
+
+   ```bat
+   PHASE5_CHECK.bat --research "%USERPROFILE%\Downloads\research-95150c6c(1).json" --benchmarks "%USERPROFILE%\Downloads\benchmarks-95150c6c.json" --stresses "%USERPROFILE%\Downloads\stress-95150c6c.json"
+   ```
+
+6. To run the broker checks, configure the separate sandbox client ID and token in the installed application's local `.env` using `DHAN_SANDBOX_CLIENT_ID` and `DHAN_SANDBOX_ACCESS_TOKEN`. The existing live variables are `DHAN_CLIENT_ID` and `DHAN_ACCESS_TOKEN`. Keep each token on its own line in that local file. Run `PHASE5_CHECK.bat --broker`. Combine flags to put every requested check into one report.
+7. Read the last console line for the exact JSON location. The default folder is `%USERPROFILE%\.bharatsignal-insights\phase5_reports`. An existing `BHARATSIGNAL_INSIGHTS_HOME` setting changes the parent folder. Each invocation creates a separate report. Start the application again with `START_INSIGHTS.bat`.
+
+## Read the results
+
+| Result | Meaning |
+| --- | --- |
+| PASS | The named comparison succeeded within its stated scope. |
+| FAIL | A check observed an error. The report names the component or failing test. |
+| BLOCKED | Required evidence or an entitlement is missing, or a promotion condition was unmet. |
+| NOT_RUN | The component was omitted or an earlier stage prevented it from starting. |
+
+Exit code 1 identifies a failure. Code 2 identifies incomplete release evidence, including an intentionally skipped live stage. Code 0 is reserved for an entirely accepted report. Several acceptance obligations in this version require further instrumentation or independent evidence. Repeated runs cannot supply missing gold labels or trading dates.
+
+## Reproduce the fixes
+
+Run these commands from the installed application folder.
+
+```bat
+.venv\Scripts\python.exe -m unittest insights.tests.test_phase5_regressions -v
+.venv\Scripts\python.exe -m unittest insights.tests.test_phase5_runner -v
+.venv\Scripts\python.exe -m unittest insights.tests.test_phase5_session -v
+```
+
+The initial regression run produced `Ran 7 tests ... FAILED (failures=22)`, including subtests. After the repairs the same seven tests produced `OK`. The historical prediction entry point also gained an explicit decision clock.
+
+| Regression test | Failure on the initial revision | Repair and observed rerun |
+| --- | --- | --- |
+| test_rewind_cached_intraday_and_daily | Earlier replay returned 3 intraday candles for 1 completed candle and 1 daily candle before its close | An as-of cutoff also applies on disk-cache reads. Both timeframes passed. |
+| test_model_features_and_inference_at_decision | The probability changed at the same decision time when future candles were appended | The feature builder enforces the candidate's dated close. The vector, temporal window, regime and score matched. |
+| test_full_deployed_prediction_identical_at_t_for_five_fixed_models | Five model variants raised `TypeError` when the test supplied a decision clock | The paper decision path accepts the clock and requires its completed candle. All five fixture-trained models produced identical nonempty decisions. |
+| test_zero_volume_count_uses_unique_bars | One duplicated zero-volume candle counted twice | The validator counts each unique observation once. The rerun returned one candle, one duplicate and one zero-volume candle. |
+| test_empty_and_error_envelopes_fail_closed | Two invalid responses completed as successes | The transport rejects empty and error objects and records a sanitized failure. Both cases passed. |
+| test_retry_after_is_not_shortened | A 61-second server cooldown became 30 seconds | The transport honors the interval or ends a long operation. The simulated retry waited 61 seconds. |
+| test_infinite_volume_is_invalid | An infinite volume passed validation | All input OHLCV values must be finite. The rerun rejected the candle. |
+| test_indicator_parity_and_warmups | EMA, ATR and ADX values or their warm-up masks differed from TA-Lib on flat and moving prices | SMA-seeded EMA and Wilder ATR/ADX matched the independent reference, including warm-up values. |
+
+## Scope of the evidence
+
+- The historical replay verifies the source hash, merges matching chart excerpts, excludes the reserved holdout and compares full-input versus truncated-input rule outputs and fixed logistic scores. The current model test exercises five fitted model variants on independent synthetic fixtures. Neither observation measures trading performance.
+- The sandbox probe requires its own successful profile, active entitlement and completed five-minute history before the live probe can start. Unsupported sandbox market data yields a blocked report. The Phase 5 transport allows five reads and rejects account changes, token renewal and trading calls. Credentials stay on the selected Dhan host. Each environment has a 400-attempt ceiling for this probe.
+- The live matrix uses the official Dhan master and current Nifty 100, Midcap 150 and Smallcap 250 constituent files. It tests an index, mapped equity and index futures, ATM call/put legs and cash samples, for daily and 1/5/15/25/60-minute histories. A missing mapping, entitlement or actual history request leaves the smoke gate open. Live cache partitions are resumable. Current membership is used only to select smoke-test instruments.
+- The accelerated scheduler test dispatches the trading day in five-minute steps, repeating each tick to catch duplicate jobs. The broker and archive reads are fixtures. Live latency, account-wide quota and memory through a full trading day need separate measurement.
+- Existing frozen research is checked read-only. A source revision mismatch requires fresh research and validation. For a current frozen model the runner keeps the period sealed through the paper window, then checks the registry, receipt, policy and per-pattern comparisons. The regular research and paper workers run through the application.
+- Additional acceptance work includes multi-year corporate-action verification, independent gold labels and recall, real/degraded endpoint coverage, live load, 24 months of rolling self-correction, untouched holdout and paper-forward edge after stress and costs. Each is identified explicitly in the JSON.

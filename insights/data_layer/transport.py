@@ -1,5 +1,6 @@
 """Exact endpoint allow-list, conservative token buckets and durable quota accounting."""
-import json,random,sqlite3,threading,time,re
+import json,math,random,sqlite3,threading,time,re
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from datetime import datetime
 from urllib.request import Request,build_opener,HTTPRedirectHandler
@@ -56,7 +57,14 @@ class Transport:
                     quota_scope='This installation only; other applications using this account are not counted',last_error=self.last_error,last_success=self.last_success)
     @staticmethod
     def _send(method,path,payload,headers):
-        req=Request('https://api.dhan.co/v2'+path,data=json.dumps(payload).encode() if payload is not None else None,headers=headers,method=method)
+        return Transport.send_to('live', method, path, payload, headers)
+
+    @staticmethod
+    def send_to(environment,method,path,payload,headers):
+        origins = {'sandbox': 'https://sandbox.dhan.co/v2', 'live': 'https://api.dhan.co/v2'}
+        if environment not in origins or (method,path) not in ALLOWED:
+            raise ReadOnlyViolation('Blocked Dhan destination or operation')
+        req=Request(origins[environment]+path,data=json.dumps(payload).encode() if payload is not None else None,headers=headers,method=method)
         with build_opener(NoRedirect()).open(req,timeout=20) as response:
             raw=response.read(20_000_001)
         if len(raw)>20_000_000:raise DataError('Oversized Dhan response')
@@ -73,8 +81,8 @@ class Transport:
             self.buckets[category].acquire();self.reserve(category)
             try:
                 obj=self.sender(method,path,payload,headers)
-                if not isinstance(obj,dict):raise DataError('Unexpected Dhan response structure')
-                if obj.get('status')=='failure':
+                if not isinstance(obj,dict) or not obj:raise DataError('Empty or invalid Dhan response')
+                if obj.get('status')=='failure' or obj.get('errorCode') or obj.get('errorMessage'):
                     remarks=obj.get('remarks');code=str(obj.get('errorCode') or (remarks.get('error_code','') if isinstance(remarks,dict) else ''))
                     if code in ('805','DH-805','429'):raise HTTPError('',429,'rate limit',{},None)
                     raise DataError('Dhan rejected request; check token, subscription and instrument mapping',code=code)
@@ -86,8 +94,14 @@ class Transport:
                 message=f'Dhan HTTP {exc.code}; no response body or credentials logged'
                 error_code=f'HTTP_{exc.code}'
                 header=exc.headers.get('Retry-After','') if exc.headers else ''
-                try:delay=min(30,max(0,float(header)))
-                except (TypeError,ValueError):delay=0
+                try:
+                    delay=max(0,float(header))
+                except (TypeError,ValueError):
+                    try:delay=max(0,parsedate_to_datetime(header).timestamp()-time.time())
+                    except (ValueError,TypeError,OverflowError):delay=0
+                # A very long server cooldown terminates the operation so a worker
+                # never blocks indefinitely or retries earlier than requested.
+                if not math.isfinite(delay) or delay>120:retry=False
             except (URLError,TimeoutError,OSError):retry=True;message='Dhan connection timeout/unavailable';delay=0;error_code='CONNECTION_UNAVAILABLE'
             except DataError as exc:self.last_error=str(exc);raise
             if not retry or attempt==3:self.last_error=message;raise DataError(message,code=error_code) from None

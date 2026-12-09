@@ -72,7 +72,13 @@ def snapshot(broker,item,now):
     return data
 
 
-def live_decision(bars,isin,day,model,rules,context=None):
+def live_decision(bars,isin,day,model,rules,context=None, *, asof=None):
+    if asof is not None:
+        if asof.tzinfo is None or asof.utcoffset() is None:
+            raise ValueError('Forward decisions require a timezone-aware clock')
+        bars=tuple(b for b in bars if b.closed_at<=asof)
+        if not bars or bars[-1].closed_at!=asof:
+            return None
     context=context or {}
     latest=bars[-1]
     patterns=[p for p in scan(bars,'5m',latest.closed_at,PATTERNS,Context(tick_size=rules['tick']))
@@ -158,7 +164,7 @@ class Forward:
             bars=make_bars(history['rows'],day,rules)
             if not bars or bars[-1].closed_at!=slot:
                 continue
-            decision=live_decision(bars,isin,day,model,rules,tape.at(isin,slot))
+            decision=live_decision(bars,isin,day,model,rules,tape.at(isin,slot),asof=slot)
             observed=self.clock()
             if not slot<=observed<slot+STEP:
                 continue

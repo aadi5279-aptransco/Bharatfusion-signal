@@ -1,0 +1,117 @@
+"""Phase 5 evidence, isolated regressions and sequential read-only broker tests."""
+import argparse
+from datetime import datetime
+import json
+import os
+import sqlite3
+from pathlib import Path
+from tempfile import NamedTemporaryFile
+from uuid import uuid4
+
+from insights.config import IST
+from insights.phase5_broker import run_broker
+from insights.phase5_replay import load_replay
+from insights.phase5_suite import PROJECT, run_offline
+from insights.phase5_receipts import benchmark,stress
+from insights.phase5_secrets import scan_files
+from insights.phase5_registry import prospective
+
+
+# These are acceptance obligations, not inferences from a positive smoke test.
+REQUIRED_EVIDENCE={
+    '5.1 broker faults and quotas':'Token rejection/expiry, fault recovery and account-wide rate usage on the required environments',
+    '5.1 market data quality':'Point-in-time eligibility, special sessions, missing bars, split and bonus reconciliation across the test universe',
+    '5.2 pattern accuracy':'Independent exhaustive gold labels, per-pattern positives/negatives/edge fixtures, precision, recall, F1 and confusion matrix',
+    '5.2 calendar and integration':'Calendar/expiry shifts, real and degraded tab responses, IST and amount rendering on each tab',
+    '5.2 performance and soak':'Full-universe live scan, inference, concurrency, quota and memory over a trading day including EOD jobs',
+    '5.3 research pipeline':'Eligible multi-security history, trained-model causality, walk-forward, CPCV, calibration and sealed holdout',
+    '5.3 model selection':'Every enabled pattern and challenger versus four baselines net of costs, selection statistics, stress and trial accounting',
+    '5.3 historical self-correction':'At least 24 months rolling simulation, frozen comparison, demotion, rejection, audited rollback and circuit-breakers',
+    '5.3 paper-forward':'Dated real observations, fills, outcomes and a backtest-gap report per enabled pattern',
+    '5.4 release acceptance':'Independent complete evidence across all gates including secret review and live server/console monitoring',
+}
+
+
+def aggregate(report):
+    statuses=[r['status'] for r in report['components'].values()]
+    if 'FAIL' in statuses:
+        return 'FAIL'
+    return 'PASS' if statuses and all(s=='PASS' for s in statuses) else 'BLOCKED'
+
+
+def save_report(path, report):
+    path.parent.mkdir(parents=True,exist_ok=True)
+    # Replace a single per-run report atomically, including intermediate sandbox results.
+    with NamedTemporaryFile(mode='w',encoding='utf-8',dir=path.parent,delete=False) as handle:
+        temp=Path(handle.name)
+        try:
+            json.dump(report,handle,indent=2,allow_nan=False,ensure_ascii=True)
+            handle.flush()
+            os.fsync(handle.fileno())
+        except BaseException:
+            handle.close()
+            temp.unlink(missing_ok=True)
+            raise
+    try:
+        os.replace(temp,path)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
+def run(root, *, research=None, benchmarks=None, stresses=None, suite=False, ui=False, broker=False):
+    now=datetime.now(IST)
+    path=root/'phase5_reports'/('phase5-'+now.strftime('%Y%m%d-%H%M%S')+'-'+uuid4().hex[:8]+'.json')
+    checks={k:dict(status='BLOCKED',required=v) for k,v in REQUIRED_EVIDENCE.items()}
+    checks.update({k:dict(status='NOT_RUN') for k in ('local_regression','local_browser','saved_history','historical_benchmarks','historical_stress','secret_scan','sandbox','live')})
+    report=dict(version='phase5-validation-v1',checked_at=now.isoformat(),components=checks,overall='BLOCKED',
+                optimisation_trials_this_run=0,holdout_evaluated_by_runner=False,paper_sessions_collected_by_runner=0,
+                production_promotion=False)
+    def checkpoint(changes=None):
+        if changes:
+            checks.update(changes)
+        report['overall']=aggregate(report)
+        save_report(path,report)
+    checkpoint()
+    for name,enabled,fn in [('5.3 paper-forward',True,lambda:prospective(root,now)),('local_regression',suite,lambda:run_offline()),('local_browser',ui,lambda:run_offline(ui=True)),
+                            ('saved_history',bool(research),lambda:load_replay(research)),
+                            ('historical_benchmarks',bool(benchmarks),lambda:benchmark(benchmarks,checks['saved_history'].get('report_id'))),
+                            ('historical_stress',bool(stresses),lambda:stress(stresses,checks['saved_history'].get('report_id'),checks['historical_benchmarks'].get('receipt_id')))]:
+        if enabled:
+            print('Running '+name,flush=True)
+            try:checks[name]=fn()
+            except (ValueError,OSError,KeyError,TypeError,IndexError,sqlite3.Error) as exc:
+                checks[name]=dict(status='FAIL',reason='Invalid input or validation could not run',error_type=type(exc).__name__)
+            checkpoint()
+    checkpoint({'secret_scan':scan_files(PROJECT,[path])})
+    if broker and report['overall']!='FAIL':
+        print('Checking sandbox before live read-only',flush=True)
+        run_broker(root,checkpoint)
+    elif broker:
+        checkpoint({'sandbox':dict(status='NOT_RUN',reason='An offline check failed'),
+                    'live':dict(status='NOT_RUN',reason='An offline check failed')})
+    checkpoint({'secret_scan':scan_files(PROJECT,[path])})
+    return path,report
+
+
+def main():
+    from dotenv import load_dotenv
+    load_dotenv(Path(__file__).resolve().parents[1]/'.env',override=False)
+    cli=argparse.ArgumentParser(description=__doc__)
+    cli.add_argument('--research',type=Path,help='An exported Phase 3 research-preparation JSON')
+    cli.add_argument('--benchmarks',type=Path,help='Optional matched benchmark export')
+    cli.add_argument('--stresses',type=Path,help='Optional matched stress export, requires benchmark export')
+    cli.add_argument('--suite',action='store_true',help='Run three local regression suites in isolated child processes')
+    cli.add_argument('--ui',action='store_true',help='Run three installed Playwright browser scenarios against local fixtures')
+    cli.add_argument('--broker',action='store_true',help='Use local sandbox credentials, then live read-only credentials if the sandbox profile and history pass')
+    args=cli.parse_args()
+    root=Path(os.environ.get('BHARATSIGNAL_INSIGHTS_HOME',Path.home()/'.bharatsignal-insights'))
+    path,report=run(root,**vars(args))
+    for key,item in report['components'].items():
+        print(item['status'].ljust(8),key)
+    print('Overall',report['overall'])
+    print('Report',path)
+    return {'PASS':0,'FAIL':1,'BLOCKED':2}[report['overall']]
+
+
+if __name__=='__main__':
+    raise SystemExit(main())

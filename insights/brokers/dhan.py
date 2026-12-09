@@ -75,7 +75,7 @@ def _regular_cash_session_bars(frame, item, minutes):
 
 class DhanReadOnly:
     name='DHAN'
-    def __init__(self,client_id=None,token=None):
+    def __init__(self,client_id=None,token=None,*,transport=None,allow_renewal=True):
         self.client_id=client_id or os.getenv('DHAN_CLIENT_ID','')
         self._token=token or os.getenv('DHAN_ACCESS_TOKEN','')
         self._client=None
@@ -86,7 +86,8 @@ class DhanReadOnly:
         self._history_cache={}
         self._renewal_error=''
         self._last_ok=None
-        self.transport=Transport(ROOT,lambda:(self.client_id,self._token))
+        self.allow_renewal=allow_renewal
+        self.transport=transport or Transport(ROOT,lambda:(self.client_id,self._token))
         self._profile={'status':'NOT CHECKED'}
         self._profile_checked=0.0
         self.master=Master(self.transport)
@@ -97,7 +98,7 @@ class DhanReadOnly:
         if not self.configured():raise BrokerUnavailable('Set DHAN_CLIENT_ID and DHAN_ACCESS_TOKEN locally')
         with self._lock:
             expiry=_expires_at(self._token)
-            if expiry and expiry-time.time()<1800 and os.getenv('DHAN_WEB_GENERATED_TOKEN','false').lower()=='true':
+            if self.allow_renewal and expiry and expiry-time.time()<1800 and os.getenv('DHAN_WEB_GENERATED_TOKEN','false').lower()=='true':
                 self._renew_token()
             elif expiry and expiry<=time.time():raise BrokerUnavailable('Dhan token expired; renew it in Dhan Web')
             if self._client is None:

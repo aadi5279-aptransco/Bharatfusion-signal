@@ -6,14 +6,14 @@ from insights.config import IST,ROOT
 from insights.brokers.dhan import DhanReadOnly
 from insights.data_layer.evidence import candle_evidence,result_status
 
-def run(live=False):
+def run(live=False, *, broker=None, cash_samples=None):
     report=dict(phase=0,checked_at=datetime.now(IST).isoformat(),mode='LIVE READ-ONLY' if live else 'OFFLINE PREFLIGHT',
                 real_dhan_verified=False,checks=[],unverified=['Sandbox market-data capability and endpoint not confirmed',
                 'Split/bonus/dividend adjustment status; do not train models until independently verified',
                 'Special sessions, suspended/delisted coverage and expired derivative behaviour',
                 'Empirical maximum request window; implementation uses <=31-day partitions',
                 'Full live-market forming-candle observation and zero-volume interpretation'])
-    b=DhanReadOnly();report['credentials_present']=b.configured()
+    b=broker if broker is not None else DhanReadOnly();report['credentials_present']=b.configured()
     if not live:
         report['status']='NOT RUN — pass --live on your locally configured PC';return report
     if not b.configured():report['status']='BLOCKED — configure local Dhan environment; never paste tokens in chat';return report
@@ -44,6 +44,11 @@ def run(live=False):
     for x in samples.copy():
         future=check(x['symbol']+' futures mapping',lambda i=x:i.get('future') if i.get('kind')=='stock' else b.index_future(i,now))
         if future:samples.append(dict(future,kind='future'))
+    if cash_samples is not None:
+        for name, fn in cash_samples(b):
+            item=check(name+' representative cash mapping',fn)
+            if item:
+                samples.append(dict(item,symbol=name+' / '+item['symbol']))
     if indices:
         x=indices[0]
         try:
