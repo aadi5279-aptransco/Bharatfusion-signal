@@ -1,18 +1,17 @@
 """Pinned sandbox then live read-only Dhan probes. Credentials never leave their origin."""
 from collections import Counter
-import csv
 from datetime import datetime, timedelta
 from hashlib import sha256
-import io
+from http.client import HTTPException
 import os
-import re
 from urllib.request import Request, build_opener
 
 from insights.brokers.dhan import DhanReadOnly
 from insights.config import IST
 from insights.data_layer.history import validate
 from insights.data_layer.transport import ALLOWED, SANDBOX_IDENTITY_READ, DataError, NoRedirect, ReadOnlyViolation, Transport
-from insights.phase0_check import run as history_matrix
+from insights.nifty500 import constituents
+from insights.phase0_check import CashSampleUnavailable, run as history_matrix
 
 READS = frozenset({('GET','/profile'),('POST','/charts/historical'),('POST','/charts/intraday'),
                    ('POST','/optionchain'),('POST','/optionchain/expirylist')})
@@ -61,28 +60,44 @@ class ProbeTransport(Transport):
         return self.send_to(self.environment,method,path,payload,headers)
 
 
-def representative(broker,title,file,count):
-    url='https://www.niftyindices.com/IndexConstituent/'+file
-    req=Request(url,headers={'User-Agent':'BharatSignal/1.0','Accept':'text/csv'})
+def read_constituent_csv(url):
+    req=Request(url,headers={'User-Agent':'Mozilla/5.0','Accept':'text/csv,*/*'})
     with build_opener(NoRedirect()).open(req,timeout=15) as response:
         data=response.read(512001)
     if len(data)>512000:
         raise ValueError('Constituent response exceeds limit')
-    rows=list(csv.DictReader(io.StringIO(data.decode('utf-8-sig'))))
-    members={r['ISIN Code'].strip():r['Symbol'].strip() for r in rows if r['Series'].strip()=='EQ'
-             and re.fullmatch(r'IN[A-Z0-9]{10}',r['ISIN Code'].strip())}
-    if not count<=len(rows)<=count+10 or len(members)<count-5:
-        raise ValueError('Constituent list has unexpected coverage')
+    return data
+
+def representative(broker,title,file,count):
+    attempts=[]
+    for base in ('https://nsearchives.nseindia.com/content/indices/', 'https://www.niftyindices.com/IndexConstituent/'):
+        url=base+file
+        try:
+            data=read_constituent_csv(url)
+            rows=constituents(data.decode('utf-8-sig'), count, title)
+            members={r['isin']:r['ticker'] for r in rows if r['series']=='EQ' and not r['dummy']}
+            if len(members)<max(1,count-5):
+                raise ValueError('Incomplete EQ membership')
+        except (OSError, HTTPException, DataError) as exc:
+            code=getattr(exc,'code',None)
+            attempts.append(dict(url=url,status=f'HTTP_{code}' if isinstance(code,int) else 'SOURCE_UNAVAILABLE'))
+        except ValueError:
+            attempts.append(dict(url=url,status='INVALID_CONSTITUENT_FILE'))
+        else:
+            attempts.append(dict(url=url,status='VALIDATED',members=len(members)))
+            break
+    else:
+        raise CashSampleUnavailable('CONSTITUENT_SOURCES_UNAVAILABLE',attempts)
     matches={}
     for item in broker.longterm_instruments():
         isin=item.get('isin')
-        if item['segment']=='NSE_EQ' and isin in members:
+        if item.get('kind')=='stock' and item.get('segment')=='NSE_EQ' and str(item.get('id','')).isdigit() and isin in members:
             matches.setdefault(isin,[]).append(item)
     unique=sorted((members[k],k,items[0]) for k,items in matches.items() if len(items)==1)
     if not unique:
-        raise ValueError('No unambiguous NSE cash ISIN in official master')
+        raise CashSampleUnavailable('NO_UNIQUE_NSE_EQ_ISIN_MATCH',attempts)
     ticker,_,item=unique[0]
-    return dict(item,ticker=ticker,membership=title,membership_url=url,
+    return dict(item,ticker=ticker,membership=title,membership_url=url,source_attempts=attempts,
                 membership_sha256=sha256(data).hexdigest(),membership_checked=datetime.now(IST).date().isoformat())
 
 
@@ -330,9 +345,12 @@ def run_broker(root, checkpoint, *, environ=None, factory=ProbeTransport, sandbo
         before_matrix = history_attempts(wire)
         report = live(True, broker=b, cash_samples=cap_samples)
         attempts = history_attempts(wire) - before_matrix
+        checks = report['checks']
+        counts = Counter(c['status'] for c in checks)
         entry.update(status='PASS' if report.get('smoke_checks_passed') and attempts else 'BLOCKED',
                      stage='matrix', checked_at=report['checked_at'], profile=report.get('profile',{}).get('status',entry.get('profile')),
-                     checks=report['checks'], matrix_history_network_attempts=attempts, source_status=report['status'],
+                     checks=checks, matrix_counts={key:counts[key] for key in ('PASS','REVIEW','UNAVAILABLE')},
+                     matrix_history_network_attempts=attempts, source_status=report['status'],
                      quota=wire.status()['requests'], scope='Read-only smoke matrix. May include completed locally cached partitions.')
         if entry['status'] == 'BLOCKED':
             if entry['profile'] != 'VERIFIED RESPONSE':

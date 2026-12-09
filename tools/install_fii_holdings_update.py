@@ -7,6 +7,9 @@ from pathlib import Path
 
 BROKER_FIX_FILES = (
     'insights/data_layer/transport.py', 'insights/phase5_broker.py', 'insights/phase5_check.py',
+    'insights/alpha/sessions.py', 'insights/brokers/dhan.py', 'insights/data_layer/history.py',
+    'insights/data_layer/evidence.py', 'insights/data_layer/contracts.py', 'insights/nifty500.py',
+    'insights/phase0_check.py', 'insights/tests/test_phase0_evidence.py', 'insights/tests/test_phase5_matrix.py',
     'insights/tests/test_phase5_sandbox.py', 'insights/tests/test_phase5_runner.py',
     'PHASE5_VALIDATION.md',
 )

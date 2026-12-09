@@ -8,22 +8,24 @@ import hashlib,json,math,time,threading
 from datetime import datetime,timedelta
 import pandas as pd
 from insights.config import IST
+from insights.alpha.sessions import daily_close_minute
 from .transport import DataError
 
 COLS=('open','high','low','close','volume')
-def closed_start_limit(period, now):
+def closed_start_limit(period, now, segment=None):
     # Upper bound on a completed candle's opening timestamp, inclusive.
     if now.tzinfo is None or now.utcoffset() is None:
         raise DataError('History validation requires a timezone-aware clock')
     local = pd.Timestamp(now).tz_convert(IST)
     if period == 1440:
-        end = local.normalize() + pd.Timedelta(days=int((local.hour, local.minute) >= (15, 40)))
+        completed = local.hour*60 + local.minute >= daily_close_minute(segment,local.date())
+        end = local.normalize() + pd.Timedelta(days=int(completed))
         return end.timestamp() - .000001
     return (local - pd.Timedelta(minutes=period)).timestamp()
 
 
-def validate(raw,period,now):
-    limit = closed_start_limit(period, now)
+def validate(raw,period,now,segment=None):
+    limit = closed_start_limit(period, now, segment)
     if not isinstance(raw,dict):raise DataError('History data object missing')
     keys=list(COLS)+['timestamp']
     if not all(isinstance(raw.get(k),list) for k in keys):raise DataError('History arrays missing')
@@ -70,7 +72,8 @@ class HistoryStore:
         now=now or datetime.now(IST)
         period=int(payload.get('interval',1440))
         if period not in (1,5,15,25,60,1440):raise DataError('Unsupported Dhan interval')
-        limit = closed_start_limit(period, now)
+        segment = payload.get('exchangeSegment')
+        limit = closed_start_limit(period, now, segment)
         now = pd.Timestamp(now).tz_convert(IST)
         start=pd.Timestamp(payload['fromDate']);end=pd.Timestamp(payload['toDate'])
         start=start.tz_localize(IST) if start.tzinfo is None else start.tz_convert(IST)
@@ -80,7 +83,7 @@ class HistoryStore:
         # intraday 90-day ceiling. A restart reuses already committed partitions.
         cursor=start.normalize().replace(day=1);all_rows={};has_oi=bool(payload.get('oi'));reports=[]
         anchor=pd.Timestamp(now).normalize()+pd.Timedelta(hours=9,minutes=15)
-        cutoff=(anchor+pd.Timedelta(minutes=((pd.Timestamp(now)-anchor).total_seconds()//(period*60))*period)).timestamp() if period<1440 else (pd.Timestamp(now).normalize()-pd.Timedelta(days=int((now.hour,now.minute)<(15,40)))).timestamp()
+        cutoff=(anchor+pd.Timedelta(minutes=((pd.Timestamp(now)-anchor).total_seconds()//(period*60))*period)).timestamp() if period<1440 else pd.Timestamp(limit,unit='s',tz='UTC').tz_convert(IST).normalize().timestamp()
         start_epoch, end_epoch = start.timestamp(), end.timestamp()
         with self.lock:
             while cursor<end:
@@ -88,6 +91,8 @@ class HistoryStore:
                 stop=min(stop,end)
                 request=dict(payload,fromDate=cursor.strftime('%Y-%m-%d' if period==1440 else '%Y-%m-%d %H:%M:%S'),toDate=stop.strftime('%Y-%m-%d' if period==1440 else '%Y-%m-%d %H:%M:%S'))
                 identity=dict(payload);identity.pop('fromDate');identity.pop('toDate');identity.update(path=path,month=cursor.strftime('%Y-%m'))
+                if period == 1440 and daily_close_minute(segment,(stop-pd.Timedelta(microseconds=1)).date()) != 940:
+                    identity['daily_close_rule'] = 'NSE_1545'
                 key=hashlib.sha256(json.dumps(identity,sort_keys=True).encode()).hexdigest()
                 with self.transport.db() as db:cached=db.execute('SELECT payload,fetched FROM history_chunks WHERE key=?',(key,)).fetchone()
                 cache=json.loads(cached[0]) if cached else None
@@ -101,7 +106,7 @@ class HistoryStore:
                     response=self.transport.request('POST',path,request)
                     raw=response.get('data',response)
                     try:
-                        raw,quality=validate(raw,period,now)
+                        raw,quality=validate(raw,period,now,segment)
                         if has_oi and 'open_interest' not in raw:raise DataError('Requested OI unavailable')
                     except DataError as exc:
                         with self.transport.db() as db:

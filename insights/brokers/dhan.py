@@ -12,6 +12,7 @@ from insights.config import IST,ROOT
 from insights.data_layer.transport import Transport,DataError
 from insights.data_layer.client import Client
 from insights.data_layer.master import Master
+from insights.alpha.sessions import daily_close_minute
 
 BrokerUnavailable=DataError
 
@@ -176,7 +177,7 @@ class DhanReadOnly:
         # Dhan daily toDate is exclusive. After the regular close, request
         # tomorrow so that today's *completed* daily bar can be included.
         # During a live session, never request an unfinished current bar.
-        completed_today=(now.hour,now.minute)>=(15,40)
+        completed_today=now.hour*60+now.minute >= daily_close_minute(item.get('segment'),now.date())
         until=now+timedelta(days=1) if completed_today else now
         raw=self._check(self._sdk().historical_daily_data(
             security_id=str(item['id']),exchange_segment=item['segment'],instrument_type=item['instrument'],

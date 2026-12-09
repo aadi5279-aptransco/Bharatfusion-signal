@@ -12,7 +12,7 @@ This update collects evidence for the Phase 5 acceptance review. Tests can run a
    cd /d "H:\BharatSignal_Fusion_Ready\BharatSignal_Fusion_Insights"
    ```
 
-   Wait for the update's tests to print `OK` before running the broker check. Only changed files in the six-file update are copied and their installed predecessors are backed up. The existing Python environment and browser build are reused.
+   Wait for the update's tests to print `OK` before running the broker check. The installer backs up just the application files it replaces. It reuses your existing Python environment, browser build and local account configuration.
 3. Use `PHASE5_CHECK.bat --broker` for the regular broker check. If your last report shows a verified sandbox identity and `OUTSIDE_REQUESTED_WINDOW`, use this command after the update. It reruns the sandbox check and requests the identical seven-day NIFTY 5-minute range directly from live Dhan after verifying the separate live profile and entitlement.
 
    ```bat
@@ -20,6 +20,14 @@ This update collects evidence for the Phase 5 acceptance review. Tests can run a
    ```
 
 4. The final `Report` line gives the new JSON path. Read `components.sandbox.history.window` for the requested dates, first and last completed candles in IST, and the number inside the requested week. Read `components.live.history_comparison` for the independent live result. An in-window live response starts the broader matrix. The matrix must make its own history requests. Each invocation writes a separate report. Offline suites are recorded only when selected.
+
+### Reading the December matrix update
+
+- `components.live.matrix_counts` counts independent checks. Each check in `components.live.checks` identifies the instrument and interval.
+- BANKNIFTY futures can use a different underlying identifier in the derivatives segment. The mapping result records both the spot ID and the underlying ID shared by the futures and options in the exchange's master.
+- The three cash samples use official index constituent files and exact ISIN matching to the NSE cash master. The report records the source attempts, membership hash and selected symbol. Membership refers to the retrieval date.
+- Each observed trading day includes its dated continuous-session bounds. The older cash closing-auction regime reports conditional tail candles separately. Short end-of-session intervals, genuine gaps and unsigned session eligibility still require review. The separate 200-bar research note concerns indicator warm-up.
+- After a 60-day ATM option daily request returns `DH-907`, inspect `native_daily_retry`. This asks Dhan for the last prior session observed in the same option's five-minute data. A successful single day with open interest leaves the original 60-day check at `REVIEW`. A failed retry keeps its own broker code. The checker never invents daily option prices.
 
 | Sandbox evidence | Next action taken by the checker |
 | --- | --- |

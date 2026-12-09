@@ -118,4 +118,6 @@ jobs:
       - name: Check dated public NSE archives
         env:
           BHARATSIGNAL_CHECK_NSE_ARCHIVES: '1'
-        run: python -m unittest insights.tests.test_nse_archive_integration -v
+        run: |
+          python -m pip install pandas tzdata
+          python -m unittest insights.tests.test_nse_archive_integration -v
