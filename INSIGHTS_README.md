@@ -46,6 +46,18 @@ These sit beside the existing strategies. They add a note or a section and never
 - **Repeat the study:** prices, the frozen model and results are in `%USERPROFILE%\.bharatsignal-insights\research\gap_study`.
 - **Code and tests:** `insights/gap_finder.py`, `insights/gap_rule.py`, `insights/gap_study.py`, `insights/tests/test_gap_finder.py`, `insights/tests/test_gap_study.py`, `tests/browser_gap_layers.py`.
 
+## Triple EMA swing strategy, added on 14 December 2026
+
+It is at the top of **Swing Trades** and follows the owner's document (30, 50 and 100 EMA). It has its own files and never changes the other swing strategies.
+
+- **Setup:** the three EMAs squeeze or cross, the 30 EMA moves outside the other two, price moves clear of all three, then comes back and touches one. The signal is two closes in a row beyond the last swing, with the EMAs in order. The stop is just past the far end of the pullback.
+- **Exits followed on paper:** A, the full 3R target; B, a close past the 50 EMA; C, a stop trailed at the 100 EMA. B and C begin once 1.5R is reached.
+- **Coverage:** NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY, SENSEX and every NSE share with futures. Hourly candles are checked two minutes after each close and daily candles from 18:20. Commodities and 15-minute charts are not covered.
+- **Choices the document leaves open:** a squeeze is all three EMAs within 1 ATR, or all three pairs crossing, within 20 candles. A trade is followed for 15 sessions on hourly charts and 60 on daily charts.
+- **Result on past data:** it lost money. 4,023 hourly trades from January 2024 to December 2026 averaged -0.14R after costs. The same trade in other shares at the same moment lost about as much. The tab shows the full table. Treat the list as study material.
+- **Load:** one small request for each share and index, hourly. The scan waits while the five-minute market cycle works, and stays quiet from 14:46 to 14:58 for the gap-up list.
+- **Code and tests:** `insights/strategies/triple_ema.py`, `insights/triple_ema_finder.py`, `insights/triple_ema_results.py`, `insights/ema3_study.py`, `insights/tests/test_triple_ema.py`, `insights/tests/test_triple_ema_finder.py`, `insights/tests/test_ema3_study.py`, `tests/browser_triple_ema.py`.
+
 ## Backend APIs
 
 `GET /api/v1/health`, `GET /api/v1/market-insights/dashboard`, `/intraday`, `/btst`, `/index-options`, `/fo-stocks`, `/analyse?symbol=NIFTY`, `/track-record`, `/backtests`, `/status`.

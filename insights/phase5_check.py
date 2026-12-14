@@ -160,7 +160,7 @@ def main():
     cli.add_argument('--benchmarks',type=Path,help='Optional matched benchmark export')
     cli.add_argument('--stresses',type=Path,help='Optional matched stress export, requires benchmark export')
     cli.add_argument('--suite',action='store_true',help='Run three local regression suites in isolated child processes')
-    cli.add_argument('--ui',action='store_true',help='Run four installed Playwright browser scenarios against local fixtures')
+    cli.add_argument('--ui',action='store_true',help='Run the Playwright browser scenarios against local fixtures')
     cli.add_argument('--history',action='store_true',help='Data quality, pattern references, walk-forward, CPCV, sealed year, stress and self-correction on the Dhan history saved on this PC')
     cli.add_argument('--soak',action='store_true',help='Replay one saved trading day through the whole application, then a morning of provider failures')
     cli.add_argument('--broker',action='store_true',help='Probe sandbox first. Test live read-only after a working sandbox chart or verified sandbox identity with an explicit chart capability restriction.')

@@ -19,6 +19,7 @@ import PremarketFollowthrough from './premarket_followthrough.js';
 import IndexScanStatus from './index_scan_status.js';
 import {NotificationCenter} from './event_center.js';
 import GapFinder from './gap_finder.jsx';
+import TripleEma from './triple_ema.jsx';
 const AiDashboard=React.lazy(()=>import('./ai_dashboard.jsx'));
 const e=React.createElement;
 const RISK='Rule-based analytics, not investment advice. Entries and targets are not guaranteed. Trading carries risk of loss. No orders are placed.';
@@ -944,6 +945,7 @@ function SwingTrades({data}) {
  }));
  const table=e('table',{className:'research-table'},e('thead',null,e('tr',null,...cols.map(k=>e('th',{key:k},k)))),tbody);
  return e('div',null,
+  e(TripleEma),
   e(SwingOpportunityFinder,{data}),
   e(SwingGuideLayer,{data}),
   e('p',{className:'small muted'},'Completed daily and weekly candles only. Gann price levels, pivot-based trading-day/week cycles and confirmed swing geometry are additional research evidence, not trade filters, win probabilities or predictive Elliott counts. Original 2R/3R levels are unchanged.'),

@@ -38,7 +38,7 @@ TICK=20                 # The production scheduler wakes every twenty seconds.
 PAGES=('dashboard','pre-market','intraday','btst','btst-closing','index-options','fo-stocks','swing-trades','multibagger',
        'track-record','backtests','status','readiness','model-health','scanner','positional','premarket-followthrough',
        'event-calendar','notifications','qglp','index-orderflow','fii-holdings','fii-stock-deals','participant-positioning',
-       'analyse/choices','gap-finder')
+       'analyse/choices','gap-finder','triple-ema')
 JOBS=('scan_premarket','dashboard','refresh_liquidity','scan_intraday','scan_fo','scan_swing_shortlist','scan_index_options',
       'scan_btst','scan_btst_closing','reconcile_outcomes','scan_longterm')
 

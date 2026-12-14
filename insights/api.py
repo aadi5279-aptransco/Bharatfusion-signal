@@ -543,6 +543,18 @@ def create_app(service=None):
     def gap_finder():
         return jsonify(service.gap_finder.view(datetime.now(IST)))
 
+    @app.get('/api/v1/market-insights/triple-ema')
+    def triple_ema():
+        return jsonify(service.triple_ema.view(datetime.now(IST)))
+
+    @app.get('/api/v1/market-insights/triple-ema/chart')
+    def triple_ema_chart():
+        segment,number,name=(request.args.get(k,'') for k in ('segment','id','frame'))
+        if segment not in ('NSE_EQ','IDX_I') or not number.isascii() or not number.isdigit() or len(number)>10 or name not in ('1H','1D'):
+            return jsonify(error='Choose a share or index from the Triple EMA tables'),400
+        data=service.triple_ema.chart(segment,number,name)
+        return jsonify(data) if data else (jsonify(error='No saved candles for this chart yet'),404)
+
     @app.get('/api/v1/market-insights/<module>')
     def module(module):
         if module not in ('dashboard','pre-market','intraday','btst','btst-closing','index-options','fo-stocks','swing-trades','multibagger'):
