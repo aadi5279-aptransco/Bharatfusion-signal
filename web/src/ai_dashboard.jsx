@@ -117,11 +117,13 @@ function Sectors({open}) {
   </>;
 }
 
-function CandleChart({data,layers,showTrades}) {
+const aside=()=>null;   // Lines are drawn beside the candles and never stretch the price scale.
+
+function CandleChart({data,layers,showTrades,traps,zones}) {
   const ref=useRef(null);
   useEffect(()=>{
     if(!ref.current || !data?.candles?.length) return;
-    const style=getComputedStyle(ref.current), chart=createChart(ref.current,{autoSize:true,height:320,
+    const style=getComputedStyle(ref.current), chart=createChart(ref.current,{autoSize:true,height:440,
       layout:{background:{color:style.getPropertyValue('--panel').trim()},textColor:style.getPropertyValue('--muted').trim()},
       grid:{vertLines:{visible:false},horzLines:{color:style.getPropertyValue('--line').trim()}},
       localization:{timeFormatter:t=>date(t*1000)},timeScale:{timeVisible:data.timeframe!=='1d',tickMarkFormatter:t=>new Date(t*1000).toLocaleString('en-IN',
@@ -136,13 +138,23 @@ function CandleChart({data,layers,showTrades}) {
           const begin=zone.confirmed??zone.time, end=data.candles.at(-1).time;
           if(begin>=end || !shown.has(begin)) continue;
           for(const edge of ['lo','hi']){
-            const line=chart.addSeries(LineSeries,{color,lineWidth:1,lineStyle:2,title:name,lastValueVisible:false,priceLineVisible:false});
+            const line=chart.addSeries(LineSeries,{color,lineWidth:1,lineStyle:2,title:name,lastValueVisible:false,priceLineVisible:false,autoscaleInfoProvider:aside});
             line.setData([{time:begin,value:zone[edge]},{time:end,value:zone[edge]}]);
           }
         }
       }
       if(overlay.vwap?.length) chart.addSeries(LineSeries,{color:'#4688bb',lineWidth:1,title:'VWAP',priceLineVisible:false}).setData(overlay.vwap);
     }
+    const first=data.candles[0].time, extra=data.layers;
+    if(zones) (extra?.levels||[]).forEach(x=>bars.createPriceLine({price:x.price,color:x.side==='resistance'?'#c43d55':'#12805f',
+      lineWidth:x.grade==='Strong'?2:1,lineStyle:x.grade==='Strong'?0:2,axisLabelVisible:true,title:(x.side==='resistance'?'Resistance ':'Support ')+x.touches+'×'}));
+    if(traps) (extra?.traps||[]).filter(x=>shown.has(x.time)).forEach(x=>{
+      const bull=x.kind==='Bull trap', color=bull?'#c43d55':'#12805f';
+      marks.push({time:x.time,position:bull?'aboveBar':'belowBar',shape:bull?'arrowDown':'arrowUp',color,text:x.kind});
+      const begin=Math.max(x.level_from,first);
+      if(begin<x.time) chart.addSeries(LineSeries,{color,lineWidth:1,lineStyle:1,lastValueVisible:false,priceLineVisible:false,crosshairMarkerVisible:false,autoscaleInfoProvider:aside})
+        .setData([{time:begin,value:x.level},{time:x.time,value:x.level}]);
+    });
     if(showTrades && data.timeframe==='1d') {
       const dates=new Map(data.candles.map(b=>[new Date(b.time*1000+19800000).toISOString().slice(0,10),b.time]));
       const trades=data.trades||[];
@@ -160,10 +172,29 @@ function CandleChart({data,layers,showTrades}) {
       });
     }
     if(marks.length) createSeriesMarkers(bars,marks.sort((a,b)=>a.time-b.time));
-    chart.timeScale().fitContent();
+    // Recent candles first, so labels can be read. Scroll or zoom out for the older ones.
+    // The empty space on the right keeps the level labels off the latest candles.
+    const count=data.candles.length;
+    chart.timeScale().setVisibleLogicalRange({from:Math.max(0,count-160),to:count+Math.min(22,Math.ceil(count*.15))});
     return ()=>chart.remove();
-  },[data,layers,showTrades]);
+  },[data,layers,showTrades,traps,zones]);
   return <div className="ai-chart" ref={ref} role="img" aria-label={'Completed candlesticks for '+data.symbol}/>;
+}
+
+const day=s=>new Date(s*1000).toLocaleDateString('en-IN',{timeZone:'Asia/Kolkata',day:'numeric',month:'short',year:'numeric'});
+
+function TrapsAndLevels({data,daily,points}) {
+  const extra=data.layers; if(!extra) return null;
+  const unit=points?v=>num(v)+' pts':price, when=daily?day:s=>date(s*1000), recent=[...extra.traps].reverse().slice(0,8);
+  return <section aria-label="Traps and key levels"><h3>Smart money traps</h3>
+    {extra.waiting.map(w=><p key={w.kind} role="status" className="ai-warning">{w.kind} at {unit(w.level)}. Price broke this level on {when(w.broke_at)}. If it closes back {w.kind.includes('bull')?'below':'above'} within {w.candles_left} more candle{w.candles_left===1?'':'s'}, the breakout has failed.</p>)}
+    <Grid headers={['Confirmed','Trap','Level','Reached','Volume','Evidence','Price since']} rows={recent.map(x=>[when(x.time),
+      <b className={x.kind==='Bull trap'?'ai-down':'ai-up'}>{x.kind}</b>,unit(x.level),unit(x.extreme),x.volume_ratio==null?'Not available':num(x.volume_ratio)+'× usual',x.grade+' · '+x.score+'/100',percent(x.move_since_pct)])} empty="No failed breakout on these candles."/>
+    <p className="muted">A bull trap breaks above resistance, then closes back below it within three candles, leaving late buyers stuck. A bear trap is the opposite at support. This is price and volume evidence; candles cannot show who traded.</p>
+    {extra.measured && <p className="muted">{extra.measured}</p>}
+    <h3>Strong support and resistance</h3>
+    <Grid headers={['Level','Type','Distance','Times price turned here','Last turn','Strength']} rows={extra.levels.map(x=>[unit(x.price),x.side==='resistance'?'Resistance':'Support',percent(x.distance_pct),x.touches,when(x.last_touch),x.grade+' · '+x.strength+'/100'])} empty="No repeated turning price near the current price."/>
+  </section>;
 }
 
 function Plans({rows,indexPoints=false}) {
@@ -189,7 +220,7 @@ function Company({ticker}) {
 }
 
 function Research({ticker,setTicker}) {
-  const [tf,setTf]=useState(nifty.includes(ticker)?'5m':'1d'),[layers,setLayers]=useState(true),[past,setPast]=useState(true),[note,setNote]=useState(false);
+  const [tf,setTf]=useState(nifty.includes(ticker)?'5m':'1d'),[layers,setLayers]=useState(true),[past,setPast]=useState(true),[note,setNote]=useState(false),[traps,setTraps]=useState(true),[zones,setZones]=useState(true);
   const [strategy,setStrategy]=useState('VCP tightening break'),[exit,setExit]=useState('rr3_40');
   const info=useData('lab'), feed=useData('chart?'+query({symbol:ticker,tf,strategy,exit}),tf==='1d'?0:60000);
   const d=feed.data, rd=d?.read;
@@ -198,8 +229,11 @@ function Research({ticker,setTicker}) {
     <div className="ai-controls"><Select label="Timeframe" value={tf} onChange={setTf} options={['1m','5m','15m','60m','1d'].map(x=>[x,x])}/>
     {tf==='1d' && !nifty.includes(ticker) && info.data && <><Select label="Chart strategy" value={strategy} onChange={setStrategy} options={info.data.strategies.map(x=>[x,x])}/><Select label="Chart exit" value={exit} onChange={setExit} options={Object.entries(info.data.exits)}/></>}
     <label className="ai-check"><input type="checkbox" checked={layers} onChange={e=>setLayers(e.target.checked)}/>Structure, gaps and blocks</label>
+    <label className="ai-check"><input type="checkbox" checked={traps} onChange={e=>setTraps(e.target.checked)}/>Bull and bear traps</label>
+    <label className="ai-check"><input type="checkbox" checked={zones} onChange={e=>setZones(e.target.checked)}/>Support and resistance</label>
     {tf==='1d'&&<label className="ai-check"><input type="checkbox" checked={past} onChange={e=>setPast(e.target.checked)}/>Historical fills</label>}</div>
-    <State source={feed}/>{d && <><h3>{d.symbol} · {d.timeframe}</h3><CandleChart data={d} layers={layers} showTrades={past}/><Source data={d}/>
+    <State source={feed}/>{d && <><h3>{d.symbol} · {d.timeframe}</h3><CandleChart data={d} layers={layers} showTrades={past} traps={traps} zones={zones}/><Source data={d}/>
+      <TrapsAndLevels data={d} daily={tf==='1d'} points={nifty.includes(ticker)}/>
       {rd && <><p>Structure <b>{rd.bias}</b> · Latest break {rd.structure?.last?.type||'—'} · ATR {num(rd.atr)} · VWAP {num(rd.vwap)}</p>
       <p>Prior high {num(rd.liquidity?.pdh)} · Prior low {num(rd.liquidity?.pdl)} · Sweeps {rd.liquidity?.swept?.join(', ')||'None observed'}</p>
       <details><summary>Structure events and price zones</summary><Grid headers={['Event','Time (IST)']} rows={(rd.events||[]).map(x=>[x.text,x.time])}/>

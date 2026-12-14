@@ -1,3 +1,4 @@
+import {when} from './format.js';
 import TabEvidence from './tab_evidence.js';
 import React,{useEffect,useState} from 'react';
 import UniverseCoverage from './universe';
@@ -16,7 +17,7 @@ export default function PositionalPanel(){
   e('div',{className:'scanner-table-wrap'},e('table',{className:'scanner-table'},
    e('thead',null,e('tr',null,...['Stock / strategy','Entry reference','Target 1','Target 2','SL','Last 5m close','Status / reason'].map(x=>e('th',{key:x},x)))),
    e('tbody',null,...list.map(r=>e('tr',{key:r.key},
-    e('td',null,e('strong',null,r.symbol),e('small',null,r.exchange+' · '+r.side),e('small',null,r.strategy+' · '+r.timeframe),e('small',null,'Signal: '+r.signal_at),e('small',null,'Last checked: '+(r.checked_at||'—'))),
+    e('td',null,e('strong',null,r.symbol),e('small',null,r.exchange+' · '+r.side),e('small',null,r.strategy+' · '+r.timeframe),e('small',null,'Signal: '+when(r.signal_at)),e('small',null,'Last checked: '+when(r.checked_at))),
     e('td',null,money(r.entry)),e('td',null,money(r.t1)),e('td',null,money(r.t2)),e('td',null,money(r.sl),e('small',null,r.risk_pct+'% risk')),
     e('td',null,money(r.last_price),e('small',null,r.price_at||'Awaiting completed market candle')),
     e('td',{className:'positional-reason'},e('strong',{className:r.status.startsWith('READY')?'positive-text':'muted'},r.status),e('p',null,r.reason),
@@ -25,7 +26,7 @@ export default function PositionalPanel(){
  return e('div',{className:'positional-panel'},e(TabEvidence,{info:data?.phase4}),
   e('section',{className:'panel'},e('div',{className:'scanner-title'},e('div',null,e('h2',null,'Positional stock watchlist'),e('p',null,'Daily + EMA9 multi-timeframe setups · 5-minute background checks')),
    e('button',{onClick:refresh,disabled:busy||data.refresh.status==='RUNNING'},busy?'Requesting…':'Check now')),
-   e('p',{role:'status'},e('strong',null,data.refresh.status||'Waiting'),' · Last completed scan: ',data.updated_at||'Not yet run',
+   e('p',{role:'status'},e('strong',null,data.refresh.status||'Waiting'),' · Last completed scan: ',when(data.updated_at,'Not yet run'),
      data.refresh.status==='RUNNING'?` · ${data.refresh.completed||0}/${data.refresh.total||'…'} stocks`:''),
    e('p',{className:'small muted'},'Mapped: ',data.coverage.mapped??'—',' · Selected: ',data.coverage.selected??'—',' · Scanned: ',data.coverage.scanned??'—',' · Valid daily charts: ',data.coverage.eligible??'—',' · Not checked this cycle: ',data.coverage.omitted??'—'),
    e(UniverseCoverage,{data:data.coverage.membership}),

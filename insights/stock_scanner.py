@@ -354,9 +354,9 @@ class StockScanner:
                             minutes={'5m':5,'15m':15,'1h':60}[tf]
                             data=self._call(lambda:self.broker.history(item,now,minutes=minutes,lookback_days=14))
                         else:data=frame
-                        c=te.chart(data,tf,item,now,self.holidays())
+                        c=te.chart(data,tf,item,now,self.holidays(),layered=False)
                         row.update(evidence_version=1,cache_slot=[tf,cache_stamp],pattern_asof=c['asof'],chart_status=c['status'],chart_timeframe=tf,
-                            turnover=row['price']*row['volume'],detections=[{k:p[k] for k in ('pattern','direction','timeframe','score','geometry_confirmed','context','available_at')}
+                            turnover=row['price']*row['volume'],detections=[{k:p[k] for k in ('pattern','direction','timeframe','score','geometry_confirmed','context','available_at','tested')}
                                 for p in c['patterns']])
                         if getattr(self,'integration',None) and c['patterns']:
                             flags=self.integration.store.observations(key,now)

@@ -83,6 +83,38 @@ Run `PHASE5_CHECK.bat --compare-live` in the installed folder after any correcti
 6. To run the broker checks, configure the separate sandbox client ID and token in the installed application's local `.env` using `DHAN_SANDBOX_CLIENT_ID` and `DHAN_SANDBOX_ACCESS_TOKEN`. The existing live variables are `DHAN_CLIENT_ID` and `DHAN_ACCESS_TOKEN`. Keep each token on its own line in that local file. Run `PHASE5_CHECK.bat --broker`. Combine flags to put every requested check into one report.
 7. Read the last console line for the exact JSON location. The default folder is `%USERPROFILE%\.bharatsignal-insights\phase5_reports`. An existing `BHARATSIGNAL_INSIGHTS_HOME` setting changes the parent folder. Each invocation creates a separate report. Start the application again with `START_INSIGHTS.bat`.
 
+## Measure the saved Dhan history and a full trading day
+
+These two checks need no token, no network and no market hours. They read the candles already saved on this PC and never place an order.
+
+```bat
+PHASE5_CHECK.bat --suite --ui --history --soak
+```
+
+| Option | What it measures | Time on this PC |
+| --- | --- | --- |
+| `--history` | Candle quality and bonus/split adjustment, indicators against TA-Lib, pattern agreement with independent implementations, golden dates, walk-forward, CPCV, stress tests, the sealed year and a 36-month self-correction replay | About 45 minutes the first time |
+| `--soak` | One saved trading day from 08:00 to 15:56 through the whole application, with several users and a real browser, then a morning of timeouts, HTTP 429, HTTP 503, an expired token, empty answers and partial candles | About 1 to 2 hours |
+
+Details are written to `%USERPROFILE%\.bharatsignal-insights\phase5_reports` as `data-quality.json`, `research-development.json`, `research-holdout.json`, `self-correction.json` and `simulated-day.json`.
+
+### How the sealed year is protected
+
+- Candles from 1 December 2025 to 7 December 2026 are never read while models or rules are compared.
+- Opening them is written to a permanent local record before the first candle is read. The same study returns its saved answer and cannot be repeated for a better one.
+- If the research code or the saved price data behind the study changes, the run stops before the year is opened and says what changed. The number of openings is always printed, so a second look cannot be hidden.
+- The number printed as `Experiments so far` includes every unsuccessful model and pattern test.
+
+### What decides whether a pattern can show an entry
+
+`insights\pattern_policy.json` holds the past result of each pattern, direction and timeframe. An entry, stop and target appear only when a pattern is profitable after costs on at least 100 past trades, is better than buying other shares on the same day, survives higher costs and a late entry, makes money in the sealed year, and has a completed paper-forward record. Without a current record the application shows the chart and withholds the levels. Model Health lists every pattern with its reasons. If a pattern rule changes, the old record stops applying until `--history` is run again.
+
+### What these checks do not prove
+
+- Saved candles cannot show live response times or order-book prices. The simulated day uses a fixed 0.12 second answer and calculated option prices.
+- Agreement with TA-Lib is not accuracy against human labels.
+- The stocks tested are today's most liquid ones, so companies that failed or were removed are missing. This makes past results look better than they were.
+- Charges at 2026 rates are applied to every past year.
 ## Read the results
 
 | Result | Meaning |
@@ -92,7 +124,7 @@ Run `PHASE5_CHECK.bat --compare-live` in the installed folder after any correcti
 | BLOCKED | Required evidence or an entitlement is missing, or a promotion condition was unmet. |
 | NOT_RUN | The component was omitted or an earlier stage prevented it from starting. |
 
-Exit code 1 identifies a failure. Code 2 identifies incomplete release evidence, including an intentionally skipped live stage. Code 0 is reserved for an entirely accepted report. Several acceptance obligations in this version require further instrumentation or independent evidence. Repeated runs cannot supply missing gold labels or trading dates.
+Exit code 1 identifies a failure. Code 2 identifies incomplete release evidence, including an intentionally skipped live stage. Code 0 is reserved for an entirely accepted report. Independent chart labels, a live check with current tokens and elapsed paper-trading days must come from outside the runner. Repeated runs cannot supply them.
 
 ## Reproduce the fixes
 
@@ -119,14 +151,47 @@ The initial regression run produced `Ran 7 tests ... FAILED (failures=22)`, incl
 | test_infinite_volume_is_invalid | An infinite volume passed validation | All input OHLCV values must be finite. The rerun rejected the candle. |
 | test_indicator_parity_and_warmups | EMA, ATR and ADX values or their warm-up masks differed from TA-Lib on flat and moving prices | SMA-seeded EMA and Wilder ATR/ADX matched the independent reference, including warm-up values. |
 
+### Repairs of 12 December 2026
+
+Each test failed on the code before the repair and passed after it.
+
+| Regression test | Failing output | Repair |
+| --- | --- | --- |
+| test_published_closures_block_even_when_configured_file_is_incomplete, test_service_calendar_includes_published_closures | `Ran 12 tests … FAILED (failures=4, errors=5)` | The scheduler used only the local holiday file. Published NSE closures are now always included. |
+| test_daily_history_across_budget_and_muhurat_sessions_is_usable, test_intraday_history_spanning_muhurat_is_usable | `ValueError: Unreviewed special-session daily candle` | One Muhurat or budget session removed the whole stock from pattern scans. Special sessions now have a reviewed calendar. |
+| test_hourly_series_with_fifteen_minute_closing_stub_is_usable, test_first_candle_stamped_at_first_trade_is_returned_to_its_interval, test_derivatives_candles_after_the_cash_close_are_left_out | `Ran 17 tests … FAILED (failures=3)` | Dhan's 15-minute closing candle, late first trades and candles after the cash close broke hourly scans. |
+| test_mid_month_bonus_refreshes_older_candles_of_the_same_month, test_geometry_never_spans_an_unadjusted_split | `Ran 7 tests … FAILED (failures=3, errors=2)` | After a bonus or split, saved candles mixed old and new prices. They are now downloaded again, and no pattern spans an unadjusted gap. |
+| test_a_day_locked_at_its_circuit_cannot_confirm_a_breakout | `Ran 2 tests … FAILED (failures=2)` | A day with one single price could confirm a breakout nobody could buy. |
+| test_a_later_bonus_does_not_change_what_was_known_earlier | `Ran 2 tests … FAILED (failures=2)` | The price-gap guard looked past the decision time. |
+| browser_phase5_states | `{"Model Health": ["unformatted time 2026-11-23T15:10"]}` | Several tabs showed raw clock text and index points without Indian digit groups. One formatter now shows IST everywhere. |
+| test_holdout_with_an_index_benchmark_finishes_and_is_saved | `KeyError: 'nifty'` | Found in a rehearsal on development data: the sealed-year run would have stopped after its opening was recorded. |
+
+### Repairs of 13 December 2026
+
+The simulated trading day of 12 December failed 3 of its 13 checks. These repairs came from tracing them, and from running the live check.
+
+| Regression test | Failing output | Repair |
+| --- | --- | --- |
+| test_no_bulk_download_when_yesterdays_check_turns_a_day_old, test_weekend_and_holiday_do_not_count_as_a_missed_check | `['2026-06', … '2026-11'] != ['2026-10', '2026-11']` | Past months were checked again exactly 24 hours later, in the middle of the next morning's scans. During market hours a check made since the previous session is now enough. |
+| test_small_bonus_after_a_weekend_month_end_refreshes_every_older_month | `DataError: Empty or unequal history arrays` | Guards the change above. The latest past month is still compared every day, so a small bonus such as 1 for 10 is noticed and every month is downloaded again. |
+| test_first_session_after_a_month_that_begins_with_a_weekend, test_contract_listed_inside_the_window_keeps_its_candles | `DataError: Dhan HTTP 400` | Dhan answers DH-907 for a month without a candle, confirmed on the live service. One such month rejected the whole history. Missing data between two good months is still an error. |
+| test_a_scan_during_an_outage_ends_within_a_minute | `456.85 not less than 60` | Every stock repeated all retries during an outage. After three failures in a row the app pauses that kind of request and tests it with single attempts. |
+| test_missing_data_plan_is_named_and_not_asked_for_every_stock | `60 != 3` | An account without a Data API plan got one refused request per stock and an unclear message. |
+| test_the_id_column_is_not_cleaned_again_for_every_stock | `41 not less than or equal to 2` | Reading Dhan's 224,490-line contract list took 13.0 s and blocked the web pages. It now takes 1.9 s with an identical result. |
+| test_the_rate_limiter_alone_spaces_the_quote_batches | `64.35 not less than 45` | The shortlist refresh waited once for Dhan's limit and once more for a fixed pause. |
+| browser_phase5_states | `{"Swing Trades": ["ungrouped amount ₹1234567"], "Intraday": ["unformatted time 2026-12-08T09:46"], …}` | Five tabs showed raw clock text or ungrouped rupees, partly inside collapsed sections. The test now opens those sections. |
+| test_history_survives_when_dhan_drops_or_renumbers_a_security, test_an_id_given_to_another_company_is_left_out | `[] != [('7', 'INE007A01012', 'FIXTURE', 0.05, 40)]` | Saved candles were found only through today's contract list. A2ZINFRA changed series and got a new ID, so its history vanished from the research. Known instruments are now remembered. |
+| test_changed_data_stops_before_the_year_is_opened_again | `1 != 0` | Changed input would have opened the sealed year a second time without asking. The run now stops first. |
+| test_large_page_is_sent_in_small_pieces_and_arrives_whole | `213973 not less than or equal to 16384` | The evening run failed because the Pre-Market page (200 KB) hung for 19 seconds and dropped, three times. Reproduced with 40 failures in 1,472 requests, always at the same byte, and also with plain letters of that size. Large answers now leave in 16 KB pieces: 0 failures in 10,028 requests. What swallows the end of a large answer on this PC is not known; two security suites inspect its web traffic. |
+
 ## Scope of the evidence
 
 - The historical replay verifies the source hash, merges matching chart excerpts, excludes the reserved holdout and compares full-input versus truncated-input rule outputs and fixed logistic scores. The current model test exercises five fitted model variants on independent synthetic fixtures. Neither observation measures trading performance.
 - The sandbox probe records the profile's reported plan and also checks completed five-minute history. If the chart explicitly reports an unavailable operation or data entitlement, a matching sandbox client ID can qualify the separate live diagnostic. If the profile omitted an ID, a sandbox-only GET /fundlimit checks identity. The report stores the match status, discarding the response body and sandbox balances. The optional live window comparison uses the same sandbox request clock, a direct market-data request to the live host, and separate credentials. It records the date coverage of each environment. The live probe allows five reads and checks live data entitlement. Both environments reject renewal, trading calls and redirects. Each has a 400-attempt ceiling.
 - The live matrix uses the official Dhan master and current Nifty 100, Midcap 150 and Smallcap 250 constituent files. It tests an index, mapped equity and index futures, ATM call/put legs and cash samples, for daily and 1/5/15/25/60-minute histories. A missing mapping, entitlement or actual history request leaves the smoke gate open. Live cache partitions are resumable. Current membership is used only to select smoke-test instruments.
-- The accelerated scheduler test dispatches the trading day in five-minute steps, repeating each tick to catch duplicate jobs. The broker and archive reads are fixtures. Live latency, account-wide quota and memory through a full trading day need separate measurement.
+- The accelerated scheduler test dispatches the trading day in five-minute steps, repeating each tick to catch duplicate jobs, with fixtures for the broker and archive. --soak runs the full day on saved candles and measures requests, rate limits and memory. Live latency and other applications sharing the account need separate measurement.
 - Existing frozen research is checked read-only. A source revision mismatch requires fresh research and validation. For a current frozen model the runner keeps the period sealed through the paper window, then checks the registry, receipt, policy and per-pattern comparisons. The regular research and paper workers run through the application.
-- Additional acceptance work includes multi-year corporate-action verification, independent gold labels and recall, real/degraded endpoint coverage, live load, 24 months of rolling self-correction, untouched holdout and paper-forward edge after stress and costs. Each is identified explicitly in the JSON.
+- The remaining acceptance work is independent gold labels, live load with current tokens, and a paper-forward edge after costs. Each is identified explicitly in the JSON.
 
 ## Independent chart labels
 

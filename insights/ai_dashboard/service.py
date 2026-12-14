@@ -1,7 +1,7 @@
 """Public Market Lab views, isolated from the Dhan scheduler and the trading journal."""
 from concurrent.futures import ThreadPoolExecutor
 
-from . import analysis, company, market, universe
+from . import analysis, company, market, traps, universe
 from .cache import Cache
 from .lab import SwingLab
 
@@ -91,7 +91,7 @@ class Dashboard:
                 except market.SourceError:
                     pass
             out = analysis.chart_read(df, tf, daily)
-            out.update(symbol=ticker, timeframe=tf, source="Yahoo Finance public chart", signals=[], trades=[])
+            out.update(symbol=ticker, timeframe=tf, source="Yahoo Finance public chart", signals=[], trades=[], layers=traps.read(df, tf, ticker not in market.INDICES))
             try:
                 if tf == "1d" and ticker not in market.INDICES:
                     f = analysis.swing_input(df, self.fresh_history("NIFTY", "1d"))

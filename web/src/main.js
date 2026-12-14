@@ -1,3 +1,4 @@
+import {grouped,when} from './format.js';
 import TabEvidence from './tab_evidence.js';
 import ModelHealth from './model_health.js';
 import PatternInspector from './patterns.js';
@@ -17,6 +18,7 @@ import TrendMeter from './trend_meter.js';
 import PremarketFollowthrough from './premarket_followthrough.js';
 import IndexScanStatus from './index_scan_status.js';
 import {NotificationCenter} from './event_center.js';
+import GapFinder from './gap_finder.jsx';
 const AiDashboard=React.lazy(()=>import('./ai_dashboard.jsx'));
 const e=React.createElement;
 const RISK='Rule-based analytics, not investment advice. Entries and targets are not guaranteed. Trading carries risk of loss. No orders are placed.';
@@ -35,7 +37,7 @@ function Signals({items=[],empty='No validated signals available.'}){
    e('div',{className:'signal-top'},e('div',null,e('h3',null,s.symbol||s.underlying),e(Text,{muted:true},s.strategy||'Rule-based candidate')),
    e(Badge,{type:s.direction==='BUY'||s.direction==='CE'?'positive':'negative'},s.direction||'WATCH')),
    e('div',{className:'levels'},e('div',null,e('label',null,'Entry'),e('b',null,price(s.entry))),e('div',null,e('label',null,'Stop-loss'),e('b',{className:'loss'},price(s.sl))),e('div',null,e('label',null,'Target 1'),e('b',null,price(s.t1))),e('div',null,e('label',null,'Target 2'),e('b',null,price(s.t2)))),
-   e('div',{className:'signal-foot'},e('span',null,'R:R ',s.rr??'—'),e('span',null,'Rank ',s.selection_rank??s.ai_score??s.confidence??'—'),e('span',null,'As of ',s.signal_at||'—')),
+   e('div',{className:'signal-foot'},e('span',null,'R:R ',s.rr??'—'),e('span',null,'Rank ',s.selection_rank??s.ai_score??s.confidence??'—'),e('span',null,'As of ',when(s.signal_at))),
    s.rvol!=null?e('p',{className:'small muted'},'5m relative volume: ',s.rvol,'×'):null,
    s.mtf?e('p',{className:'small muted'},'Multi-timeframe: ',
      Object.entries(s.mtf).map(([k,v])=>k+' '+v).join(' · ')):null,
@@ -194,7 +196,7 @@ function ParticipantPositioning(){
    loadError?e(Notice,{warning:true},loadError):null,
    e('p',{className:'small muted'},
        'Sync: ',report.refresh?.status||report.status||'NOT AVAILABLE',
-       ' · Last attempt: ',report.refresh?.checked_at||'—',
+       ' · Last attempt: ',when(report.refresh?.checked_at),
        ' · Stored trading days: ',report.history_days??0,
        ' · Expiry window sessions observed: ',report.cycle_sessions??'—'),
    report.refresh?.failed_dates?.length?
@@ -225,7 +227,7 @@ function Dashboard({data,onRefresh,refreshBusy,refreshState,refreshError}){
   refreshState?.status==='NO_DATA'||refreshState?.status==='FAILED'?e(Notice,{warning:true},refreshState.message||'Market data unavailable.'):null,
   data.not_live&&data.data_asof?e(Notice,{warning:true},'HISTORICAL SNAPSHOT — NOT LIVE. Bias and changes refer to the completed session dated '+lastSession+'. Do not use these as live entry signals.'):null,
   e('div',{className:'trend-meter-grid'},...(indices.length?indices:[{symbol:'NIFTY 50'},{symbol:'SENSEX'}]).map(x=>e(TrendMeter,{key:x.symbol,title:x.symbol+' TREND',bias:(x.trend||x).bias,score:(x.trend||x).score,sessionPoints:x.session_points,sessionChange:x.session_change,asof:x.asof||data.data_asof,historical:!!(x.not_live??data.not_live)}))),
-  e('div',{className:'tile-grid trend-meter-summary'},e(Tile,{title:'SECTORS AVAILABLE',value:sectors.length,sub:'Dhan sector indices'}),e(Tile,{title:'MARKET DATA',value:data.status||'No connection',sub:data.updated_at||'Not updated'})),
+  e('div',{className:'tile-grid trend-meter-summary'},e(Tile,{title:'SECTORS AVAILABLE',value:sectors.length,sub:'Dhan sector indices'}),e(Tile,{title:'MARKET DATA',value:data.status||'No connection',sub:when(data.updated_at,'Not updated')})),
   e(EuropeMarketsPanel),
   e(ParticipantPositioning),
   e('div',{className:'split'},
@@ -262,7 +264,7 @@ function AnalyseChooser({onSelect,busy}){
   error?e(Notice,{warning:true},'Mover list unavailable: '+error):null,
   choices?e('div',null,
     e('p',{className:'small muted'},'Dhan quote coverage ',choices.coverage,'/',choices.universe,
-       ' · ',choices.asof,' · ',choices.stale?'Market closed / stale snapshot':'Trading session'),
+       ' · ',when(choices.asof),' · ',choices.stale?'Market closed / stale snapshot':'Trading session'),
     e('div',{className:'analyse-selection-grid'},
       group('Mapped indices',choices.indices),
       group('Top 20 gainers',choices.gainers),
@@ -288,7 +290,7 @@ function AnalyseATM({data}){
       atm.atm_distance_pct==null?'—':atm.atm_distance_pct+'%'),
   e('p',{className:'small muted'},'Dhan best bid ',price(atm.bid),' · Best ask ',
       price(atm.ask),' · Spread ',atm.spread_pct==null?'—':atm.spread_pct+'%',
-      ' · Assessment at ',atm.assessment_at||'—',
+      ' · Assessment at ',when(atm.assessment_at),
       ' (assessment time does NOT verify exchange quote freshness)'),
   levels?e('div',{className:'tile-grid'},
     e(Tile,{title:'ILLUSTRATIVE BUY ENTRY',value:price(atm.entry),sub:'Best ask from chain, NOT executable'}),
@@ -378,7 +380,7 @@ function TrackRecord({data}){
   (data.forward_models||[]).length>0&&e(Section,{title:'Phase 3 paper outcomes'},e('div',{className:'tablewrap'},e('table',null,
     e('thead',null,e('tr',null,...['Date','Instrument','Chart','Side','Evaluation','Entry','Stop','Target','Exit','Outcome','Net R'].map(x=>e('th',{key:x},x)))),
     e('tbody',null,...data.forward_models.map((r,i)=>e('tr',{key:i},...[r.day,r.ticker||r.isin,(r.timeframes||['5m']).join(' + '),r.direction||'—',r.phase,price(r.entry),price(r.stop),price(r.target),price(r.exit),r.outcome,r.net_r.toFixed(3)].map((x,j)=>e('td',{key:j},x)))))))),
-  e(Section,{title:'Signal journal'},signals.length?e('div',{className:'tablewrap'},e('table',null,e('thead',null,e('tr',null,...['Date','Strategy','Symbol','Direction','Entry','Stop','T1','Outcome'].map(x=>e('th',{key:x},x)))),e('tbody',null,signals.map((s,i)=>e('tr',{key:i},...[s.signal_at,s.strategy,s.symbol,s.direction,price(s.entry),price(s.sl),price(s.t1),s.status].map((v,j)=>e('td',{key:j},v))))))):e('div',{className:'empty'},'Journal is empty. Real observed outcomes will appear here.')));
+  e(Section,{title:'Signal journal'},signals.length?e('div',{className:'tablewrap'},e('table',null,e('thead',null,e('tr',null,...['Date','Strategy','Symbol','Direction','Entry','Stop','T1','Outcome'].map(x=>e('th',{key:x},x)))),e('tbody',null,signals.map((s,i)=>e('tr',{key:i},...[when(s.signal_at),s.strategy,s.symbol,s.direction,price(s.entry),price(s.sl),price(s.t1),s.status].map((v,j)=>e('td',{key:j},v))))))):e('div',{className:'empty'},'Journal is empty. Real observed outcomes will appear here.')));
 }
 function BTSTClosingStrength(){
  const [view,setView]=useState({status:'WAITING FOR 14:30',candidates:[]});
@@ -411,6 +413,8 @@ function BTSTClosingStrength(){
        e('h3',null,x.symbol),
        e(Badge,{type:x.entry==null?'warning':'positive'},x.phase||'WATCH')),
      e('p',{className:'small muted'},x.status||'RESEARCH ONLY'),
+     x.gap_rank?e('p',{className:'tab-layers'},'Also number '+x.gap_rank+' on today’s gap-up list'):null,
+     x.tab_evidence?.layers?.length?e('ul',{className:'tab-layers'},...x.tab_evidence.layers.map((v,k)=>e('li',{key:k,className:v.tone},(v.tone==='against'?'Caution: ':'Supports: ')+v.text))):null,
      e('div',{className:'btst-close-stats'},...cells),
      levels,
      e('p',{className:'small muted'},
@@ -500,7 +504,7 @@ function FIIHoldingsPanel(){
    error?e(Notice,{warning:true},error):null,
    data.refresh.error?e(Notice,{warning:true},data.refresh.error):null,
    e('p',{className:'small muted'},'Saved coverage: ',data.coverage?.mode||'No results yet',
-     ' · Stocks: ',data.coverage?.available??0,' · Saved at: ',data.coverage?.finished_at||'—'),
+     ' · Stocks: ',data.coverage?.available??0,' · Saved at: ',when(data.coverage?.finished_at)),
    (data.refresh.coverage?.failures||[]).length?e('details',null,
      e('summary',null,'Unavailable stocks / source errors (',data.refresh.coverage.failures.length,')'),
      ...data.refresh.coverage.failures.map(x=>e('p',{key:x.symbol,className:'small'},x.symbol,': ',x.error)),
@@ -528,7 +532,7 @@ function FIIHoldingsPanel(){
        e('td',{className:x.change_pp>0?'gain':'loss'},(x.change_pp>0?'+':'')+x.change_pp.toFixed(2)),
        e('td',null,x.period_verified?`${x.previous_quarter} → ${x.current_quarter}`:'Period not supplied — provider change'),
        e('td',null,e('a',{href:x.source_url,target:'_blank',rel:'noopener noreferrer'},x.source),
-         e('div',{className:'small muted'},'Fetched/imported: ',x.retrieved_at),
+         e('div',{className:'small muted'},'Fetched/imported: ',when(x.retrieved_at)),
          x.stale_quarter?e(Badge,{type:'warning'},'REPORT OLDER THAN 180 DAYS'):null)))))):
      e('p',{className:'empty'},running?'Reading public quarterly holdings…':'No matching saved rows. Run a symbol scan or import a CSV; an empty list does not mean no FII activity.'),
    rows.length>50?e('div',{className:'fii-controls'},
@@ -654,7 +658,7 @@ function PremarketWatch({data={}}){
      (data.candidates||[]).length?e('div',{className:'tablewrap'},e('table',{className:'research-table'},
        e('thead',null,e('tr',null,...['Stock','Setup','Watch above','Watch below','Score','Evidence'].map(h=>e('th',{key:h},h)))),
        e('tbody',null,...data.candidates.flatMap(x=>(x.setups||[]).map((p,i)=>e('tr',{key:x.symbol+i},
-         e('td',null,x.ticker||x.symbol,e('small',null,x.symbol)),e('td',null,p.strategy+' · '+p.direction),e('td',null,price(p.watch_above)),e('td',null,price(p.watch_below)),e('td',null,p.score),e('td',null,p.reason+'; average turnover ₹'+x.setup_metrics.average_turnover_cr+' crore')))))))
+         e('td',null,x.ticker||x.symbol,e('small',null,x.symbol)),e('td',null,p.strategy+' · '+p.direction),e('td',null,price(p.watch_above)),e('td',null,price(p.watch_below)),e('td',null,p.score),e('td',null,p.reason+'; average turnover ₹'+grouped(x.setup_metrics?.average_turnover_cr)+' crore')))))))
        :e('p',{className:'muted'},'No qualifying setup in verified data. Prior-day movers below are a separate list.')),
    e('details',null,e('summary',null,'Per-stock scan diagnostics ('+(data.audit||[]).length+')'),
      e('div',{className:'tablewrap'},e('table',{className:'research-table'},e('thead',null,e('tr',null,...['Stock','Status','Reason'].map(h=>e('th',{key:h},h)))),
@@ -689,7 +693,7 @@ function OpeningOptionSetups({items=[]}){
        e('div',{className:'empty'},'Awaiting verified 5-minute spot candles.')),
    selected?e(Section,{title:'5m underlying chart · select instrument and strategy'},
      chooser,
-     e('p',{className:'small muted'},'Reference: ',selected.reference_at||'—',
+     e('p',{className:'small muted'},'Reference: ',when(selected.reference_at),
        ' · ',selected.orientation||'—',' · ',selected.reason||'—'),
      e('p',{className:'small muted'},'OI: ',selected.oi?.status||'UNAVAILABLE',
        ' · option contract: ',selected.option_contract?
@@ -819,7 +823,7 @@ function IntradaySignals({data}){
        e('thead',null,e('tr',null,...['Symbol','Rank score','RVOL','Data as of','Status'].map(k=>e('th',{key:k},k)))),
        e('tbody',null,preview.map((x,i)=>e('tr',{key:i},
           e('td',null,x.symbol),e('td',null,x.ranking_score),e('td',null,x.rvol),
-          e('td',null,x.data_asof),e('td',null,x.status))))))):null);
+          e('td',null,when(x.data_asof)),e('td',null,x.status))))))):null);
 }
 
 function SwingOpportunityFinder({data}){
@@ -851,7 +855,7 @@ function SwingOpportunityFinder({data}){
      levels,
      e('p',{className:'small muted'},'EMA21 ',price(x.ema21),
        ' · EMA50 ',price(x.ema50),' · EMA200 ',price(x.ema200),
-       ' · Avg traded value ₹',x.avg_traded_value_lakh??'—',' lakh'),
+       ' · Avg traded value ₹',grouped(x.avg_traded_value_lakh),' lakh'),
      e('p',{className:'small muted'},
        'Gann: ',gw.gann?.support??'—',' / ',gw.gann?.resistance??'—',
        ' · Daily/weekly swing: ',gw.wave?.daily_structure||'—',' / ',
@@ -905,8 +909,8 @@ function SwingGuideLayer({data}){
       e('td',null,price(x.target_2r)),
       e('td',null,x.volume_ratio==null?'—':x.volume_ratio+'×'),
       e('td',null,e('details',null,e('summary',null,'Review evidence'),
-        e('p',{className:'small muted'},'Daily data ',x.asof,
-          ' · ',x.freshness,' · Turnover ₹',x.average_turnover_cr??'—',' Cr'),
+        e('p',{className:'small muted'},'Daily data ',when(x.asof),
+          ' · ',x.freshness,' · Turnover ₹',grouped(x.average_turnover_cr),' Cr'),
         e('p',{className:'small muted'},'Blockers: ',(x.blockers||[]).join(' · ')||'None'),
         e('p',{className:'small muted'},x.note),
         e('ul',null,...Object.entries(x.exit_rules||{}).map(([k,v])=>
@@ -943,7 +947,7 @@ function SwingTrades({data}) {
   e(SwingOpportunityFinder,{data}),
   e(SwingGuideLayer,{data}),
   e('p',{className:'small muted'},'Completed daily and weekly candles only. Gann price levels, pivot-based trading-day/week cycles and confirmed swing geometry are additional research evidence, not trade filters, win probabilities or predictive Elliott counts. Original 2R/3R levels are unchanged.'),
-  e('p',{className:'small muted'},'Status: ',data.status||'Waiting',' · Updated: ',data.updated_at||'—',' · Universe: ',data.universe??'—',
+  e('p',{className:'small muted'},'Status: ',data.status||'Waiting',' · Updated: ',when(data.updated_at),' · Universe: ',data.universe??'—',
    ' / ',data.available_instrument_master??'—',' available cash stocks'),
   e(Section,{title:'Swing setups · ranked by Risk:Reward and trend strength'},
     rows.length?e('div',{className:'tablewrap'},table):e('div',{className:'empty'},'No qualified swing setup from completed daily candles.')));
@@ -974,8 +978,8 @@ function MultibaggerResearch({data}) {
        e(Badge,{type:x.eligible?'positive':'warning'},x.eligible?'ELIGIBLE':x.eligibility_status==='BLOCKED'||x.capStatus==='FAIL'?'BLOCKED':'UNVERIFIED')),
      e('p',{className:'small muted'},'Close: ',price(x.last_close),
        ' · Market cap: ',x.market_cap_cr==null?'UNVERIFIED':'₹'+x.market_cap_cr.toLocaleString('en-IN')+' cr',
-       ' · Avg traded value: ',x.avg_daily_traded_value_lakh==null?'UNVERIFIED':'₹'+x.avg_daily_traded_value_lakh+' lakh',
-       ' · As of: ',x.asof),
+       ' · Avg traded value: ',x.avg_daily_traded_value_lakh==null?'UNVERIFIED':'₹'+grouped(x.avg_daily_traded_value_lakh)+' lakh',
+       ' · As of: ',when(x.asof)),
      details);
  });
  return e('div',null,
@@ -991,7 +995,7 @@ function MultibaggerResearch({data}) {
    e('p',{className:'small muted'},'Status: ',data.status||'Waiting',' · Reviewed: ',scored.length,
      ' · Fully eligible at selected cap: ',scored.filter(x=>x.eligible).length,
      ' · Sampled: ',data.universe??'—',' / ',data.available_instrument_master??'—',
-     ' · Updated: ',data.updated_at||'—'),
+     ' · Updated: ',when(data.updated_at)),
    e(Section,{title:'Multibagger score breakdown'},
      cards.length?e('div',{className:'research-candidates'},...cards):e('div',{className:'empty'},'No candidates to show yet.')));
 }
@@ -1056,7 +1060,7 @@ function App(){
     !['Positional','Scanner','Model Health','AI Dash board'].includes(active)&&e(TabEvidence,{info:data.phase4}),
     ['Intraday','F&O Stocks','Swing Trades'].includes(active)?e(Section,{title:'Scheduled liquidity shortlist'},
      e('p',null,'Broad discovery: 09:45, 10:00, 11:00, 12:00, 13:00, 14:00, 15:00 IST. Strategy checks: every 5 minutes on stored selections only.'),
-     e('p',{className:'small muted'},'Status: ',data.liquidity?.status||'Waiting for 09:45',' · Last successful refresh: ',data.liquidity?.updated_at||'—',
+     e('p',{className:'small muted'},'Status: ',data.liquidity?.status||'Waiting for 09:45',' · Last successful refresh: ',when(data.liquidity?.updated_at),
        ' · Mapped: ',data.liquidity?.universe??'—',' · Valid quotes: ',data.liquidity?.quoted??'—',' · Missing: ',data.liquidity?.missing??'—',
        ' · Selected: ',data.liquidity?.selected_counts?.[route[active]]??0),
      active==='Intraday'?e(UniverseCoverage,{data:data.liquidity?.nifty500}):null,
@@ -1077,12 +1081,12 @@ function App(){
     active==='Multibagger'?e(React.Fragment,null,e(QGLPPanel),e(MultibaggerResearch,{data})):null,
     ['Intraday','BTST','Index Options','F&O Stocks'].includes(active)?e(React.Fragment,null,
      e(ReadinessPanel),
-     active==='BTST'?e(BTSTClosingStrength):null,
+     active==='BTST'?e(React.Fragment,null,e(GapFinder),e(BTSTClosingStrength)):null,
      e('div',{className:'tile-grid'},e(Tile,{title:'MODULE',value:active,sub:active==='Intraday'?'09:45 + hourly liquidity refresh · 5m strategy checks':active==='BTST'?'Scheduled 15:00 IST':'Opening 09:30 · every 5m · research'}),
        e(Tile,{title:active==='F&O Stocks'?'QUALIFIED STOCKS / 8':active==='Index Options'?'SPOT WATCHES + LEGACY':'CANDIDATES',
            value:(data.signals||[]).length+(active==='Index Options'?(data.opening_ready||0):0),
            sub:active==='Intraday'?`BUY ${data.qualified_buy||0} · SELL ${data.qualified_sell||0}`:
-             active==='F&O Stocks'?'Up to 8 unique stocks · rule score, not win rate':active==='Index Options'?`Directional watches ${data.opening_ready||0} · ATM premium setups ${(data.signals||[]).length}`:''}),e(Tile,{title:'STATUS',value:data.status||'Waiting'}),e(Tile,{title:'LAST SCAN',value:data.updated_at||'Not yet run'})),
+             active==='F&O Stocks'?'Up to 8 unique stocks · rule score, not win rate':active==='Index Options'?`Directional watches ${data.opening_ready||0} · ATM premium setups ${(data.signals||[]).length}`:''}),e(Tile,{title:'STATUS',value:data.status||'Waiting'}),e(Tile,{title:'LAST SCAN',value:when(data.updated_at,'Not yet run')})),
      data.scanned!=null?e('p',{className:'small muted'},
        'Deep universe: ',data.universe_scanned_at_discovery??data.scanned,' · Broad quote coverage: ',data.breadth_quotes??'—',
        ' · Discovery method: ',data.discovery_mode??'—',' · Locked shortlist: ',data.shortlisted??data.shortlist_size??'—',

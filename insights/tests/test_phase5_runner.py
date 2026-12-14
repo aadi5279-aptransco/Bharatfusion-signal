@@ -128,3 +128,100 @@ class RunnerTests(unittest.TestCase):
                 expected=live_decision(held.bars[:i+1],'TEST',held.day,model,held.rules)
                 self.assertIsNotNone(expected)
                 self.assertEqual(live_decision(held.bars,'TEST',held.day,model,held.rules,asof=clock),expected)
+
+
+class SealedYearTests(unittest.TestCase):
+    """A changed input once nearly opened the sealed year again, on 13 December 2026."""
+    def research(self, saved, data_hash='same'):
+        from insights import phase5_history as history
+        lab=history.lab
+        report=dict(code_hash='code',data_hash=data_hash,patterns=[],weekly_patterns=[])
+        held=dict(patterns=[],weekly_patterns=[],intraday_patterns={})
+        with patch.multiple(lab,develop=Mock(return_value=(report,{})),stress=Mock(),pattern_stress=Mock(),gates=Mock(),record_development=Mock(),
+                            saved_holdout=Mock(return_value=saved),approve_patterns=Mock(return_value=[]),experiment_count=Mock(return_value={})), \
+             patch.object(lab,'holdout',return_value=held) as opened:
+            try:
+                history.research([],progress=lambda text:None)
+                return opened.call_count,''
+            except ValueError as exc:
+                return opened.call_count,str(exc)
+
+    def saved(self):
+        from insights.phase5_history import lab
+        return dict(identity=dict(code_hash='code',data_hash='same',start=lab.HOLDOUT_START,end=lab.HOLDOUT_END))
+
+    def test_first_opening_and_a_repeat_of_the_same_study_are_allowed(self):
+        self.assertEqual(self.research(None),(1,''))
+        self.assertEqual(self.research(self.saved()),(1,''))
+
+    def test_changed_data_stops_before_the_year_is_opened_again(self):
+        calls,message=self.research(self.saved(),data_hash='other')
+        self.assertEqual(calls,0)
+        self.assertIn('saved price data',message)
+
+
+class HistoryReportTests(unittest.TestCase):
+    """A report may only say what was measured in the same run."""
+    GOOD={k:dict(status='PASS') for k in ('simulated_day','data_quality','indicators','reference','golden','speed','selection','self_correction','history')}
+
+    def report(self,measured,**options):
+        with TemporaryDirectory() as folder, patch('insights.phase5_history.run',**measured) as ran, \
+             patch('insights.phase5_check.scan_files',return_value=dict(status='PASS')):
+            path,report=run(Path(folder),history=True,**options)
+            self.assertEqual(json.loads(path.read_text()),json.loads(json.dumps(report)))
+            return report,ran
+
+    def test_perfect_history_cannot_replace_human_labels_live_tests_or_paper_trading(self):
+        count=dict(total=90,model_trials=24,pattern_tests=66,holdout_openings=1)
+        report,_=self.report(dict(return_value=dict(self.GOOD,research=dict(status='PASS',experiments=count))))
+        got={k:v['status'] for k,v in report['components'].items()}
+        for name in ('5.1 broker faults and quotas','5.2 pattern accuracy','5.3 paper-forward','5.4 release acceptance'):
+            self.assertEqual(got[name],'BLOCKED',name)
+        self.assertEqual(got['5.2 performance and soak'],'PASS')
+        self.assertEqual(report['overall'],'BLOCKED')
+        self.assertEqual(report['experiments'],count)
+        self.assertIn('5.3 paper-forward',report['components']['5.4 release acceptance']['open_items'])
+        self.assertFalse(report['production_promotion'])
+
+    def test_unmeasured_stages_stay_blocked(self):
+        report,ran=self.report(dict(return_value=dict(simulated_day=dict(status='PASS'))),soak=True)
+        self.assertTrue(ran.call_args.kwargs['with_soak'])
+        for name in ('5.1 market data quality','5.3 research pipeline','5.3 model selection','5.3 historical self-correction','5.2 performance and soak'):
+            self.assertEqual(report['components'][name]['status'],'BLOCKED',name)
+
+    def test_one_failed_stage_fails_the_report(self):
+        report,_=self.report(dict(return_value=dict(self.GOOD,reference=dict(status='FAIL'),research=dict(status='PASS',experiments={}))))
+        self.assertEqual(report['components']['5.2 pattern accuracy']['status'],'FAIL')
+        self.assertEqual(report['components']['5.4 release acceptance']['status'],'FAIL')
+        self.assertEqual(report['overall'],'FAIL')
+
+    def test_a_stopped_stage_is_reported(self):
+        report,_=self.report(dict(side_effect=AssertionError('Hold-out candles reached development')))
+        self.assertEqual(report['overall'],'FAIL')
+        self.assertIn('Hold-out candles',report['components']['saved_history_run']['error'])
+
+    def test_golden_file_is_complete_and_holds_no_price(self):
+        from hashlib import sha256
+        from insights.phase5_history import GOLDEN
+        from insights import phase5_swing
+        saved=json.loads(GOLDEN.read_text('utf-8'))
+        rows=saved['detections']
+        self.assertGreaterEqual(len(rows),50)
+        self.assertEqual(saved['sha256'],sha256(json.dumps(rows).encode()).hexdigest())
+        for symbol,day,pattern,side in rows:
+            self.assertTrue(saved['since']<=day<=saved['until'])
+            self.assertIn(pattern,phase5_swing.catalogue())
+            self.assertIn(side,('BUY','SELL'))
+
+
+class ReferenceTests(unittest.TestCase):
+    def test_second_definition_finds_its_shapes_and_a_locked_day_is_not_a_setup(self):
+        from types import SimpleNamespace
+        import numpy as np
+        from insights.phase5_reference import range_reference
+        high=np.array([110.,112,111,113,108,120,120,120],float)
+        low=np.array([100.,101,100,102,104,118,120,110],float)
+        found=range_reference(SimpleNamespace(high=high,low=low,atr=np.full(8,1.),tick=.05))
+        self.assertEqual((found['NR4'][0][5],found['NR4'][1][5]),(108.,104.))
+        self.assertTrue(np.isnan(found['NR4'][0][7]))      # The candle before it had no range at all.
+        self.assertEqual((found['Inside Bar'][0][5],found['Inside Bar'][1][5]),(113.,102.))

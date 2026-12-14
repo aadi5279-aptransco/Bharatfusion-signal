@@ -2,6 +2,13 @@ import React,{useEffect,useRef,useState} from 'react';
 const e=React.createElement;
 const money=n=>typeof n==='number'&&Number.isFinite(n)?'₹'+n.toLocaleString('en-IN',{maximumFractionDigits:2}):'—';
 const date=s=>s?new Date(s).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+' IST':'—';
+const R=n=>(n>0?'+':n<0?'−':'')+Math.abs(n).toLocaleString('en-IN',{maximumFractionDigits:2})+' R';
+/** What this pattern did on past data, after costs. R is the amount risked between entry and stop. */
+export function testedText(t){
+ if(!t)return null;
+ if(!t.trades)return t.label;
+ return t.label+' · '+t.trades.toLocaleString('en-IN')+' past trades · '+(100*t.win_rate).toLocaleString('en-IN',{maximumFractionDigits:0})+'% won · average '+R(t.expectancy_r)+' after costs';
+}
 export default function PatternInspector({tab}){
  const [symbol,setSymbol]=useState('NIFTY'),[tf,setTf]=useState('5m'),[data,setData]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState('');
  const controller=useRef(null);
@@ -26,6 +33,7 @@ export default function PatternInspector({tab}){
    e('div',{className:'signal-grid'},(data.patterns||[]).map((p,i)=>e('article',{className:'signal',key:p.pattern+p.direction+i},
     e('h3',null,p.pattern,' · ',p.direction),e('p',null,p.entry_ready?'Confirmed · entry research':p.geometry_confirmed?'Geometry confirmed · eligibility pending':'Forming / confirmation pending'),
     e('p',{className:'small muted'},'Rule score ',p.score,'/100 · ',p.timeframe,' · Known at ',date(p.available_at)),
+    p.tested?e('p',{className:p.tested.enabled?'small':'notice warning'},testedText(p.tested),p.tested.enabled?'':'. Entry levels are withheld.'):null,
     e('p',null,'Entry ',money(p.entry),' · Stop ',money(p.stop),' · Measured target ',money(p.target)),
     e('ul',null,p.context.map((x,j)=>e('li',{key:j},x))),
     e('p',{className:'small muted'},p.invalidation),

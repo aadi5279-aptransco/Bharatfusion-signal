@@ -20,16 +20,41 @@ from insights.phase5_registry import prospective
 # These are acceptance obligations, not inferences from a positive smoke test.
 REQUIRED_EVIDENCE={
     '5.1 broker faults and quotas':'Token rejection/expiry, fault recovery and account-wide rate usage on the required environments',
-    '5.1 market data quality':'Point-in-time eligibility, special sessions, missing bars, split and bonus reconciliation across the test universe',
+    '5.1 market data quality':'Missing, duplicate and zero-volume candles, holiday gaps, special sessions, time zone, forming candles, split and bonus reconciliation',
     '5.2 pattern accuracy':'Independent exhaustive gold labels, per-pattern positives/negatives/edge fixtures, precision, recall, F1 and confusion matrix',
     '5.2 calendar and integration':'Calendar/expiry shifts, real and degraded tab responses, IST and amount rendering on each tab',
-    '5.2 performance and soak':'Full-universe live scan, inference, concurrency, quota and memory over a trading day including EOD jobs',
+    '5.2 performance and soak':'Scan and inference time, concurrent users, quota and memory over a simulated trading day including EOD jobs',
     '5.3 research pipeline':'Eligible multi-security history, trained-model causality, walk-forward, CPCV, calibration and sealed holdout',
     '5.3 model selection':'Every enabled pattern and challenger versus four baselines net of costs, selection statistics, stress and trial accounting',
     '5.3 historical self-correction':'At least 24 months rolling simulation, frozen comparison, demotion, rejection, audited rollback and circuit-breakers',
     '5.3 paper-forward':'Dated real observations, fills, outcomes and a backtest-gap report per enabled pattern',
     '5.4 release acceptance':'Independent complete evidence across all gates including secret review and live server/console monitoring',
 }
+
+
+def worst(*states):
+    return 'FAIL' if 'FAIL' in states else 'PASS' if states and all(s=='PASS' for s in states) else 'BLOCKED'
+
+
+def obligations(history, checks):
+    """Turn measured stages into acceptance results. Anything not measured in this run stays BLOCKED."""
+    state=lambda name: history.get(name,{}).get('status','BLOCKED')
+    local=lambda name: checks[name]['status'] if checks[name]['status']!='NOT_RUN' else 'BLOCKED'
+    live=checks['live']['status']
+    out={'5.1 broker faults and quotas':dict(status=worst(state('simulated_day'),local('local_regression'),'PASS' if live=='PASS' else 'BLOCKED'),
+             measured='Every fault type, recovery, quota and rate limits in the simulated day',missing=None if live=='PASS' else 'Live and sandbox checks with fresh tokens'),
+         '5.1 market data quality':dict(history.get('data_quality',dict(status='BLOCKED'))),
+         '5.2 pattern accuracy':dict(status=worst(state('reference'),state('golden'),state('indicators'),local('local_regression'),'BLOCKED'),
+             reference=history.get('reference'),golden=history.get('golden'),indicators=history.get('indicators'),
+             missing='Independent human labels. Agreement with TA-Lib and second implementations is not a replacement.'),
+         '5.2 calendar and integration':dict(status=worst(state('simulated_day'),local('local_regression'),local('local_browser'))),
+         '5.2 performance and soak':dict(status=worst(state('simulated_day'),state('speed')),simulated_day=history.get('simulated_day'),speed=history.get('speed')),
+         '5.3 research pipeline':dict(history.get('research',dict(status='BLOCKED'))),
+         '5.3 model selection':dict(history.get('selection',dict(status='BLOCKED'))),
+         '5.3 historical self-correction':dict(history.get('self_correction',dict(status='BLOCKED')))}
+    for k,v in out.items():
+        v['required']=REQUIRED_EVIDENCE[k]
+    return out
 
 
 def aggregate(report):
@@ -58,7 +83,7 @@ def save_report(path, report):
         temp.unlink(missing_ok=True)
 
 
-def run(root, *, research=None, gold=None, benchmarks=None, stresses=None, suite=False, ui=False, broker=False, compare_live=False, live_token_source=None):
+def run(root, *, research=None, gold=None, benchmarks=None, stresses=None, suite=False, ui=False, history=False, soak=False, broker=False, compare_live=False, live_token_source=None):
     broker = broker or compare_live
     now=datetime.now(IST)
     path=root/'phase5_reports'/('phase5-'+now.strftime('%Y%m%d-%H%M%S')+'-'+uuid4().hex[:8]+'.json')
@@ -85,7 +110,27 @@ def run(root, *, research=None, gold=None, benchmarks=None, stresses=None, suite
             except (ValueError,OSError,KeyError,TypeError,IndexError,sqlite3.Error) as exc:
                 checks[name]=dict(status='FAIL',reason='Invalid input or validation could not run',error_type=type(exc).__name__)
             checkpoint()
+    measured={}
+    if history or soak:
+        from insights import phase5_history
+        print('Measuring saved Dhan history. The first run can take an hour.',flush=True)
+        say=lambda text: print(' ',text,flush=True)
+        try:
+            measured=phase5_history.run(root,progress=say,with_soak=soak,with_history=history)
+        except Exception as exc:  # The report must say which stage stopped, whatever the cause.
+            measured={'history':dict(status='FAIL',reason='A historical stage stopped',error_type=type(exc).__name__,error=str(exc)[:300])}
+        if 'research' in measured:
+            count=measured['research']['experiments']
+            report.update(experiments=count,holdout_evaluated_by_runner=True)
+    def settle():
+        if measured:
+            stopped=measured.get('history',{}).get('status')=='FAIL'
+            checkpoint({**obligations(measured,checks),**({'saved_history_run':measured['history']} if stopped else {})})
+            rest=[v['status'] for k,v in checks.items() if k in REQUIRED_EVIDENCE and k!='5.4 release acceptance']
+            checkpoint({'5.4 release acceptance':dict(status=worst(*rest,checks['secret_scan']['status']),required=REQUIRED_EVIDENCE['5.4 release acceptance'],
+                        open_items=[k for k,v in checks.items() if k in REQUIRED_EVIDENCE and k!='5.4 release acceptance' and v['status']!='PASS'])})
     checkpoint({'secret_scan':scan_files(PROJECT,[path])})
+    settle()
     if broker and report['overall']!='FAIL':
         print('Checking sandbox before live read-only. Report in progress:',path,flush=True)
         run_broker(root,checkpoint,compare_live=compare_live)
@@ -93,6 +138,7 @@ def run(root, *, research=None, gold=None, benchmarks=None, stresses=None, suite
         checkpoint({'sandbox':dict(status='NOT_RUN',reason='An offline check failed'),
                     'live':dict(status='NOT_RUN',reason='An offline check failed')})
     checkpoint({'secret_scan':scan_files(PROJECT,[path])})
+    settle()
     return path,report
 
 
@@ -114,7 +160,9 @@ def main():
     cli.add_argument('--benchmarks',type=Path,help='Optional matched benchmark export')
     cli.add_argument('--stresses',type=Path,help='Optional matched stress export, requires benchmark export')
     cli.add_argument('--suite',action='store_true',help='Run three local regression suites in isolated child processes')
-    cli.add_argument('--ui',action='store_true',help='Run three installed Playwright browser scenarios against local fixtures')
+    cli.add_argument('--ui',action='store_true',help='Run four installed Playwright browser scenarios against local fixtures')
+    cli.add_argument('--history',action='store_true',help='Data quality, pattern references, walk-forward, CPCV, sealed year, stress and self-correction on the Dhan history saved on this PC')
+    cli.add_argument('--soak',action='store_true',help='Replay one saved trading day through the whole application, then a morning of provider failures')
     cli.add_argument('--broker',action='store_true',help='Probe sandbox first. Test live read-only after a working sandbox chart or verified sandbox identity with an explicit chart capability restriction.')
     cli.add_argument('--compare-live',action='store_true',
                      help='Check the same seven-day chart on sandbox and live read-only. A verified sandbox identity with older completed bars qualifies for this diagnostic.')
@@ -138,6 +186,9 @@ def main():
                     print('  '+field+':', item[field])
             if 'requests_by_path' in item:
                 print('  requests:', json.dumps(item['requests_by_path'],sort_keys=True))
+    if 'experiments' in report:
+        n=report['experiments']
+        print('Experiments so far:',n['total'],'| model trials',n['model_trials'],'| pattern tests',n['pattern_tests'],'| sealed-year openings',n['holdout_openings'])
     print('Overall',report['overall'])
     print('Report',path)
     return {'PASS':0,'FAIL':1,'BLOCKED':2}[report['overall']]

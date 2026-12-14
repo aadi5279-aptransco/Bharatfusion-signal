@@ -16,7 +16,7 @@ export default function TrendMeter({title,bias,score,asof,sessionPoints,sessionC
  e('text',{x:17,y:172,className:'trend-end-label'},'Bearish'),e('text',{x:263,y:172,textAnchor:'end',className:'trend-end-label'},'Bullish')),
  e('div',{className:'trend-reading trend-'+tone},label,valid?e('strong',null,`${score>0?'+':''}${score}`):null),
  e('p',{className:'trend-caption'},valid?'TECHNICAL TREND SCORE / 100 · NOT PROBABILITY':'NO VERIFIED TREND SCORE'),
- Number.isFinite(sessionPoints)?e('p',{className:'small'},`Since first session candle open: ${sessionPoints>=0?'+':''}${sessionPoints.toFixed(2)} pts (${Number.isFinite(sessionChange)?sessionChange.toFixed(2):'—'}%)`):null,
+ Number.isFinite(sessionPoints)?e('p',{className:'small'},`Since first session candle open: ${sessionPoints>=0?'+':''}${sessionPoints.toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2})} pts (${Number.isFinite(sessionChange)?sessionChange.toFixed(2):'—'}%)`):null,
  e('p',{className:'small muted'},'Day change from official previous close is not supplied by this candle snapshot.'),
  e('p',{className:'small muted'},historical?'Historical snapshot · not live':'Completed-candle trend'),when?e('p',{className:'small muted'},when,' IST'):null);
 }

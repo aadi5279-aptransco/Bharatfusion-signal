@@ -1,3 +1,4 @@
+import {when} from './format.js';
 import ResearchBenchmarks from './research_benchmarks.js';
 import SessionEvidence from './session_evidence.js';
 import React,{useState,useRef,useEffect} from 'react';
@@ -130,7 +131,7 @@ export default function ResearchWorkbench({datasets=[],reports=[]}){
   e('p',null,'Use an existing snapshot. Reserve a final period before reviewing patterns. No Dhan downloads, model fitting or orders are started. Up to 1,000 research candles per report.'),
   e('form',{onSubmit:prepare},
    e('label',null,'Snapshot ',e('select',{value:dataset,onChange:ev=>setDataset(ev.target.value),required:true,disabled:working},
-    e('option',{value:''},'Choose saved snapshot'),...datasets.map(d=>e('option',{key:d.dataset_id,value:d.dataset_id},(d.instrument?.symbol||'Snapshot')+' · '+(d.last||'')+' · '+d.dataset_id.slice(0,8))))),
+    e('option',{value:''},'Choose saved snapshot'),...datasets.map(d=>e('option',{key:d.dataset_id,value:d.dataset_id},(d.instrument?.symbol||'Snapshot')+' · '+when(d.last,'')+' · '+d.dataset_id.slice(0,8))))),
    e('label',null,' Holdout starts (IST) ',e('input',{type:'date',required:true,value:cutoff,onChange:ev=>setCutoff(ev.target.value),disabled:working})),
    e('button',{disabled:working,type:'submit'},'Prepare research report')),
   e('p',{role:'status'},message),
@@ -141,7 +142,7 @@ export default function ResearchWorkbench({datasets=[],reports=[]}){
   e('p',null,'All candles on or after the chosen date remain excluded. Human confirmation is a geometry label, not a prediction of winning trades.'),
   savedReports.length?e('details',null,e('summary',null,'Saved reports'),...savedReports.map(r=>e('p',{key:r.report_id},
    e('button',{disabled:working,onClick:()=>run(()=>open(r.report_id))},'Open '+r.report_id.slice(0,8)),
-   ' · '+r.instrument?.symbol+' · holdout '+r.holdout_start))):null,
+   ' · '+r.instrument?.symbol+' · holdout '+when(r.holdout_start)))):null,
   report?e('div',null,
    e('p',null,'Status: '+report.status+' · Training allowed: No · Holdout evaluated: No'),
    e('p',null,'Research candles: '+report.research_bars+' · Excluded session rows: '+report.excluded_session_rows),

@@ -1,4 +1,5 @@
 import React,{useEffect,useState} from 'react';
+import {testedText} from './patterns.js';
 
 const e=React.createElement;
 const value=n=>Number.isFinite(n)?n.toLocaleString('en-IN',{maximumFractionDigits:3}):'—';
@@ -46,7 +47,7 @@ export function EvidenceCard({r}){
   'Model probability':a.probability==null?'Unavailable':value(100*a.probability)+'%'+(a.band?' ('+a.band.map(v=>value(100*v)+'%').join(' – ')+')':'')};
  if(p)Object.assign(facts,{'Entry reference':price(p.entry),'SL':price(p.stop),'Target 1':price(p.target1),'Target 2':price(p.target2),'Reward / risk':value(p.rr)});
  return e('article',{className:'tab-card'},e('div',{className:'signal-top'},e('strong',null,r.symbol,' · ',r.direction),e('span',{className:'small'},r.state)),
-  e('p',null,r.strategy),e(Facts,{data:facts}),e('p',{className:'small muted'},'Chart available ',stamp(r.known_at),r.expires?' · Paper entry window ends '+stamp(r.expires):''),
+  e('p',null,r.strategy),e(Facts,{data:facts}),r.tested&&e('p',{className:'small muted'},'Pattern on past data: ',testedText(r.tested)),r.layers?.length>0&&e('ul',{className:'tab-layers','aria-label':'Trap and level check'},...r.layers.map((v,i)=>e('li',{key:i,className:v.tone},(v.tone==='against'?'Caution: ':'Supports: ')+v.text))),e('p',{className:'small muted'},'Chart available ',stamp(r.known_at),r.expires?' · Paper entry window ends '+stamp(r.expires):''),
   e('details',null,e('summary',null,'Why this setup'),e('ul',null,...(r.reasons||[]).map((v,i)=>e('li',{key:i},v))),
     r.holding&&e('p',null,r.holding),e('p',null,a.model?'Model '+a.model:a.status),
     (a.factors||[]).map(([name,score])=>e('p',{key:name},name+' '+value(score))),

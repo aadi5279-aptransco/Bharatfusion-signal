@@ -30,7 +30,7 @@
 .ai-sector-map .ahead {background:var(--heat-green)}
 .ai-sector-map .behind {background:var(--heat-red)}
 .ai-warning {border-left:3px solid #cc8830;padding:8px 12px}
-.ai-chart {height:320px;width:100%;min-width:0}
+.ai-chart {height:440px;width:100%;min-width:0}
 .ai-dashboard details {margin:12px 0}
 .ai-dashboard summary {cursor:pointer}
 .ai-dashboard a {color:var(--accent)}

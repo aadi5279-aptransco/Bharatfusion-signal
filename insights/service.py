@@ -6,6 +6,7 @@ from datetime import datetime,timedelta
 from zoneinfo import ZoneInfo
 import pandas as pd
 from insights.config import IST,ROOT,WATCHLIST,MAX_SYMBOLS,is_market_session
+from insights.exchange_calendar import closures
 from insights.db import Journal
 from insights import tab_evidence as te
 from insights.tab_integration import TabIntegration, next_day
@@ -19,6 +20,7 @@ from insights.orderflow import IndexOrderFlow
 from insights.europe_markets import EuropeMarkets
 from insights.qglp import QGLPResearch
 from insights.event_center import EventCenter
+from insights.gap_finder import GapFinder
 from insights.premarket_followthrough import PremarketFollowthrough,prior_session,completed_session
 from insights.liquidity_shortlist import LiquidityShortlist, key as liquidity_key
 from insights.brokers.dhan import DhanReadOnly,BrokerUnavailable
@@ -44,7 +46,8 @@ def _holiday_set():
     try:
         obj=json.loads(Path(p).read_text('utf-8'))
         if obj.get('year')!=datetime.now(IST).year or not isinstance(obj.get('holidays'),list):return None
-        return set(obj['holidays'])
+        # An incomplete file can add closures but can never reopen a published one.
+        return set(obj['holidays'])|closures(obj['year'])
     except (OSError,ValueError,TypeError):return None
 
 
@@ -100,6 +103,7 @@ class InsightsService:
         self.liquidity=LiquidityShortlist(self.broker,self.root,universe=self.nifty500)
         self.premarket_followthrough=PremarketFollowthrough(self,_holiday_set)
         self.event_center=EventCenter(self.root,self)
+        self.gap_finder=GapFinder(self.broker,self.root,_holiday_set)
         self._done=set();self._thread=None;self._stop=threading.Event()
         self._shortlist_date=None
         self._shortlist_finalized=False
@@ -517,7 +521,7 @@ class InsightsService:
                 quarter=te.fifteen_from_five(five,now)
                 charts=[te.chart(five.tail(320),'5m',item,now,cal),te.chart(quarter,'15m',item,now,cal)]
                 for pattern in te.patterns(charts):
-                    if pattern['pattern'] not in ('Opening Range Breakout','Inside Bar','Bull Flag','Bear Flag','Pennant'):continue
+                    if pattern['pattern'] not in ('Opening Range Breakout','Inside Bar','Bull Flag','Bear Flag','Bull Pennant','Bear Pennant'):continue
                     frame=five if pattern['timeframe']=='5m' else quarter
                     pick=te.pattern_plan(pattern,item,frame,now,vwap_filter=True)
                     if pick:
@@ -1598,6 +1602,7 @@ class InsightsService:
                 self._stop.wait(60)
         threading.Thread(target=context_worker,name='MarketContext',daemon=True).start()
         self.event_center.start()
+        self.gap_finder.start()
         self.premarket_followthrough.start()
         from insights.alpha.forward_lab import Forward
         import logging
@@ -1641,6 +1646,7 @@ class InsightsService:
     def stop(self):
         if getattr(self, "ai_dashboard", None) is not None:
             self.ai_dashboard.lab.cancel.set()
+        self.gap_finder.stop()
         self._stop.set()
         self.stock_scanner.cancel()
         self.positional_scanner.stop()

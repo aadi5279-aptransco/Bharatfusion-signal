@@ -2,6 +2,24 @@ import ResearchWorkbench,{request as researchRequest} from './research_workbench
 import MultiValidation from './multi_validation.js';
 import React,{useEffect,useState,useRef} from 'react';
 const e=React.createElement;
+const whole=n=>Number.isFinite(n)?n.toLocaleString('en-IN'):'—';
+const risk=n=>Number.isFinite(n)?(n>0?'+':n<0?'−':'')+Math.abs(n).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2})+' R':'—';
+const day=s=>new Date(s+'T00:00:00+05:30').toLocaleDateString('en-IN',{timeZone:'Asia/Kolkata',day:'numeric',month:'short',year:'numeric'});
+
+function PatternTests({tests}){
+ const [chart,setChart]=useState('daily');
+ if(!tests)return e(React.Fragment,null,e('h3',null,'Chart patterns on past data'),e('p',null,'No test record is installed, so no pattern can create entry levels.'));
+ const charts=[...new Set(tests.rows.map(r=>r.timeframe))],rows=tests.rows.filter(r=>r.timeframe===chart).sort((a,b)=>(b.expectancy_r??-9)-(a.expectancy_r??-9));
+ return e('section',{'aria-label':'Chart patterns on past data'},e('h3',null,'Chart patterns on past data'),
+  e('p',null,tests.enabled?whole(tests.enabled)+' of '+whole(tests.rows.length)+' tested pattern, side and chart combinations may create entry levels.':'No pattern passed every test, so entry levels are withheld. Patterns still appear on charts.'),
+  e('p',{className:'small muted'},whole(tests.stocks),' stocks · ',day(tests.tested_from),' to ',day(tests.tested_to),' · sealed check ',day(tests.holdout_from),' to ',day(tests.holdout_to),'. ',tests.costs,'. R is the amount risked between entry and stop.'),
+  e('label',null,'Chart ',e('select',{value:chart,onChange:ev=>setChart(ev.target.value)},charts.map(x=>e('option',{key:x,value:x},x)))),
+  e('div',{style:{overflowX:'auto'}},e('table',null,e('thead',null,e('tr',null,...['Pattern','Side','Trades','Won','Average after costs','Sealed-year trades','Sealed-year average','Decision'].map(x=>e('th',{key:x},x)))),
+   e('tbody',null,rows.map(r=>e('tr',{key:r.pattern+r.direction},e('td',null,r.pattern),e('td',null,r.direction),e('td',null,whole(r.trades)),
+    e('td',null,Number.isFinite(r.win_rate)?Math.round(100*r.win_rate)+'%':'—'),e('td',null,risk(r.expectancy_r)),e('td',null,whole(r.holdout_trades)),e('td',null,risk(r.holdout_expectancy_r)),
+    e('td',null,r.enabled?'Entry levels allowed':r.reasons.join('; '))))))));
+}
+
 export default function ModelHealth({data={}}){
  const [symbol,setSymbol]=useState('RELIANCE'),[days,setDays]=useState(7),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[datasets,setDatasets]=useState([]);
  const [endDate,setEndDate]=useState('');
@@ -35,6 +53,7 @@ export default function ModelHealth({data={}}){
   e('p',null,data.status||'Waiting for model health status…'),
   e('p',null,'Open Multi-stock validation to run a model experiment, inspect its results and track a frozen candidate.'),
   e('p',null,'Champion: ',data.champion||'None',' · Automatic training: ',data.automatic_training?'Enabled':'Disabled'),
+  e(PatternTests,{tests:data.pattern_tests}),
   e(MultiValidation,{request:researchRequest}),
   e('h3',null,'Save research history'),
   e('p',null,'Select one mapped stock. Saves up to 30 calendar days of completed 5-minute candles. This can run after market close; no training or orders are started.'),

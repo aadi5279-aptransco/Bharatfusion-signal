@@ -11,6 +11,9 @@ def _content_id(value):
     return isinstance(value, str) and len(value) == 64 and all(c in '0123456789abcdef' for c in value)
 
 
+PIECE=16384   # Bytes sent at a time. See tests/test_page_delivery.py for why.
+
+
 def create_app(service=None):
     from flask import Flask,request,jsonify,send_from_directory
     path=Path(__file__).resolve().parent.parent/'web'/'dist'
@@ -38,7 +41,8 @@ def create_app(service=None):
                              status='PAPER CHAMPION' if state['champion'] else 'FROZEN MODEL IN FORWARD OBSERVATION')
                 if not state['champion'] and state['latest_freeze']['code_hash']!=code_hash():
                     model['status']='MODEL VERSION CHANGED — RERUN EXPERIMENT'
-            return jsonify(**model,datasets=DatasetStore().inventory(),research_reports=WorkbenchStore().inventory())
+            from insights import pattern_policy
+            return jsonify(**model,datasets=DatasetStore().inventory(),research_reports=WorkbenchStore().inventory(),pattern_tests=pattern_policy.summary())
         except Exception:return jsonify(error='Research dataset inventory unavailable; inspect local storage'),503
 
     @app.post('/api/v1/market-insights/research/capture')
@@ -510,6 +514,10 @@ def create_app(service=None):
         response.headers['X-Content-Type-Options']='nosniff'
         response.headers['X-Frame-Options']='DENY'
         response.headers['Content-Security-Policy']="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; base-uri 'self'; object-src 'none'"
+        if response.is_sequence and not response.direct_passthrough:      # Files are already read in small blocks.
+            body=response.get_data()
+            if len(body)>PIECE:
+                response.response=[body[i:i+PIECE] for i in range(0,len(body),PIECE)]
         return response
 
     @app.post('/api/v1/market-insights/patterns/scan')
@@ -531,6 +539,10 @@ def create_app(service=None):
     @app.get('/api/v1/health')
     def health():return jsonify(service.health())
 
+    @app.get('/api/v1/market-insights/gap-finder')
+    def gap_finder():
+        return jsonify(service.gap_finder.view(datetime.now(IST)))
+
     @app.get('/api/v1/market-insights/<module>')
     def module(module):
         if module not in ('dashboard','pre-market','intraday','btst','btst-closing','index-options','fo-stocks','swing-trades','multibagger'):
@@ -547,6 +559,8 @@ def create_app(service=None):
                 ranked=dict(status='MODEL_EVIDENCE_UNAVAILABLE',model=None,items=[])
             items=[r for r in ranked['items'] if r.get('tab','intraday')==module]
             data=dict(data,model_opportunities=dict(ranked,items=items[:8] if module=='fo-stocks' else items))
+        if module=='btst-closing' and hasattr(service,'gap_finder'):
+            data=service.gap_finder.mark(data,datetime.now(IST))
         return jsonify(with_evidence(module,data))
 
     @app.get('/api/v1/market-insights/fii-stock-deals')

@@ -20,6 +20,8 @@ INDICES = (('Nifty 100','ind_nifty100list.csv',100),('Nifty Midcap 150','ind_nif
 
 
 class ProbeTransport(Transport):
+    pause_after = None       # Every acceptance check must reach Dhan itself.
+
     def __init__(self,folder,credentials,environment):
         if environment not in ('sandbox','live'):
             raise ValueError('Unknown Dhan environment')

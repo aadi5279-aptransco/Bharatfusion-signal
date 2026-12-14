@@ -191,3 +191,14 @@
 .tab-facts dt,.tab-facts small { color:var(--muted); font-size:.78rem; }
 .tab-facts dd { margin:0; overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
 .tab-facts small { display:block; }
+
+/* Trap, level and gap-up layers shown beside existing setups. */
+.tab-layers{margin:8px 0;padding:0;list-style:none;font-size:13px;line-height:1.5}
+.tab-layers li{padding-left:10px;border-left:3px solid var(--green);margin:4px 0}
+.tab-layers li.against{border-left-color:var(--red)}
+.gap-finder td .tab-layers{margin:6px 0 0}
+.gap-finder td:last-child{white-space:normal;min-width:260px}
+.gap-finder details{margin:12px 0}
+.gap-finder summary{cursor:pointer}
+.gap-finder li{line-height:1.5}
+.gap-finder .empty{min-height:70px}

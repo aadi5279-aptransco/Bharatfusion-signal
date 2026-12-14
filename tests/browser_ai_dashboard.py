@@ -14,6 +14,7 @@ from insights.api import create_app
 from insights.service import InsightsService
 from insights.ai_dashboard import market, company
 from insights.tests.test_ai_dashboard import history, quote
+from insights.tests.test_traps_levels import with_trap
 
 
 def run():
@@ -22,7 +23,7 @@ def run():
         app = create_app(svc)
         for name, result in {
             "watch": {"stocks":{"RELIANCE":quote("RELIANCE",1.9), "INFY":quote("INFY",-2.)},"as_of":"08-Dec-2026 09:45 IST"},
-            "history":history(), "constituents":{"RELIANCE":{"Industry":"Energy"}},
+            "history":with_trap(history()), "constituents":{"RELIANCE":{"Industry":"Energy"}},
             "indices":{"NIFTY 50":{"today":1,"week":0,"month":2}, "NIFTY IT":{"today":2,"week":3,"month":5}},
             "index_quote":{"last":100,"today":2.5,"as_of":"2026-12-08T09:45:00+05:30"},
         }.items():
@@ -53,6 +54,13 @@ def run():
                 view.get_by_role("button",name="RELIANCE",exact=True).click()
                 expect(view.get_by_role("img",name="Completed candlesticks for RELIANCE")).to_be_visible()
                 expect(view.locator(".ai-chart canvas").first).to_be_visible()
+                layer=view.get_by_role("region",name="Traps and key levels")
+                expect(layer.get_by_role("heading",name="Smart money traps")).to_be_visible()
+                expect(layer.get_by_role("cell",name="Bull trap",exact=True).first).to_be_visible()
+                expect(layer.get_by_role("cell",name="Resistance",exact=True).first).to_be_visible()
+                expect(layer.get_by_role("cell",name="Support",exact=True).first).to_be_visible()
+                for name in ("Bull and bear traps","Support and resistance"):
+                    box=view.get_by_label(name);expect(box).to_be_checked();box.uncheck();box.check()
                 view.get_by_text("Structure events and price zones").click()
                 view.get_by_role("button",name="Load company filings and research").click()
                 expect(view.get_by_text("Reported company context")).to_be_visible()

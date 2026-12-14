@@ -1,3 +1,4 @@
+import {when} from './format.js';
 import React,{useEffect,useState} from 'react';
 const e=React.createElement,fmt=v=>v==null?'—':Number(v).toLocaleString('en-IN',{maximumFractionDigits:2});
 export default function QGLPPanel(){
@@ -18,7 +19,7 @@ export default function QGLPPanel(){
  e('p',{className:'small muted'},'Use percentages as 15 (not 0.15), market cap and cumulative three-year cash flow/profit in ₹ crore. CFO and profit must cover the same three financial years. Save Excel as CSV UTF-8. Import only rows with the financial period entered above; blanks remain unverified.'),
  error||data.error?e('p',{role:'alert'},error||data.error):null,
  e('p',null,data.status||'Loading…',' · Qualified ',data.qualified??0,' / ',data.count??0),
- data.source?e('p',null,'Source: ',data.source,' · Export: ',data.asof,' · Period end: ',data.period_end):null,
+ data.source?e('p',null,'Source: ',data.source,' · Export: ',when(data.asof),' · Period end: ',data.period_end):null,
  e('p',{className:'small muted'},'Filters: cap ₹500–15,000 crore; ROCE ≥15%; sales/profit growth ≥15%; debt/equity ≤0.7; promoter ≥40%; pledge ≤10%; positive P/E and 3-year profit; cash conversion ≥0.7. All scoring inputs required.'),
  e('label',null,'Show ',e('select',{value:filter,onChange:ev=>{setFilter(ev.target.value);setPage(0)}},...['ALL','QUALIFIED','REJECTED','UNVERIFIED','UNSUPPORTED SECTOR','STALE'].map(x=>e('option',{key:x,value:x},x)))),
  e('div',{className:'tablewrap'},e('table',{className:'research-table'},
