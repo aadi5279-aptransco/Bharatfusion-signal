@@ -214,4 +214,20 @@
 .triple-key{margin-right:16px;white-space:nowrap}
 .triple-key i{display:inline-block;width:18px;height:3px;margin-right:6px;vertical-align:middle}
 .triple-ema table[aria-label="Triple EMA running"] td:nth-child(n+8),.triple-ema table[aria-label="Triple EMA finished"] td:nth-child(n+6){white-space:normal;min-width:118px}
+.option-retest h4{margin:22px 0 8px;font-size:15px}
+.option-retest .empty{min-height:64px;padding:14px}
+.option-retest details{margin:14px 0}
+.option-retest summary{cursor:pointer}
+.option-retest li{line-height:1.6}
+.retest-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,380px),1fr));gap:14px}
+.retest-card{border:1px solid var(--line);border-left:4px solid #159879;border-radius:10px;padding:14px;background:var(--panel2);min-width:0}
+.retest-card.down{border-left-color:#dd5265}
+.retest-card header{display:flex;justify-content:space-between;gap:10px;align-items:baseline;flex-wrap:wrap;font-size:17px}
+.retest-card dl{display:grid;grid-template-columns:repeat(auto-fit,minmax(92px,1fr));gap:10px;margin:12px 0}
+.retest-card dt{font-size:12px;color:var(--muted)}
+.retest-card dd{margin:2px 0 0;font-weight:700;font-size:16px;font-variant-numeric:tabular-nums}
+.retest-card p{margin:8px 0}
+.retest-state{font-size:12px;color:var(--muted)}
+.retest-state.new{color:var(--accent);font-weight:700}
+.retest-notes{margin:8px 0;padding-left:18px}
 .triple-more{margin:10px 0 0;padding:7px 14px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);color:var(--accent);font:inherit;font-size:13px;cursor:pointer}

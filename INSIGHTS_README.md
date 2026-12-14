@@ -46,6 +46,21 @@ These sit beside the existing strategies. They add a note or a section and never
 - **Repeat the study:** prices, the frozen model and results are in `%USERPROFILE%\.bharatsignal-insights\research\gap_study`.
 - **Code and tests:** `insights/gap_finder.py`, `insights/gap_rule.py`, `insights/gap_study.py`, `insights/tests/test_gap_finder.py`, `insights/tests/test_gap_study.py`, `tests/browser_gap_layers.py`.
 
+## Breakout and retest option signals, added on 14 December 2026
+
+They are at the top of **Index Options** (with **Crude Oil**) and **F&O Stocks**. They have their own files and threads. The older option strategies stay below and keep their rules.
+
+- **Order of events:** price closes beyond support or resistance, comes back to it, holds, and a 15-minute candle closes in the breakout's direction. Only then a signal names the at-the-money CE or PE with its price, stop and two targets.
+- **Trap check:** a breakout that closes back inside within three candles is listed as a trap. The other side is traded only after its own retest.
+- **Levels:** previous day, five days, first 30 minutes, and prices where the market turned at least three times in about a month.
+- **Coverage:** NIFTY, BANKNIFTY, SENSEX, FINNIFTY and MIDCPNIFTY (entries until 14:30), Crude Oil futures on MCX (9:00 to 23:30, entries until 22:15), and the 120 most traded NSE shares with options, chosen again each week. Options of less traded shares cost more to buy and sell, and they were not tested. A share signal is not given when NIFTY moves the other way on the day or price is on the wrong side of the share's VWAP.
+- **Option choice:** the strike nearest to the live price. Index and crude options use the nearest expiry that is not today; share options at least four days to expiry. The entry is the live ask. Stop and targets are estimated from the option's own volatility; the underlying's levels decide.
+- **Load:** six small requests every five minutes, and one for each share after each 15-minute candle between market cycles. Open signals get live prices in one request every 45 seconds.
+- **Crude Oil limits:** Dhan has no history for expired crude options, and its futures history covers only about four months, so the crude result rests on few trades.
+- **Repaired on the way:** index options carry another number in Dhan's contract file than in its price feed. The old lookup failed for every index, so the older ATM premium strategy could never show a setup.
+- **Result on past data:** in the last year, buying the named index options returned −0.69% of the price paid per trade after costs (likely range −2.80 to +1.43, 40% made money, 1,449 trades), and share options −0.50% (−2.33 to +1.33, 43%, 870 trades). Before costs the underlying itself moved +0.07 and +0.06 times the stop distance on average. The signals are for study, not a proven way to make money.
+- **Code and tests:** `insights/strategies/break_retest.py`, `insights/option_retest_finder.py`, `insights/option_math.py`, `insights/option_retest_results.py`, `insights/retest_study.py`, `insights/tests/test_break_retest.py`, `insights/tests/test_option_retest_finder.py`, `tests/browser_option_retest.py`.
+
 ## Triple EMA swing strategy, added on 14 December 2026
 
 It is at the top of **Swing Trades** and follows the owner's document (30, 50 and 100 EMA). It has its own files and never changes the other swing strategies.

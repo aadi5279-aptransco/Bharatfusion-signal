@@ -22,6 +22,7 @@ from insights.qglp import QGLPResearch
 from insights.event_center import EventCenter
 from insights.gap_finder import GapFinder
 from insights.triple_ema_finder import TripleEma
+from insights.option_retest_finder import OptionRetest
 from insights.premarket_followthrough import PremarketFollowthrough,prior_session,completed_session
 from insights.liquidity_shortlist import LiquidityShortlist, key as liquidity_key
 from insights.brokers.dhan import DhanReadOnly,BrokerUnavailable
@@ -106,6 +107,7 @@ class InsightsService:
         self.event_center=EventCenter(self.root,self)
         self.gap_finder=GapFinder(self.broker,self.root,_holiday_set)
         self.triple_ema=TripleEma(self.broker,self.root,_holiday_set,busy=self._job_lock.locked)
+        self.option_retest=OptionRetest(self.broker,self.root,_holiday_set,busy=self._job_lock.locked,notify=self.event_center.publish)
         self._done=set();self._thread=None;self._stop=threading.Event()
         self._shortlist_date=None
         self._shortlist_finalized=False
@@ -1606,6 +1608,7 @@ class InsightsService:
         self.event_center.start()
         self.gap_finder.start()
         self.triple_ema.start()
+        self.option_retest.start()
         self.premarket_followthrough.start()
         from insights.alpha.forward_lab import Forward
         import logging
@@ -1651,6 +1654,7 @@ class InsightsService:
             self.ai_dashboard.lab.cancel.set()
         self.gap_finder.stop()
         self.triple_ema.stop()
+        self.option_retest.stop()
         self._stop.set()
         self.stock_scanner.cancel()
         self.positional_scanner.stop()

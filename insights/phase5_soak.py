@@ -30,7 +30,7 @@ import pandas as pd
 
 from insights.config import IST, ROOT
 from insights.data_layer.history import chunk_key
-from insights.data_layer.transport import LIMITS, Bucket, Transport
+from insights.data_layer.transport import LIMITS, Bucket, DataError, Transport
 from insights.phase5_corpus import open_cache
 
 LATENCY=.12             # Assumed round trip per request, in simulated seconds.
@@ -38,7 +38,7 @@ TICK=20                 # The production scheduler wakes every twenty seconds.
 PAGES=('dashboard','pre-market','intraday','btst','btst-closing','index-options','fo-stocks','swing-trades','multibagger',
        'track-record','backtests','status','readiness','model-health','scanner','positional','premarket-followthrough',
        'event-calendar','notifications','qglp','index-orderflow','fii-holdings','fii-stock-deals','participant-positioning',
-       'analyse/choices','gap-finder','triple-ema')
+       'analyse/choices','gap-finder','triple-ema','option-retest?tab=index','option-retest?tab=stocks')
 JOBS=('scan_premarket','dashboard','refresh_liquidity','scan_intraday','scan_fo','scan_swing_shortlist','scan_index_options',
       'scan_btst','scan_btst_closing','reconcile_outcomes','scan_longterm')
 
@@ -174,6 +174,15 @@ class Market:
             return self.chunks[key]
 
     def candles(self, path, body):
+        first,last=date.fromisoformat(body['fromDate'][:10]),date.fromisoformat(body['toDate'][:10])-timedelta(days=1)
+        if path=='/charts/intraday' and first.strftime('%Y-%m')<last.strftime('%Y-%m'):
+            # The application saves calendar months. A longer request is put together from them.
+            parts=[]
+            while first<=last:
+                after=(first.replace(day=1)+timedelta(days=32)).replace(day=1)
+                parts.append(self.candles(path,dict(body,fromDate=first.isoformat(),toDate=min(after,last+timedelta(days=1)).isoformat())));first=after
+            parts=[p for p in parts if p]
+            return {k:[v for p in parts for v in p[k]] for k in set(parts[0]).intersection(*parts)} if parts else None
         month=body['fromDate'][:7]
         found=None
         for oi in (body.get('oi',False),True):
@@ -405,7 +414,7 @@ def simulate(day, *, begin='08:00', end='15:56', faults=(), cache=None, progress
         appointments=sorted((at(k),k,f) for k,f in (at_times or {}).items())
         seen={}
         finish,next_visit,next_memory=at(end),at(begin)+timedelta(minutes=10),at(begin)
-        ticks_run=0
+        ticks_run=0;scanned=dict(checked=0,refused=0,longest_seconds=0.)
         try:
             while clock.now()<finish:
                 now=clock.now()
@@ -423,6 +432,14 @@ def simulate(day, *, begin='08:00', end='15:56', faults=(), cache=None, progress
                     problems.append(dict(at=now.strftime('%H:%M'),source='job',error=svc._last_error[:200]))
                 ticks_run+=1
                 behind.append((now.strftime('%H:%M'),(clock.now()-now).total_seconds()))
+                # The breakout and retest scanner normally has its own threads. Here it runs after the market work, one request
+                # at a time, so the next cycle waits for all of it. The real app is never slower than this.
+                for part in (lambda: svc.option_retest.main(clock.now()),lambda: svc.option_retest.shares(clock.now(),clock.now)):
+                    t=clock.elapsed()
+                    try: scanned['checked']+=part()
+                    except DataError: scanned['refused']+=1
+                    except Exception as exc: problems.append(dict(at=now.strftime('%H:%M'),source='option-retest',error=f'{type(exc).__name__}: {exc}'[:200]))
+                    scanned['longest_seconds']=max(scanned['longest_seconds'],round(clock.elapsed()-t,1))
                 if clock.now()>=next_memory:
                     gc.collect()
                     memory.append(dict(at=clock.now().strftime('%H:%M'),mb=round(resident_mb(),1),threads=threading.active_count()))
@@ -444,11 +461,11 @@ def simulate(day, *, begin='08:00', end='15:56', faults=(), cache=None, progress
             ingest=len(program.registry.records(('INGEST',)))
         finally:
             server.shutdown();host.join();server.server_close()
-            svc.stop()
+            scanned['signals']=len(svc.option_retest.records);svc.stop()
             legacy._MASTER=None
     repeated=[f'{n} {s} ×{c}' for (n,s),c in ran.items() if c>1]
     out.update(ticks=ticks_run,jobs={n:sum(c for (k,_),c in ran.items() if k==n) for n in JOBS},repeated_jobs=repeated,problems=problems,
-               scheduler_status=dict(statuses),memory=memory,
+               scheduler_status=dict(statuses),option_retest=scanned,memory=memory,
                job_seconds={k:dict(median=percentile(v,.5),longest=round(max(v),1)) for k,v in slow.items() if v},
                longest_cycle_seconds=round(max((s for t,s in behind if '09:15'<=t<'15:30'),default=0),1),
                longest_cycle_outside_market_seconds=round(max((s for t,s in behind if not '09:15'<=t<'15:30'),default=0),1),

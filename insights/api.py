@@ -555,6 +555,20 @@ def create_app(service=None):
         data=service.triple_ema.chart(segment,number,name)
         return jsonify(data) if data else (jsonify(error='No saved candles for this chart yet'),404)
 
+    @app.get('/api/v1/market-insights/option-retest')
+    def option_retest():
+        tab=request.args.get('tab','index')
+        if tab not in ('index','stocks'):return jsonify(error='Choose index or stocks'),400
+        return jsonify(service.option_retest.view(tab,datetime.now(IST)))
+
+    @app.get('/api/v1/market-insights/option-retest/chart')
+    def option_retest_chart():
+        segment,number=(request.args.get(k,'') for k in ('segment','id'))
+        if segment not in ('NSE_EQ','IDX_I','MCX_COMM') or not number.isascii() or not number.isdigit() or len(number)>10:
+            return jsonify(error='Choose a name from the breakout and retest tables'),400
+        data=service.option_retest.chart(segment,number,datetime.now(IST))
+        return jsonify(data) if data else (jsonify(error='No candles for this chart yet'),404)
+
     @app.get('/api/v1/market-insights/<module>')
     def module(module):
         if module not in ('dashboard','pre-market','intraday','btst','btst-closing','index-options','fo-stocks','swing-trades','multibagger'):

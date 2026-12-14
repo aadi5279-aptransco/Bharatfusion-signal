@@ -73,6 +73,21 @@ class MarketTests(unittest.TestCase):
         later = market.send('POST', '/charts/intraday', self.body, {})
         self.assertEqual(len(later['timestamp'])-len(got['timestamp']), 6)
 
+    def test_a_request_over_two_months_is_put_together_from_both(self):
+        market = self.market()
+        alone = market.candles('/charts/intraday', self.body)
+        asked = []
+        real = market.read
+        def read(key):
+            asked.append(key)
+            return real(key)
+        market.read = read
+        first = datetime.fromisoformat(self.body['fromDate']).replace(day=1)-timedelta(days=3)
+        joined = market.candles('/charts/intraday', dict(self.body, fromDate=first.strftime('%Y-%m-%d')))
+        self.assertEqual(joined['timestamp'], alone['timestamp'])
+        self.assertEqual(joined['close'], alone['close'])
+        self.assertGreaterEqual(len(set(asked)), 2)
+
     def test_prices_come_only_from_finished_candles(self):
         rows, _ = self.market().price('1', 'NSE_EQ', 'EQUITY')
         self.assertEqual(rows[-1][0].strftime('%H:%M'), '09:55')

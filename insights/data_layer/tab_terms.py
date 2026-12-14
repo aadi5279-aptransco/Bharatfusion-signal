@@ -11,6 +11,9 @@ def tick_rupees(paise):
         return None
 
 
+# Dhan's contract file gives indices another number than its price feed does, so index options are matched by name.
+INDEX_NAMES={'13':'NIFTY','25':'BANKNIFTY','51':'SENSEX','27':'FINNIFTY','442':'MIDCPNIFTY'}
+
 def contract_terms(master,item,sid,expiry,strike,side):
     columns={'SECURITY_ID','SM_EXPIRY_DATE','UNDERLYING_SECURITY_ID','EXCH_ID','INSTRUMENT','OPTION_TYPE','STRIKE_PRICE','LOT_SIZE','TICK_SIZE'}
     if master is None or not columns<=set(master):return {}
@@ -21,7 +24,9 @@ def contract_terms(master,item,sid,expiry,strike,side):
     r=rows.iloc[0]
     try:
         lot=float(r.LOT_SIZE)
-        if (str(r.UNDERLYING_SECURITY_ID).removesuffix('.0')!=str(item['id']) or
+        name=INDEX_NAMES.get(str(item['id'])) if item.get('kind')=='index' else None
+        same=str(r.UNDERLYING_SECURITY_ID).removesuffix('.0')==str(item['id']) or (name is not None and str(r.get('UNDERLYING_SYMBOL','')).upper()==name)
+        if (not same or
             str(pd.Timestamp(r.SM_EXPIRY_DATE).date())!=str(expiry) or r.OPTION_TYPE!=side or
             float(r.STRIKE_PRICE)!=float(strike) or not isfinite(lot) or lot<1 or not lot.is_integer()):
             return {}
