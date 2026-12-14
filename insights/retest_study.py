@@ -154,9 +154,12 @@ def expiry(sid, day, sessions):
     return d,1
 
 
-def premium(trade, ask, sessions):
-    """Entry and exit prices of the real at-the-money option for one trade, or the reason it cannot be read."""
-    day=trade['at'].date();end,code=expiry(trade['id'],day,sessions);kind='CALL' if trade['side']=='BUY' else 'PUT'
+def premium(trade, ask, sessions, pick=None):
+    """Entry and exit prices of the real at-the-money option for one trade, or the reason it cannot be read.
+
+    `pick` names another contract than the app's own choice, as (expiry date, number counted from the nearest one).
+    """
+    day=trade['at'].date();end,code=pick or expiry(trade['id'],day,sessions);kind='CALL' if trade['side']=='BUY' else 'PUT'
     got=[];strike=None;before=trade['at']-pd.Timedelta(minutes=5);need=[trade['at'],*trade['exits']]
     for step in STEPS if trade['kind']=='INDEX' else STEPS[:7]:
         f=ask(trade,day,code,step,kind)
@@ -180,10 +183,10 @@ def rolling(wire, patient):
     """Reads one day of one strike distance, remembering what it has read."""
     seen={}
     def ask(t,day,code,step,kind):
-        key=(t['id'],day,code,step,kind)
+        flag=t.get('flag') or ('WEEK' if t['id'] in WEEKLY else 'MONTH');key=(t['id'],day,flag,code,step,kind)
         if key not in seen:
             index=t['kind']=='INDEX'
-            body=dict(exchangeSegment='BSE_FNO' if t['id']=='51' else 'NSE_FNO',interval='5',securityId=t['id'],instrument='OPTIDX' if index else 'OPTSTK',expiryFlag='WEEK' if t['id'] in WEEKLY else 'MONTH',
+            body=dict(exchangeSegment='BSE_FNO' if t['id']=='51' else 'NSE_FNO',interval='5',securityId=t['id'],instrument='OPTIDX' if index else 'OPTSTK',expiryFlag=flag,
                       expiryCode=str(code),strike=step,drvOptionType=kind,requiredData=['open','high','low','close','iv','volume','strike','spot'],fromDate=day.isoformat(),toDate=(day+timedelta(days=1)).isoformat())
             def call():
                 try: return wire.request('POST','/charts/rollingoption',body)

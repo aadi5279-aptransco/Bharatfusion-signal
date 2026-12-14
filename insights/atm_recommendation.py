@@ -52,7 +52,7 @@ def _direction(bias,five,now):
 
 
 def evaluate(chain,expiry,underlying,now,calendar,bias="UNAVAILABLE",
-             five=None,requested_side=None):
+             five=None,requested_side=None,is_open=None):
     """Return strike details even when no directional trade scenario qualifies."""
     t=pd.Timestamp(now)
     empty=dict(status="UNAVAILABLE",direction=None,signal_source=None,
@@ -127,7 +127,7 @@ def evaluate(chain,expiry,underlying,now,calendar,bias="UNAVAILABLE",
     levels=dict(entry=round(ask,2),sl=round(ask-risk,2),
                 t1=round(ask+1.5*risk,2),
                 t2=round(ask+2.5*risk,2),rr=1.5)
-    session=is_market_session(t,calendar)
+    session=is_market_session(t,calendar) if is_open is None else is_open
     status=("HYPOTHETICAL ATM PREMIUM SCENARIO — QUOTE AGE UNVERIFIED"
             if session else
             "HISTORICAL ATM PREMIUM SCENARIO — MARKET CLOSED")

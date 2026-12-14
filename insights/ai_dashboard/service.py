@@ -1,9 +1,12 @@
 """Public Market Lab views, isolated from the Dhan scheduler and the trading journal."""
 from concurrent.futures import ThreadPoolExecutor
+import logging
 
-from . import analysis, company, market, traps, universe
+from . import analysis, company, market, signals, traps, universe
 from .cache import Cache
 from .lab import SwingLab
+
+log = logging.getLogger(__name__)
 
 
 class Dashboard:
@@ -107,6 +110,16 @@ class Dashboard:
                     out["signals"] = analysis.intraday_signals(df, daily, idx)
             except (ValueError, market.SourceError) as exc:
                 out["strategy_note"] = str(exc)
+            share = ticker not in market.INDICES
+            try:
+                nifty = self.fresh_history("NIFTY", tf) if share and tf in signals.DAY else None
+            except market.SourceError:
+                nifty = None
+            try:
+                out["calls"] = signals.read(df, tf, share, nifty)
+            except Exception as exc:                          # The chart itself must stay readable.
+                log.warning("Chart signals failed (%s)", type(exc).__name__)
+                out["calls"] = signals.empty(tf, share, "Signals could not be worked out for this chart.")
             return out
         data, stamp, issue = self.cache.load(("chart", ticker, tf, strategy, mode), 900 if tf == "1d" else 45, build, partial_ttl=25)
         return {**data, "fetched": stamp, "warning": issue}

@@ -22,6 +22,8 @@ def run():
         svc.tab_integration.prepare('intraday',issued,NOW,set(),{})
         svc.analyse=lambda symbol,now,expiry:dict(symbol=symbol,evidence_rows=[issued['tab_evidence']],
                 model_identity='NSE_EQ:2885',charts=[],candles=[])
+        svc.analyse_renko=lambda symbol,now,expiry,box:dict(symbol=symbol,box=5.,usual=5.,choices=[5.],bricks=[dict(time=1795059000,minute=1795059000,open=100.,close=105.,low=100.,high=105.)],
+                levels=[],previous=[],last=105.,trend='Up',run=1,reverses_at=95.,sessions=1,asof='2026-11-20T10:00:00+05:30',live=False)
         svc.analyse_choices=lambda *a,**kw:dict(indices=[],gainers=[],losers=[],fno_symbols=[],coverage=0,universe=0)
         svc.stock_scanner._write('snapshot',dict(rows=[dict(symbol='RELIANCE',company='Reliance',key='NSE_EQ:2885',
             exchange='NSE',security_id='2885',asof='2026-11-20',price=100,fno=True,evidence_version=1,

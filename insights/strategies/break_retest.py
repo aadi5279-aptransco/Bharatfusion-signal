@@ -282,11 +282,12 @@ def against(r, fast, j, market):
     return out
 
 
-def trades(slow, fast, k, tested=None, final=True, market=None):
+def trades(slow, fast, k, tested=None, final=True, market=None, also=None):
     """The session's signals that could really be taken: before the entry cut-off, and one open trade for each chart at a time.
 
     `slow` holds the fifteen-minute candles that give the signals, `fast` the five-minute candles that follow them.
     With `market` (the NIFTY chart, for shares) a signal against the market or the share's VWAP is marked `skip` and not taken.
+    `also` may name further reasons, as a function of the signal, the fast chart and the candle that gave it.
     """
     kept,lines=day(slow,k,tested);out=[];free=-1
     day_of=np.flatnonzero(fast.days==slow.days[k])
@@ -300,7 +301,7 @@ def trades(slow, fast, k, tested=None, final=True, market=None):
         if i<free or i==s: continue
         if fast.minute[i-1]!=ready-fast.session.step: continue
         if market is not None:
-            why=against(r,fast,i-1,market)
+            why=against(r,fast,i-1,market)+(also(r,fast,i-1) if also else [])
             if why: out.append(dict(r,ready=ready,skip=why,fill=None,trade=None));continue
         if i>=e or fast.minute[i]!=ready:
             if not final and i>=e: out.append(dict(r,ready=ready,fill=None,trade=None));free=e+1     # The next candle has not traded yet.

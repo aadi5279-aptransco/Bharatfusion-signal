@@ -7,7 +7,7 @@ import IndexPremium from './index_premium';
 import UniverseCoverage from './universe';
 import React, {useEffect,useMemo,useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
-import {createChart, createSeriesMarkers, CandlestickSeries, HistogramSeries} from 'lightweight-charts';
+import {createChart, createSeriesMarkers, CandlestickSeries} from 'lightweight-charts';
 import './styles.css';
 import ScannerPanel from './scanner.js';
 import PositionalPanel from './positional.js';
@@ -21,6 +21,8 @@ import {NotificationCenter} from './event_center.js';
 import GapFinder from './gap_finder.jsx';
 import TripleEma from './triple_ema.jsx';
 import OptionRetest from './option_retest.jsx';
+import OiLadder from './oi_ladder.jsx';
+import Renko from './renko.jsx';
 const AiDashboard=React.lazy(()=>import('./ai_dashboard.jsx'));
 const e=React.createElement;
 const RISK='Rule-based analytics, not investment advice. Entries and targets are not guaranteed. Trading carries risk of loss. No orders are placed.';
@@ -88,26 +90,6 @@ function PriceChart({candles=[],fib=null,chartEvidence=null,plan=null}){
   return()=>{obs.disconnect();chart.remove();};
  },[candles,fib,chartEvidence,plan]);
  return candles.length?e('div',{className:'chart',ref}):e('p',{className:'muted'},'Price candles not available from Dhan.');
-}
-function OiChart({strikes=[]}){
- const ref=useRef(null);
- useEffect(()=>{
-  if(!ref.current||!strikes.length)return;
-  const width=ref.current.clientWidth||640;
-  const chart=createChart(ref.current,{width,height:300,layout:{background:{color:getComputedStyle(ref.current).getPropertyValue('--panel').trim()||'#111d30'},textColor:getComputedStyle(ref.current).getPropertyValue('--muted').trim()||'#9da9bd'},grid:{vertLines:{visible:false},horzLines:{color:'#233349'}},rightPriceScale:{borderVisible:false}});
-  // Lightweight Charts' required time axis is mapped to each ordered strike. Labels display strike prices.
-  const origin=1577836800;const ts=(i)=>origin+i*86400;
-  const call=chart.addSeries(HistogramSeries,{color:'#ef6576',priceFormat:{type:'volume'},priceScaleId:'right'});
-  const put=chart.addSeries(HistogramSeries,{color:'#41cba5',priceFormat:{type:'volume'},priceScaleId:'right'});
-  call.setData(strikes.map((s,i)=>({time:ts(i),value:Number(s.ce_oi)||0})));
-  put.setData(strikes.map((s,i)=>({time:ts(i)+43200,value:Number(s.pe_oi)||0})));
-  chart.timeScale().applyOptions({tickMarkFormatter:(time)=>{
-   const ix=Math.floor((Number(time)-origin)/86400);return strikes[ix]?.strike?.toLocaleString('en-IN')||'';}});
-  chart.timeScale().fitContent();
-  const obs=new ResizeObserver(()=>chart.applyOptions({width:ref.current?.clientWidth||width}));obs.observe(ref.current);
-  return()=>{obs.disconnect();chart.remove();};
- },[strikes]);
- return e('div',null,e('div',{className:'legend'},e('span',null,'● Call OI'),e('span',null,'● Put OI'),e('small',{className:'muted'},'X axis: mapped strike levels')),e('div',{ref,className:'chart'}));
 }
 function ParticipantRings({report}){
  const rows=[['FII','FII','Outer'],['PRO','Pro','Middle'],['CLIENT','Retail / Client','Inner']];
@@ -268,7 +250,7 @@ function AnalyseChooser({onSelect,busy}){
     e('p',{className:'small muted'},'Dhan quote coverage ',choices.coverage,'/',choices.universe,
        ' · ',when(choices.asof),' · ',choices.stale?'Market closed / stale snapshot':'Trading session'),
     e('div',{className:'analyse-selection-grid'},
-      group('Mapped indices',choices.indices),
+      group('Indices and Crude Oil',choices.indices),
       group('Top 20 gainers',choices.gainers),
       group('Top 20 losers',choices.losers))):null,
   e('p',{className:'small muted'},
@@ -355,6 +337,7 @@ function Analyse({data,onSearch,busy}){
    e('button',{type:'submit',disabled:busy},busy?'Analysing…':'Analyse stock / ATM option')),
   data.error?e(Notice,{warning:true},data.error):null,
   data.symbol?e(AnalyseEvidence,{data}):null,
+  data.symbol?e(Section,{title:`Renko chart · 1 minute · ${data.symbol}`},e(Renko,{symbol:data.symbol,expiry:data.expiry})):null,
   data.symbol&&!m?e(Section,{title:'Cash or index price chart'},e(PriceChart,{candles:data.candles||[],chartEvidence:data.charts?.[0],plan:data.entry_plan})):null,
   m?e(React.Fragment,null,
     e('div',{className:'tile-grid'},e(Tile,{title:'OPEN-INTEREST PCR',value:m.pcr}),e(Tile,{title:'MAX PAIN',value:m.max_pain}),e(Tile,{title:'OI SUPPORT',value:m.oi_support}),e(Tile,{title:'OI RESISTANCE',value:m.oi_resistance})),
@@ -367,7 +350,7 @@ function Analyse({data,onSearch,busy}){
         data.market_depth?.bid_ask_ratio!=null?' · Resting bid/ask ratio '+data.market_depth.bid_ask_ratio:''),
       e('p',{className:'small muted'},'OI changes and order-book quantities are positioning/liquidity proxies, not evidence of executed order flow.')),
     e(Section,{title:`Completed 5-minute price candles · ${data.symbol}`},e(PriceChart,{candles:data.candles||[],chartEvidence:data.charts?.[0],plan:data.entry_plan})),
-    e('div',{className:'split'},e(Section,{title:`Option-chain OI · ${data.symbol} · ${data.expiry}`},e(OiChart,{strikes:m.strikes})),
+    e('div',{className:'split'},e(Section,{title:`Option-chain OI · ${data.symbol} · ${data.expiry}`},e(OiLadder,{strikes:m.strikes,spot:data.spot})),
      e(Section,{title:'Legacy OI-gated premium scenario'},e('p',null,`Rule-based tilt: ${data.bias||'Undetermined'}`),e('p',{className:'muted'},data.note),e('p',null,`Call OI Δ: ${m.call_change?.toLocaleString('en-IN')} · Put OI Δ: ${m.put_change?.toLocaleString('en-IN')}`),e(Notice,{warning:true},m.iv_percentile_note),e(Signals,{items:data.plan?[data.plan]:[],empty:'No validated entry/target/stop plan for this option chain.'}))))
    :data.symbol?e(Notice,null,'Optional option-chain unavailable. Underlying price research remains shown above.'):
      e(Notice,null,'Choose a mapped index or mover, or search a Dhan instrument. Quotes are retrieved only on request.'));

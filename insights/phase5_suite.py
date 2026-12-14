@@ -10,7 +10,7 @@ import unittest
 
 PROJECT=Path(__file__).resolve().parents[1]
 GROUPS={'insights':'insights/tests','patterns':'patterns/tests','core':'tests'}
-UI=('browser_phase5_states','browser_phase4_tabs','browser_ai_dashboard','browser_gap_layers','browser_triple_ema','browser_option_retest','browser_price_review')
+UI=('browser_phase5_states','browser_phase4_tabs','browser_ai_dashboard','browser_gap_layers','browser_triple_ema','browser_option_retest','browser_chart_signals','browser_price_review')
 
 
 def run_child(group):

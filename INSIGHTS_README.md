@@ -17,7 +17,7 @@ The UI polls `/api/v1` for cached results. Scheduled scans run at/after **09:20*
 ## Tabs
 
 - **Dashboard:** NIFTY/SENSEX rule score: EMA20/50/200, ADX, VWAP and 20-candle structure. India VIX and FII/DII are explicitly unavailable unless separately licensed. Sector change and strength relative to NIFTY, computed from Dhan sector-index candles.
-- **Analyse:** Search by exact Dhan-mapped symbol, or `NIFTY 25000 CE`. Select expiry (optional). PCR, max pain, OI support/resistance, OI changes and strike OI chart derive from the licensed Dhan option-chain response. Historical IV percentile is unavailable without stored IV history. Option premium plan is a **research scenario**, with quote-age warnings.
+- **Analyse:** Search by exact Dhan-mapped symbol, or `NIFTY 25000 CE`. Select expiry (optional). PCR, max pain, OI support/resistance, OI changes and strike OI chart derive from the licensed Dhan option-chain response. Crude Oil, the Renko chart and the open-interest chart are described below. Historical IV percentile is unavailable without stored IV history. Option premium plan is a **research scenario**, with quote-age warnings.
 - **Intraday:** Scheduled at 10:00 IST, 5-minute ORB + VWAP + relative volume + ADX + NIFTY and sector strength. Requires sector map and completed candles. Outputs underlying cash entry, stop, T1, T2. Backtest unvalidated means **research only**.
 - **BTST:** Gap-up finder at 14:50 IST (below). The strict scan is scheduled at 15:00 IST. No signal if licensed delivery %, prior 20-session matched-time 15:00 volume, or sector history is absent.
 - **Index Options:** NIFTY, BANKNIFTY, SENSEX CE/PE determined from index direction and OI. Premium levels are hypothetical until premium history and freshness are validated; expiry-day/high-IV warnings are shown. NSE and BSE indices require correctly mapped Dhan security IDs and segments.
@@ -59,7 +59,56 @@ They are at the top of **Index Options** (with **Crude Oil**) and **F&O Stocks**
 - **Crude Oil limits:** Dhan has no history for expired crude options, and its futures history covers only about four months, so the crude result rests on few trades.
 - **Repaired on the way:** index options carry another number in Dhan's contract file than in its price feed. The old lookup failed for every index, so the older ATM premium strategy could never show a setup.
 - **Result on past data:** in the last year, buying the named index options returned −0.69% of the price paid per trade after costs (likely range −2.80 to +1.43, 40% made money, 1,449 trades), and share options −0.50% (−2.33 to +1.33, 43%, 870 trades). Before costs the underlying itself moved +0.07 and +0.06 times the stop distance on average. The signals are for study, not a proven way to make money.
+- **Does a nearer expiry lose less?** Tested on January 2024 to November 2025, with the decision written down before any price was read. Index options with 8 or more days left returned −1.00% per trade after costs (−2.39 to +0.38, 1,067 trades), those with up to 7 days −0.80% (−3.46 to +1.86, 1,037 trades). On the 661 signals that had both, the difference was not dependable. Nothing was changed. About a quarter of the far options had no usable price at that moment.
 - **Code and tests:** `insights/strategies/break_retest.py`, `insights/option_retest_finder.py`, `insights/option_math.py`, `insights/option_retest_results.py`, `insights/retest_study.py`, `insights/tests/test_break_retest.py`, `insights/tests/test_option_retest_finder.py`, `tests/browser_option_retest.py`.
+
+## Analyse tab: Crude Oil, Renko and open interest, added on 14 December 2026
+
+- **Crude Oil:** in the list with the indices. Pick an option expiry and the page uses the MCX future behind those options. Dhan names one price for every crude expiry, so the price comes from that future instead. Crude follows its own hours (9:00 to 23:30, or 23:55 from November to March). Chart patterns, time cycles and the opening rule are made for NSE hours and are not used for it.
+- **Renko chart:** built from finished one-minute candles of the last ten trading days and today. A brick never changes once drawn, and turning round needs two bricks. The box size is chosen for each instrument so that a usual day has about 30 bricks: 20 points for NIFTY, 50 for BANKNIFTY and SENSEX, 25 for FINNIFTY, 10 for MIDCPNIFTY and 20 for Crude Oil when it was added. It is worked out from the five trading days before today, so it does not change during a day. A finer or coarser size can be picked.
+- **Renko support and resistance:** prices where the bricks turned at least twice, up to three on each side, with the number of turns. Where a side has none, the nearest single turn is shown as weak. The previous day's high and low are drawn too.
+- **BUY and SELL on the Renko chart:** every retest that holds gives a signal. Price breaks a support or resistance line by a full box, pulls back to it and turns the bricks again. A signal against the day's move, in the first minutes, after 14:30 (22:15 for Crude Oil) or while another is open is marked weak, with the reason. Entry is the next minute, the stop is one box under the pullback and at least 0.25% away, half is sold at 1.5 times the risk and the rest at 2.5 times. Nothing is held overnight. The last three trading days are listed, each worked out from what was known that day.
+- **How the Renko rule was chosen:** 32 rules were compared on five indices, January 2024 to November 2025, and the best was then read once on December 2025 to December 2026. At the size the page chooses, all 32 lost a little after costs. The table covers the signals that pass every check. Average per trade after costs with its likely range, by box size:
+
+| Box size | Indices, first period | Indices, second period | Shares, first period | Shares, second period |
+| --- | --- | --- | --- | --- |
+| Half | −0.03% (−0.05 to −0.02) | −0.04% (−0.06 to −0.02) | −0.10% (−0.10 to −0.09) | −0.09% (−0.10 to −0.09) |
+| Chosen by the page | −0.02% (−0.04 to −0.00) | −0.02% (−0.05 to +0.01) | −0.09% (−0.10 to −0.08) | −0.08% (−0.10 to −0.07) |
+| Twice | −0.02% (−0.06 to +0.02) | −0.04% (−0.11 to +0.03) | −0.09% (−0.12 to −0.07) | −0.06% (−0.09 to −0.02) |
+| Four times | +0.02% (−0.05 to +0.10) | +0.06% (−0.07 to +0.18) | −0.06% (−0.13 to +0.00) | −0.05% (−0.11 to +0.01) |
+
+- **What the page does with that:** signals are always shown. Where a size clearly lost money, a warning stands above them, with a button for the better size. Four times the size did best on indices, with only 436 trades in three years, so it is not proven. Crude Oil has four months of candles and too few trades to judge. Weak signals did about the same as the others at the smaller sizes; at four times the size on indices they averaged −0.02% and −0.11%.
+- **Open interest:** strikes run down the page like prices, with calls to the left and puts to the right, 10 or 20 strikes each side or all of them, and the same numbers as a table. The five-minute candlestick chart is unchanged.
+- **Repaired on the way:** market depth was never accepted as recent on the first twelve days of a month, because day and month of the last trade were read the wrong way round.
+- **Code and tests:** `insights/analyse_workflow.py`, `insights/renko.py`, `insights/renko_signals.py`, `insights/renko_results.py`, `insights/renko_study.py`, `insights/tests/test_renko_signals.py`, `web/src/renko.jsx`, `web/src/oi_ladder.jsx`, `insights/tests/test_analyse_renko.py`, `tests/browser_chart_signals.py`.
+
+## Stock Research: 3 minutes, BUY and SELL signals, added on 14 December 2026
+
+- **3 minutes:** the public source has no 3-minute candles, so three 1-minute ones are joined from 9:15. It offers eight trading days of them.
+- **Signals:** the breakout, trap and retest rule of the option signals, on the chart itself. An arrow marks the candle; entry is the next candle's open; the panel names entry, stop and two targets. A signal never moves or disappears. On 1 to 15 minutes everything is closed the same day. On 1 hour and 1 day the levels are swing highs and lows, and a trade is held for up to 35 hourly or 20 daily candles.
+- **Smallest stop:** 1% of the price for shares and 0.5% for indices within the day, 2.5% on 1 hour and 2% on 1 day. Costs swallow a smaller one.
+- **Shares must be moving:** a BUY needs the share at least 1.5% up on the day, a SELL 1.5% down, with NIFTY and the share's average price of the day on the same side. Every retest that holds gives a signal; one that fails this, comes after 14:30 or comes while another is open is marked weak, with the reason. "Strong" means the first fifteen minutes had at least 1.5 times the usual volume.
+- **Result on past data:** average per trade in % of the price after costs, with its likely range, for the signals that pass every check. The first period chose the rule; the second was read once afterwards.
+
+| Chart | Jan 2024 to Nov 2025 | Dec 2025 to Dec 2026 | Warning on the page |
+| --- | --- | --- | --- |
+| Shares, 1 minute | −0.03% (−0.09 to +0.03) | −0.01% (−0.08 to +0.07) | No |
+| Shares, 3 minutes | −0.01% (−0.08 to +0.05) | −0.02% (−0.10 to +0.05) | No |
+| Shares, 5 minutes | −0.03% (−0.09 to +0.03) | −0.04% (−0.12 to +0.03) | No |
+| Shares, 15 minutes | −0.00% (−0.07 to +0.06) | −0.04% (−0.11 to +0.03) | No |
+| Shares, 1 hour | −0.23% (−0.34 to −0.12) | −0.26% (−0.40 to −0.13) | Yes |
+| Shares, 1 day | −0.41% (−0.74 to −0.08) | −0.38% (−0.77 to +0.01) | Yes |
+| Indices, 1 minute | −0.02% (−0.04 to +0.01) | −0.04% (−0.07 to −0.02) | Yes |
+| Indices, 3 minutes | −0.01% (−0.04 to +0.01) | −0.04% (−0.07 to −0.02) | Yes |
+| Indices, 5 minutes | −0.03% (−0.05 to −0.00) | −0.02% (−0.05 to +0.01) | Yes |
+| Indices, 15 minutes | −0.02% (−0.05 to +0.01) | −0.01% (−0.04 to +0.02) | No |
+| Indices, 1 hour | −0.02% (−0.27 to +0.24) | +0.24% (−0.10 to +0.57) | No |
+| Indices, 1 day | −0.14% (−0.76 to +0.47) | −0.26% (−1.34 to +0.83) | No |
+
+- **What that means:** no chart has dependably made money after costs. Before costs the rule gains about 0.06 to 0.10 times the stop distance on moving shares, and costs take it. Where the whole range was below zero in either period, a warning stands above the signals. Which charts count as losing was fixed before the tests. "Strong" signals did slightly better than the others on every timeframe in both periods, but not dependably.
+- **Weak signals on past data:** on shares from 1 to 15 minutes they clearly lost, 0.08% to 0.10% per trade after costs in both periods. On indices they lost 0.01% to 0.03%. They are shown because the owner wants every retest that holds. They were measured after the rule was fixed, on both periods, and changed nothing in it.
+- **Limits:** the study used Dhan candles of the 120 most traded shares of today (the 60 most traded for 1 and 3 minutes) and of five indices. The page reads a public source that can be late or differ slightly. The second period is now used; a new idea needs new days.
+- **Code and tests:** `insights/ai_dashboard/signals.py`, `insights/ai_dashboard/signal_results.py`, `insights/ai_dashboard/signal_study.py`, `insights/tests/test_chart_signals.py`, `tests/browser_chart_signals.py`.
 
 ## Triple EMA swing strategy, added on 14 December 2026
 
@@ -75,7 +124,7 @@ It is at the top of **Swing Trades** and follows the owner's document (30, 50 an
 
 ## Backend APIs
 
-`GET /api/v1/health`, `GET /api/v1/market-insights/dashboard`, `/intraday`, `/btst`, `/index-options`, `/fo-stocks`, `/analyse?symbol=NIFTY`, `/track-record`, `/backtests`, `/status`.
+`GET /api/v1/health`, `GET /api/v1/market-insights/dashboard`, `/intraday`, `/btst`, `/index-options`, `/fo-stocks`, `/analyse?symbol=NIFTY`, `/analyse/renko?symbol=NIFTY`, `/track-record`, `/backtests`, `/status`.
 
 No API accepts order-placement requests. `ENABLE_ORDER_PLACEMENT=true` causes startup to **fail closed**. This app does not contain broker order functions.
 

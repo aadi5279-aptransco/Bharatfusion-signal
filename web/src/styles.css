@@ -231,3 +231,40 @@
 .retest-state.new{color:var(--accent);font-weight:700}
 .retest-notes{margin:8px 0;padding-left:18px}
 .triple-more{margin:10px 0 0;padding:7px 14px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);color:var(--accent);font:inherit;font-size:13px;cursor:pointer}
+
+/* Analyse: open interest by strike, and the Renko chart */
+.oi-tools{display:flex;align-items:center;gap:8px 18px;flex-wrap:wrap}
+.oi-tools label{display:flex;flex-direction:column;font-size:12px;color:var(--muted)}
+.oi-tools p{margin:0;font-size:13px;line-height:1.5;flex:1 1 260px;font-variant-numeric:tabular-nums}
+.oi-head,.oi-row{display:grid;grid-template-columns:minmax(0,1fr) 76px minmax(0,1fr);align-items:center}
+.oi-head{font-size:12px;color:var(--muted);padding:6px 0}
+.oi-head b{text-align:center}
+.oi-head span:first-child{text-align:right}
+.oi-key{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px}
+.oi-key.call,.oi-side.call i{background:#e0566a}
+.oi-key.put,.oi-side.put i{background:#159879}
+.oi-row{height:20px;border-radius:4px;outline-offset:-1px}
+.oi-row b{text-align:center;font-size:12px;font-weight:600;font-variant-numeric:tabular-nums}
+.oi-row.on,.oi-row:focus-visible{background:var(--panel2)}
+.oi-row.atm b{color:var(--accent);font-weight:800}
+.oi-side{display:flex;align-items:center;gap:6px;min-width:0;padding-right:64px}
+.oi-side.call{flex-direction:row-reverse;padding:0 0 0 64px}
+.oi-side i{height:13px;flex:none;max-width:100%;border-radius:0 4px 4px 0}
+.oi-side.call i{border-radius:4px 0 0 4px}
+.oi-side small{font-size:11px;color:var(--ink);white-space:nowrap;width:0;overflow:visible}
+.oi-side.call small{direction:rtl}
+.oi-price{display:flex;justify-content:center;border-top:1.5px dashed var(--muted);height:0;margin:8px 0}
+.oi-price span{background:var(--panel);font-size:11px;font-weight:700;padding:0 8px;line-height:14px;margin-top:-8px;height:14px}
+.renko-canvas{height:420px;width:100%;min-width:0;margin:8px 0;overflow:hidden}
+@media(max-width:700px){.oi-side{padding-right:50px}.oi-side.call{padding:0 0 0 50px}.oi-head,.oi-row{grid-template-columns:minmax(0,1fr) 62px minmax(0,1fr)}}
+.split>.section {min-width:0}
+.renko h4 {margin:18px 0 8px;font-size:15px}
+.renko .notice button {margin-left:6px}
+.renko-call {border:1px solid var(--line);border-left:4px solid var(--green);border-radius:8px;padding:10px 14px;margin:10px 0;background:var(--panel2)}
+.renko-call.sell {border-left-color:var(--red)}
+.renko-call p {margin:4px 0}
+.renko-call dl {display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:8px;margin:8px 0}
+.renko-call dt {font-size:12px;color:var(--muted)}
+.renko-call dd {margin:2px 0 0;font-weight:700;font-variant-numeric:tabular-nums}
+.renko-calls td small {display:block}
+.renko-calls td:nth-child(3) {white-space:normal;min-width:230px}

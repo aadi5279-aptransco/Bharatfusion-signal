@@ -39,3 +39,14 @@
 .ai-movers button i {height:5px;border-radius:3px}
 .ai-movers button b {text-align:right}
 .ai-movers h4 {margin:2px 0 6px}
+.ai-calls p {margin:8px 0}
+.ai-call {border:1px solid var(--line);border-left:4px solid var(--green);border-radius:8px;padding:12px 16px;margin:10px 0;background:var(--panel2)}
+.ai-call.sell {border-left-color:var(--red)}
+.ai-call header {display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.ai-call header b {font-size:1.1rem}
+.ai-call dl {display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:8px;margin:10px 0}
+.ai-call dt {font-size:.75rem;color:var(--muted)}
+.ai-call dd {margin:2px 0 0;font-weight:700;font-variant-numeric:tabular-nums}
+.ai-calls td small {display:block}
+.ai-calls td:nth-child(2) {min-width:120px}
+.ai-calls td:nth-child(3) {white-space:normal;min-width:190px}

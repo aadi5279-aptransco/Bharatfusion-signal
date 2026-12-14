@@ -634,6 +634,16 @@ def create_app(service=None):
         except ValueError as exc:return jsonify(status='UNAVAILABLE',error=str(exc),disclaimer=DISCLAIMER),400
         except Exception:return jsonify(status='UNAVAILABLE',error='Licensed Dhan data/entitlement unavailable; no trade inferred',disclaimer=DISCLAIMER),503
 
+    @app.get('/api/v1/market-insights/analyse/renko')
+    def analyse_renko():
+        symbol=(request.args.get('symbol') or '').strip()
+        if not 0<len(symbol)<=64:return jsonify(error='Invalid symbol'),400
+        try:
+            box=request.args.get('box') or None
+            return jsonify(service.analyse_renko(symbol,datetime.now(IST),request.args.get('expiry') or None,box))
+        except ValueError as exc:return jsonify(error=str(exc)),400
+        except Exception:return jsonify(error='One-minute candles are not available from Dhan right now'),503
+
     @app.post('/api/v1/market-insights/dashboard/refresh')
     def refresh_dashboard():
         # Local-only asynchronous historical data refresh. Never submits orders.

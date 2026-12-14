@@ -119,7 +119,7 @@ function Sectors({open}) {
 
 const aside=()=>null;   // Lines are drawn beside the candles and never stretch the price scale.
 
-function CandleChart({data,layers,showTrades,traps,zones}) {
+function CandleChart({data,layers,showTrades,traps,zones,calls}) {
   const ref=useRef(null);
   useEffect(()=>{
     if(!ref.current || !data?.candles?.length) return;
@@ -171,13 +171,20 @@ function CandleChart({data,layers,showTrades,traps,zones}) {
         if(dates.has(t.end)) marks.push({time:dates.get(t.end),position:'aboveBar',shape:'arrowDown',color:'#987546',text:'Exit '+num(t.exit)});
       });
     }
+    if(calls) {
+      const rows=data.calls?.rows||[],live=rows.filter(r=>r.state!=='CLOSED'&&r.state!=='MISSED'),open=live.find(r=>!r.weak.length)||live[0];
+      rows.filter(r=>shown.has(r.time)).forEach(r=>{const buy=r.side==='BUY';
+        marks.push({time:r.time,position:buy?'belowBar':'aboveBar',shape:buy?'arrowUp':'arrowDown',color:buy?'#0d7f63':'#c4304a',text:r.weak.length?r.side[0]:r.side,size:r.weak.length?1:2});});
+      if(open) for(const [label,value,color] of [['Entry',open.entry,'#4688bb'],['Stop',open.stop,'#c43d55'],['Target 1',open.t1,'#12805f'],['Target 2',open.t2,'#12805f']])
+        bars.createPriceLine({price:value,color,lineWidth:2,lineStyle:0,axisLabelVisible:true,title:open.side+' '+label});
+    }
     if(marks.length) createSeriesMarkers(bars,marks.sort((a,b)=>a.time-b.time));
     // Recent candles first, so labels can be read. Scroll or zoom out for the older ones.
     // The empty space on the right keeps the level labels off the latest candles.
     const count=data.candles.length;
     chart.timeScale().setVisibleLogicalRange({from:Math.max(0,count-160),to:count+Math.min(22,Math.ceil(count*.15))});
     return ()=>chart.remove();
-  },[data,layers,showTrades,traps,zones]);
+  },[data,layers,showTrades,traps,zones,calls]);
   return <div className="ai-chart" ref={ref} role="img" aria-label={'Completed candlesticks for '+data.symbol}/>;
 }
 
@@ -194,6 +201,32 @@ function TrapsAndLevels({data,daily,points}) {
     {extra.measured && <p className="muted">{extra.measured}</p>}
     <h3>Strong support and resistance</h3>
     <Grid headers={['Level','Type','Distance','Times price turned here','Last turn','Strength']} rows={extra.levels.map(x=>[unit(x.price),x.side==='resistance'?'Resistance':'Support',percent(x.distance_pct),x.touches,when(x.last_touch),x.grade+' · '+x.strength+'/100'])} empty="No repeated turning price near the current price."/>
+  </section>;
+}
+
+const states={NEW:'Enter at the next candle',OPEN:'Open',CLOSED:'Closed'};
+
+function Calls({data,daily,points}) {
+  const calls=data.calls;if(!calls) return null;
+  const unit=points?v=>num(v)+' pts':price,when=daily?day:s=>date(s*1000),over=r=>r.state==='CLOSED'||r.state==='MISSED',open=calls.rows.filter(r=>!over(r)),done=calls.rows.filter(over);
+  const at=r=>when(r.known),tone=side=>side==='BUY'?'ai-up':'ai-down',why=r=>r.title+' at '+unit(r.level)+' ('+r.names.join(' + ').toLowerCase()+')';
+  const watch=calls.waiting.filter(w=>!w.blocked.length),blocked=calls.waiting.filter(w=>w.blocked.length);
+  return <section aria-label="Buy and sell signals" className="ai-calls"><h3>Buy and sell signals</h3>
+    {calls.off&&<p role="status" className="ai-warning">{calls.off}</p>}
+    {calls.note?<p role="status" className="ai-warning">{calls.note}</p>:<>
+    {open.map(r=><article key={r.time+r.side} className={'ai-call '+r.side.toLowerCase()} aria-label={r.side+' signal'}>
+      <header><b className={tone(r.side)}>{r.side} {data.symbol}</b><span>{r.state==='OPEN'?r.result:states[r.state]}{r.weak.length?' · Weak':r.strong?' · Strong':''}</span></header>
+      <dl>{[['Entry',r.entry],['Stop loss',r.stop],['Target 1',r.t1],['Target 2',r.t2]].map(([k,v])=><div key={k}><dt>{k}</dt><dd>{unit(v)}</dd></div>)}
+        <div><dt>Since entry</dt><dd className={r.move_pct>0?'ai-up':r.move_pct<0?'ai-down':''}>{percent(r.move_pct)}</dd></div></dl>
+      <p>{why(r)} · level {r.kind==='TRAP'?'failed':'broken'} {when(r.broke_at)}{r.retest_at?', retest held '+when(r.retest_at):''} · signal {at(r)} · risk {num(r.risk_pct)}%</p>
+      {r.weak.length>0&&<p className="ai-warning">Weak, because {r.weak.join('; ')}.</p>}</article>)}
+    {!open.length&&<p role="status">No open signal on this chart right now.</p>}
+    {watch.map(w=><p key={w.side+w.broke_at} role="status" className="ai-warning">Possible {w.side}: price {w.kind==='TRAP'?'failed at':'broke'} {unit(w.level)} on {when(w.broke_at)}. {w.stage==='CONFIRM'?'It is back at the level; a candle closing in that direction gives the signal.':'The signal needs price to come back to this level and hold it.'}</p>)}
+    {blocked.map(w=><p key={w.side+w.broke_at} className="muted">A {w.side} at {unit(w.level)} would be weak now: {w.blocked.join('; ')}.</p>)}
+    {done.length>0&&<details open><summary>Earlier signals on this chart ({done.length})</summary><Grid headers={['Signal','Time','Setup','Entry','Stop','Target 1','Target 2','How it ended','Result before costs']} rows={done.map(r=>[<b className={tone(r.side)}>{r.side}{r.weak.length?' (weak)':r.strong?' (strong)':''}</b>,at(r),<>{why(r)}{r.weak.length>0&&<small className="muted"> Weak: {r.weak.join('; ')}.</small>}</>,unit(r.entry),unit(r.stop),unit(r.t1),unit(r.t2),r.result,<span className={r.move_pct>0?'ai-up':r.move_pct<0?'ai-down':''}>{percent(r.move_pct)}</span>])}/></details>}
+    <p className="muted">Every retest that holds gives a signal: price breaks a watched level, comes back and holds it, or a breakout fails and its own retest holds. Small arrows marked B or S are weak signals.{calls.held==='same day'&&!points?' It is weak when the share is less than 1.5% up for a BUY or down for a SELL, or NIFTY or the day\u2019s average price is against it. “Strong” means its first fifteen minutes had at least 1.5 times the usual volume.':''} Sell half at target 1 and move the stop to the entry price. {calls.held==='same day'?'After 14:30 signals are weak, because everything is closed by 15:10.':'Signals on this chart are held for days.'}</p></>}
+    {calls.tested&&<><Grid headers={['Tested on past data','Signals','Made money','Average per trade after costs','Likely range']} rows={[...calls.tested.rows,...(calls.tested.weak||[]).map(r=>({...r,period:'Weak signals, '+r.period}))].map(r=>[r.period,num(r.trades),r.won+'%',<b className={r.net>0?'ai-up':'ai-down'}>{percent(r.net)}</b>,percent(r.low)+' to '+percent(r.high)])}/>
+      <p className="muted">{calls.tested.text}</p></>}
   </section>;
 }
 
@@ -220,19 +253,21 @@ function Company({ticker}) {
 }
 
 function Research({ticker,setTicker}) {
-  const [tf,setTf]=useState(nifty.includes(ticker)?'5m':'1d'),[layers,setLayers]=useState(true),[past,setPast]=useState(true),[note,setNote]=useState(false),[traps,setTraps]=useState(true),[zones,setZones]=useState(true);
+  const [tf,setTf]=useState(nifty.includes(ticker)?'5m':'1d'),[layers,setLayers]=useState(true),[past,setPast]=useState(true),[note,setNote]=useState(false),[traps,setTraps]=useState(true),[zones,setZones]=useState(true),[calls,setCalls]=useState(true);
   const [strategy,setStrategy]=useState('VCP tightening break'),[exit,setExit]=useState('rr3_40');
   const info=useData('lab'), feed=useData('chart?'+query({symbol:ticker,tf,strategy,exit}),tf==='1d'?0:60000);
   const d=feed.data, rd=d?.read;
   const select=t=>{setTicker(t);setNote(false);setTf(nifty.includes(t)?'5m':'1d');};
   return <><h2>Stock Research</h2><Ticker initial={ticker} onSubmit={select}/>
-    <div className="ai-controls"><Select label="Timeframe" value={tf} onChange={setTf} options={['1m','5m','15m','60m','1d'].map(x=>[x,x])}/>
+    <div className="ai-controls"><Select label="Timeframe" value={tf} onChange={setTf} options={[['1m','1 minute'],['3m','3 minutes'],['5m','5 minutes'],['15m','15 minutes'],['60m','1 hour'],['1d','1 day']]}/>
     {tf==='1d' && !nifty.includes(ticker) && info.data && <><Select label="Chart strategy" value={strategy} onChange={setStrategy} options={info.data.strategies.map(x=>[x,x])}/><Select label="Chart exit" value={exit} onChange={setExit} options={Object.entries(info.data.exits)}/></>}
+    <label className="ai-check"><input type="checkbox" checked={calls} onChange={e=>setCalls(e.target.checked)}/>Buy and sell signals</label>
     <label className="ai-check"><input type="checkbox" checked={layers} onChange={e=>setLayers(e.target.checked)}/>Structure, gaps and blocks</label>
     <label className="ai-check"><input type="checkbox" checked={traps} onChange={e=>setTraps(e.target.checked)}/>Bull and bear traps</label>
     <label className="ai-check"><input type="checkbox" checked={zones} onChange={e=>setZones(e.target.checked)}/>Support and resistance</label>
     {tf==='1d'&&<label className="ai-check"><input type="checkbox" checked={past} onChange={e=>setPast(e.target.checked)}/>Historical fills</label>}</div>
-    <State source={feed}/>{d && <><h3>{d.symbol} · {d.timeframe}</h3><CandleChart data={d} layers={layers} showTrades={past} traps={traps} zones={zones}/><Source data={d}/>
+    <State source={feed}/>{d && <><h3>{d.symbol} · {d.timeframe}</h3><CandleChart data={d} layers={layers} showTrades={past} traps={traps} zones={zones} calls={calls}/><Source data={d}/>
+      {calls&&<Calls data={d} daily={tf==='1d'} points={nifty.includes(ticker)}/>}
       <TrapsAndLevels data={d} daily={tf==='1d'} points={nifty.includes(ticker)}/>
       {rd && <><p>Structure <b>{rd.bias}</b> · Latest break {rd.structure?.last?.type||'—'} · ATR {num(rd.atr)} · VWAP {num(rd.vwap)}</p>
       <p>Prior high {num(rd.liquidity?.pdh)} · Prior low {num(rd.liquidity?.pdl)} · Sweeps {rd.liquidity?.swept?.join(', ')||'None observed'}</p>

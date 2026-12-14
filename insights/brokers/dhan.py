@@ -353,7 +353,7 @@ class DhanReadOnly:
             fresh=False
             if last:
                 try:
-                    t=pd.Timestamp(last)
+                    t=pd.to_datetime(last,dayfirst='/' in str(last))
                     if t.tzinfo is None:t=t.tz_localize(IST)
                     else:t=t.tz_convert(IST)
                     fresh=(t.date()==now.date() and 0<=(now-t.to_pydatetime()).total_seconds()<=120)

@@ -829,6 +829,10 @@ class InsightsService:
         with self._lock:self._analyse_choices_cache=(tick,result)
         return dict(result)
 
+    def analyse_renko(self,symbol,now=None,expiry=None,box=None):
+        from insights import analyse_workflow
+        return analyse_workflow.renko_chart(self,symbol,now or datetime.now(IST),expiry,_holiday_set(),box)
+
     def analyse(self,symbol,now=None,expiry=None):
         from insights import analyse_workflow
         now=now or datetime.now(IST)
