@@ -43,14 +43,33 @@ if errorlevel 1 (
  exit /b 1
 )
 echo [4/4] Checking the built web page...
-if not exist web\dist\index.html (
- echo The built web page web\dist is missing. Install Node.js LTS, then run in this folder:
- echo     cd web
- echo     npm ci
- echo     npm run build
- pause
- exit /b 1
+.venv\Scripts\python.exe tools\web_is_current.py
+if not errorlevel 1 goto built
+where npm >nul 2>&1
+if errorlevel 1 goto nonode
+echo Building the web page with Node.js, about 1 minute...
+pushd web
+call npm ci --no-audit --no-fund
+if errorlevel 1 goto buildfail
+call npm run build
+if errorlevel 1 goto buildfail
+popd
+goto built
+:buildfail
+popd
+echo The web page did not build. Check the internet connection and run this again.
+pause
+exit /b 1
+:nonode
+if exist web\dist\index.html (
+ echo Node.js was not found, so the existing web page is used without rebuilding it.
+ goto built
 )
+echo The web page is not built yet and Node.js was not found. Install Node.js LTS, then run this again:
+echo     winget install -e --id OpenJS.NodeJS.LTS
+pause
+exit /b 1
+:built
 echo.
 echo SETUP COMPLETE. Start the app with START_INSIGHTS.bat
 pause

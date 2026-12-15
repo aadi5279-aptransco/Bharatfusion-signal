@@ -72,6 +72,8 @@ def point_here(folder, home=None):
             notes.append(f'{key} now points to {folder/name}')
         elif value:
             notes.append(f'{key} NOT FOUND: copy {name} into {folder}')
+        elif key in DEFAULTS:                                            # A download from GitHub has no calendar files.
+            notes.append(f'{key} is EMPTY: copy {name} from the old PC into {folder}, then run this setup again.')
     notes.append(_data(folder, lines, Path.home() if home is None else home))
     new = newline.join(lines).encode('utf-8')
     if new != raw:

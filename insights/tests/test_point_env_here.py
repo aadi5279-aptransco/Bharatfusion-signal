@@ -106,6 +106,31 @@ class PointEnvHereTests(unittest.TestCase):
         self.assertEqual((d/'.env').read_text('utf-8'), '# BHARATSIGNAL_INSIGHTS_HOME=\n')   # Empty would mean the current folder.
         self.assertIn(f'Saved data folder: {home/".bharatsignal-insights"}', notes)
 
+    def test_empty_calendar_lines_without_the_files_are_reported(self):
+        d = self.folder(files=())                                            # As after a download from GitHub.
+        notes = point_here(d, home=d.parent/'nobody')
+        self.assertIn(f'INSIGHTS_HOLIDAY_FILE is EMPTY: copy insights_holidays.json from the old PC into {d.resolve()}, then run this setup again.', notes)
+        self.assertTrue(any(n.startswith('INSIGHTS_SECTOR_MAP_FILE is EMPTY') for n in notes))
+        self.assertFalse(any(n.startswith('INSIGHTS_LICENSED_DELIVERY_FILE') for n in notes))   # Optional, so not reported.
+
+
+class WebIsCurrentTests(unittest.TestCase):
+    def test_built_page_must_be_newer_than_its_sources(self):
+        import os
+        from tools.web_is_current import current
+        with tempfile.TemporaryDirectory() as t:
+            root = Path(t)
+            (root/'web'/'src').mkdir(parents=True)
+            (root/'web'/'src'/'main.js').write_text('x', 'utf-8')
+            self.assertFalse(current(root))                                  # Not built: a GitHub download.
+            (root/'web'/'dist').mkdir()
+            (root/'web'/'dist'/'index.html').write_text('x', 'utf-8')
+            os.utime(root/'web'/'src'/'main.js', (1_000, 1_000))
+            os.utime(root/'web'/'dist'/'index.html', (2_000, 2_000))
+            self.assertTrue(current(root))                                   # Copied with the folder: kept.
+            os.utime(root/'web'/'src'/'main.js', (3_000, 3_000))
+            self.assertFalse(current(root))                                  # Sources changed by an update: rebuild.
+
 
 if __name__ == '__main__':
     unittest.main()
