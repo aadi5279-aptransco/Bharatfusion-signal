@@ -139,7 +139,7 @@ class GapFinderTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             changed=Path(d)/'m.txt';changed.write_text('other','utf-8')
             with self.assertRaises(ValueError): study.load_model(changed,gap_rule.MODEL)
-            windows=Path(d)/'w.txt';windows.write_bytes(Path(gap_rule.__file__).with_name('gap_model.txt').read_bytes().replace(b'\n',b'\r\n'))
+            windows=Path(d)/'w.txt';windows.write_bytes(Path(gap_rule.__file__).with_name('gap_model.txt').read_bytes().replace(b'\r\n',b'\n').replace(b'\n',b'\r\n'))   # Git may already have converted it.
             self.assertEqual(study.load_model(windows,gap_rule.MODEL).num_trees(),250)     # A copy with Windows line endings still loads.
         calm=pd.Series({k:0. for k in study.FEATURES})
         self.assertEqual(len(gap_rule.reasons(calm)),1)
