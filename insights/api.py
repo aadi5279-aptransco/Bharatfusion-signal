@@ -409,9 +409,6 @@ def create_app(service=None):
         except (ValueError,UnicodeError,csv.Error) as exc:return jsonify(error=str(exc)),400
         except OSError:return jsonify(error='Could not save QGLP import; previous data retained'),500
 
-    @app.get('/api/v1/market-insights/europe-markets')
-    def europe_markets():return jsonify(service.europe_markets.snapshot())
-
     @app.post('/api/v1/market-insights/index-options/refresh')
     def index_refresh():
         result=service.request_index_refresh()
@@ -608,6 +605,16 @@ def create_app(service=None):
         except (ValueError,RuntimeError,OSError):
             return jsonify(status='UNAVAILABLE — NSE POSITION DATABASE',
                            participants={},overall_direction='UNAVAILABLE'),503
+
+    @app.get('/api/v1/market-insights/participant-trend')
+    def participant_trend():
+        try:return jsonify(service.participant_trend(datetime.now(IST)))
+        except Exception:return jsonify(status='UNAVAILABLE',rows=[],expiries=[]),503
+
+    @app.get('/api/v1/market-insights/smart-money/<name>')
+    def smart_money(name):
+        if name not in ('intraday','fno','swing','positional','multibagger'):return jsonify(error='Unknown tab'),404
+        return jsonify(service.smart_money_tab(name))
 
     @app.post('/api/v1/market-insights/participant-positioning/refresh')
     def participant_refresh():

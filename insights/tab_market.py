@@ -78,7 +78,8 @@ class ContextRefresh:
             if observed<=now<observed+timedelta(days=1):
                 self.remember('news',article['title'][:240],observed,observed+timedelta(days=1),article['url'],now)
                 break
-        markets=service.europe_markets.snapshot().get('markets',[])
+        feed=getattr(service,'europe_markets',None)               # The Europe feed was removed from the app on 15 Dec 2026.
+        markets=feed.snapshot().get('markets',[]) if feed else []
         for market in markets:
             if number(market.get('quote_at')) is None or number(market.get('change_pct')) is None:continue
             observed=datetime.fromtimestamp(market['quote_at'],IST)

@@ -122,6 +122,45 @@ It is at the top of **Swing Trades** and follows the owner's document (30, 50 an
 - **Load:** one small request for each share and index, hourly. The scan waits while the five-minute market cycle works, and stays quiet from 14:46 to 14:58 for the gap-up list.
 - **Code and tests:** `insights/strategies/triple_ema.py`, `insights/triple_ema_finder.py`, `insights/triple_ema_results.py`, `insights/ema3_study.py`, `insights/tests/test_triple_ema.py`, `insights/tests/test_triple_ema_finder.py`, `insights/tests/test_ema3_study.py`, `tests/browser_triple_ema.py`.
 
+## Smart money engine, participant trend and Europe removal, added on 15 December 2026
+
+**Is there a working AI model?** Before this change, no: Model Health reports "no approved model" and the app ran on
+rule-based strategies only. There is now a ranking model (LightGBM, 23 measures), retrained every 20 sessions. In a
+walk-forward test it ranked shares a little better than chance (rank correlation +0.05 and +0.07), but its top 20 did not
+beat the top 20 by RS rating, so it stays **under test**: lists are in RS order and the AI score is a second opinion.
+
+**How it runs without slowing the app.** Each evening after 18:45 the app starts `python -m insights.smart_money.engine`
+as a separate low-priority process. It adds the day's NSE bhavcopy (one public file with every share's prices and
+delivery %), works out every list, writes `smart_money/daily.json` under the data folder and exits, so its memory is
+given back. A build takes about 20 seconds. It starts from the gap study's daily candles; without them it says so.
+During market hours the app checks the watched shares once every five minutes with one Dhan quote request.
+Set `BHARATSIGNAL_SMART_MONEY=0` to switch the evening build off.
+
+**What each tab shows** (rules from getmarketstrength.com's published methods, Minervini, O'Neil, Darvas and Weinstein):
+
+| Tab | Lists |
+|---|---|
+| Intraday | BUY / SELL at 11:15–11:45: strong shares above VWAP on twice the usual volume, weak shares the mirror |
+| F&O Stocks | every list, F&O shares only, and the intraday signals for them |
+| Swing Trades | near breakout, pullback to the 50-day average, RS line new highs, pocket pivots, volume breakouts, VCP, Darvas box, 10 EMA box |
+| Positional | trend template leaders, multi-year breakouts, accumulation, just entered Stage 2, AI ranking |
+| Multibagger | multi-year breakouts, leaders and accumulation, with the QGLP fundamentals check from your Screener import |
+
+**Measured on past prices** (60 sessions against the average liquid share, after 0.5% costs; Jul 2024–Nov 2025 /
+Dec 2025–Dec 2026): multi-year breakouts +2.7% / +1.8%, near breakout +0.3% / +2.2%, trend template leaders +0.3% /
++2.1%. Every list did better when the average share was above its 50-day average (chosen on the first period, confirmed on
+the second), so rows are marked weak when it is not. VCP, Darvas box and 10 EMA box **lost money as trades** with their
+stops and trailing exits in both periods, whatever exit or market filter was tried, so they are watchlists, shown last.
+The intraday rule was about zero after costs in the later period. Each list states its own numbers on the page.
+
+**FII / DII / Pro / Retail trend (Dashboard, beside the bias circles).** The uploaded sheet's table: each participant's
+day change in net index futures, calls and puts with "Bought / Sold" words, a day trend, and the running total for each
+NIFTY weekly expiry. Trend: FII and Pro +1 for each bought future, bought call or sold put, −1 for the opposite; Bullish
+at +2, Bearish at −2. On 733 NSE reports it pointed the right way to expiry 59% of the time until Nov 2025 but only 47%
+after, so the page shows it as positioning, not a forecast.
+
+**Europe markets** were removed from the Dashboard, with their background thread and endpoint.
+
 ## Backend APIs
 
 `GET /api/v1/health`, `GET /api/v1/market-insights/dashboard`, `/intraday`, `/btst`, `/index-options`, `/fo-stocks`, `/analyse?symbol=NIFTY`, `/analyse/renko?symbol=NIFTY`, `/track-record`, `/backtests`, `/status`.

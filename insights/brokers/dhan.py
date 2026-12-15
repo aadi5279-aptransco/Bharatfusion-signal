@@ -308,7 +308,8 @@ class DhanReadOnly:
                 last_price=round(price,2),
                 baseline_type='PREVIOUS_CLOSE' if previous_close>0 else 'SESSION_OPEN',
                 fetched_at=(datetime.now(IST) if item.get('kind')=='option' else now).isoformat(),source='DHAN SESSION QUOTE',
-                last_trade_time=quote.get('last_trade_time'),depth=quote.get('depth'),oi=quote.get('oi'))
+                last_trade_time=quote.get('last_trade_time'),depth=quote.get('depth'),oi=quote.get('oi'),
+                average_price=quote.get('average_price'),day_high=ohlc.get('high'),day_low=ohlc.get('low'),previous_close=previous_close or None)
         return out
 
     def depth_snapshots(self, items, now=None):

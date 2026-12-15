@@ -17,8 +17,8 @@ from insights.stock_scanner import StockScanner
 from insights.positional import PositionalScanner
 from insights.nifty500 import Nifty500Universe
 from insights.orderflow import IndexOrderFlow
-from insights.europe_markets import EuropeMarkets
 from insights.qglp import QGLPResearch
+from insights.smart_money.live import SmartMoney
 from insights.event_center import EventCenter
 from insights.gap_finder import GapFinder
 from insights.triple_ema_finder import TripleEma
@@ -100,7 +100,7 @@ class InsightsService:
         self.positional_scanner=PositionalScanner(self.broker,self.root,_holiday_set,self._job_lock,universe=self.nifty500)
         self.positional_scanner.integration=self.tab_integration
         self.qglp_research=QGLPResearch(self.root)
-        self.europe_markets=EuropeMarkets()
+        self.smart_money=SmartMoney(self.broker,self.root,_holiday_set)
         self.index_orderflow=IndexOrderFlow(self.broker,self.root,_holiday_set,self._job_lock)
         self.liquidity=LiquidityShortlist(self.broker,self.root,universe=self.nifty500)
         self.premarket_followthrough=PremarketFollowthrough(self,_holiday_set)
@@ -153,6 +153,43 @@ class InsightsService:
 
     def participant_positioning(self,now=None):
         return self.participant_manager.summary(now or datetime.now(IST))
+
+    def participant_trend(self,now=None):
+        """FII / DII / Pro / Retail day changes as in the uploaded sheet, with the trend for each NIFTY expiry."""
+        from insights.participant_trend import table
+        from insights.participant_trend_results import RESULT
+        store=self.participant_manager.store
+        data=table(store.history(120),self.participant_manager.expiry_dates())
+        data['tested']=RESULT
+        return data
+
+    def fno_symbols(self):
+        """NSE symbols with stock futures, from the Dhan instrument list, or None when it cannot be read."""
+        try:items=self.instruments()
+        except Exception:return None
+        out=set()
+        for x in items:
+            if x.get('kind')=='stock' and x.get('future'):
+                out.add(_norm(str(x.get('symbol',''))))
+                root=str((x.get('future') or {}).get('symbol','')).split('-')[0]
+                if root:out.add(_norm(root))
+        return out or None
+
+    def smart_money_tab(self,name):
+        from insights.smart_money import view
+        fno=self.fno_symbols() if name=='fno' else None
+        qglp=None
+        if name=='multibagger':
+            try:
+                snap=self.qglp_research.snapshot()
+                qglp={_norm(r.get('symbol') or ''):dict(status=r.get('status'),rank=r.get('rank'),score=r.get('score'))
+                      for r in snap.get('rows',[]) if r.get('symbol')}
+            except Exception:qglp=None
+        data=view.tab(self.smart_money.daily(),name,fno=fno if name=='fno' else None,qglp=qglp,live=self.smart_money.live() if name in ('intraday','fno') else None)
+        if name=='fno' and fno is None:data['fno_note']='The F&O list needs the Dhan instrument list; showing nothing until it can be read.'
+        if name=='multibagger':data['qglp']='Imported' if qglp else 'Import a Screener CSV in the QGLP section to see the fundamentals check here.'
+        data['engine']=self.smart_money.status()
+        return data
 
     def request_participant_refresh(self,now=None):
         """Local-only read-only asynchronous NSE archive request."""
@@ -1598,7 +1635,7 @@ class InsightsService:
         if self._thread:return
         self.positional_scanner.start()
         self.index_orderflow.start()
-        self.europe_markets.start()
+        self.smart_money.start()
         def context_worker():
             while not self._stop.is_set():
                 try:
@@ -1663,7 +1700,7 @@ class InsightsService:
         self.stock_scanner.cancel()
         self.positional_scanner.stop()
         self.index_orderflow.stop()
-        self.europe_markets.stop()
+        self.smart_money.stop()
         self.event_center.stop()
         self.premarket_followthrough.stop()
 

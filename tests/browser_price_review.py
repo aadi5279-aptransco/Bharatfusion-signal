@@ -143,8 +143,6 @@ def run():
         @app.before_request
         def background_data():
             path=request.path
-            if path.endswith('/europe-markets'):
-                return jsonify(markets=[])
             if path.endswith('/notifications'):
                 return jsonify(alerts=[], unread=0)
             if path.endswith('/model-health'):

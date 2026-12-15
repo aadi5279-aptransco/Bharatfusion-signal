@@ -12,7 +12,6 @@ import './styles.css';
 import ScannerPanel from './scanner.js';
 import PositionalPanel from './positional.js';
 import IndexOrderFlowPanel from './index_orderflow.js';
-import EuropeMarketsPanel from './europe_markets.js';
 import QGLPPanel from './qglp.js';
 import TrendMeter from './trend_meter.js';
 import PremarketFollowthrough from './premarket_followthrough.js';
@@ -23,6 +22,9 @@ import TripleEma from './triple_ema.jsx';
 import OptionRetest from './option_retest.jsx';
 import OiLadder from './oi_ladder.jsx';
 import Renko from './renko.jsx';
+import SmartMoneyPanel from './smart_money.jsx';
+import ParticipantTrend from './participant_trend.jsx';
+const SMART_TABS={'Intraday':'intraday','F&O Stocks':'fno','Swing Trades':'swing','Positional':'positional','Multibagger':'multibagger'};
 const AiDashboard=React.lazy(()=>import('./ai_dashboard.jsx'));
 const e=React.createElement;
 const RISK='Rule-based analytics, not investment advice. Entries and targets are not guaranteed. Trading carries risk of loss. No orders are placed.';
@@ -174,9 +176,11 @@ function ParticipantPositioning(){
       e(Tile,{title:'PARTICIPATION ALIGNMENT',
          value:report.all_aligned?'ALL THREE ALIGN':loaded?'MIXED':'UNAVAILABLE',
          sub:'This is not a forecast or win rate'})),
-   loaded?e(ParticipantRings,{report}):
+   e('div',{className:'participant-side'},
+    loaded?e(ParticipantRings,{report}):
       e('div',{className:'empty'},'No verified NSE OI + VOL day-pair stored yet. ',
          'The scanner will retry after NSE publishes its end-of-day reports.'),
+    e(ParticipantTrend)),
    loadError?e(Notice,{warning:true},loadError):null,
    e('p',{className:'small muted'},
        'Sync: ',report.refresh?.status||report.status||'NOT AVAILABLE',
@@ -212,7 +216,6 @@ function Dashboard({data,onRefresh,refreshBusy,refreshState,refreshError}){
   data.not_live&&data.data_asof?e(Notice,{warning:true},'HISTORICAL SNAPSHOT — NOT LIVE. Bias and changes refer to the completed session dated '+lastSession+'. Do not use these as live entry signals.'):null,
   e('div',{className:'trend-meter-grid'},...(indices.length?indices:[{symbol:'NIFTY 50'},{symbol:'SENSEX'}]).map(x=>e(TrendMeter,{key:x.symbol,title:x.symbol+' TREND',bias:(x.trend||x).bias,score:(x.trend||x).score,sessionPoints:x.session_points,sessionChange:x.session_change,asof:x.asof||data.data_asof,historical:!!(x.not_live??data.not_live)}))),
   e('div',{className:'tile-grid trend-meter-summary'},e(Tile,{title:'SECTORS AVAILABLE',value:sectors.length,sub:'Dhan sector indices'}),e(Tile,{title:'MARKET DATA',value:data.status||'No connection',sub:when(data.updated_at,'Not updated')})),
-  e(EuropeMarketsPanel),
   e(ParticipantPositioning),
   e('div',{className:'split'},
    e(Section,{title:'Index bias & underlying rules'},indices.length?indices.map((x,i)=>e('div',{className:'bias',key:i},
@@ -1099,6 +1102,7 @@ function App(){
        e(Section,{title:active==='F&O Stocks'?'Top 8 qualifying F&O stock options':'Existing rule-based research candidates'},
           active==='F&O Stocks'?e('div',null,...(data.signals||[]).map(p=>e('p',{key:p.underlying,className:'small'},`#${p.selection_rank??'—'} ${p.underlying} · Rule quality ${p.selection_score??'—'}/100 · Spread ${p.option_spread_pct??'—'}% · `,(p.selection_reasons||[]).join(' · ')))):null,
           active==='Index Options'?null:e(Signals,{items:data.signals||[],empty:data.status||'No qualifying signals. Missing inputs are never filled with invented values.'})))) :null,
+    SMART_TABS[active]?e(SmartMoneyPanel,{key:'smart-'+active,tab:SMART_TABS[active]}):null,
     active==='Track Record'?e(TrackRecord,{data}):null,
     e('div',{className:'footer'},'Powered by local Python Flask API · Dhan-sourced analytics only · No broker orders · Data and backtests may be incomplete'))));
 }
