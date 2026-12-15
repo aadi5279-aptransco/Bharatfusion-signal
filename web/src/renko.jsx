@@ -1,5 +1,7 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {CandlestickSeries,createChart,createSeriesMarkers} from 'lightweight-charts';
+import {drawZones,zoneText,ZONE_NOTE} from './zones.js';
+import {FakeNote} from './analyse_chart.jsx';
 
 const ROOT='/api/v1/market-insights/analyse/renko?';
 const zone={timeZone:'Asia/Kolkata'};
@@ -15,12 +17,14 @@ function Signals({d,onBox}) {
   const open=c.rows.filter(r=>r.state!=='CLOSED'),best=c.better&&Math.round(d.usual*c.better*1e4)/1e4,few=Math.min(...c.tested.map(t=>t.trades))<150;
   const why=r=>r.title+' at '+number(r.level)+' ('+r.line.toLowerCase()+')'+(r.box!==d.box?', box '+number(r.box):'');
   return <section aria-label="Renko buy and sell signals" className="renko-calls"><h4>Buy and sell signals</h4>
+    {c.untested&&<p role="status" className="notice warning">{c.untested}</p>}
+    {c.fake_check&&<p className="small muted">{c.fake_check}</p>}
     {c.off&&<p role="status" className="notice warning">{c.off}{best&&<> {number(best)}-point boxes did better. <button onClick={()=>onBox(String(best))}>Use {number(best)} points</button></>}</p>}
     {open.map(r=><article key={r.time} className={'renko-call '+r.side.toLowerCase()} aria-label={r.side+' signal'}>
-        <p><b className={r.side==='BUY'?'positive-text':'negative-text'}>{r.side} {d.symbol}</b> · {r.result}{r.weak.length?' · Weak':''}</p>
+        <p><b className={r.fake?.avoid?'muted':r.side==='BUY'?'positive-text':'negative-text'}>{r.fake?.avoid?'AVOID ':''}{r.side} {d.symbol}</b> · {r.result}{r.weak.length?' · Weak':''}</p>
         <dl>{[['Entry',number(r.entry)],['Stop loss',number(r.stop)],['Target 1',number(r.t1)],['Target 2',number(r.t2)]].map(([k,v])=><div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}
           <div><dt>Since entry</dt><dd className={tone(r.move_pct)}>{move(r.move_pct)}</dd></div></dl>
-        <p className="small muted">{why(r)} · {clock(r.known)} · risk {r.risk_pct}%{r.weak.length?' · weak, because '+r.weak.join('; '):''}</p></article>)}
+        <p className="small muted">{why(r)} · {clock(r.known)} · risk {r.risk_pct}%{r.weak.length?' · weak, because '+r.weak.join('; '):''}</p><FakeNote r={r}/></article>)}
       {!open.length&&<p role="status">No open signal right now.</p>}
       {c.rows.some(r=>r.state==='CLOSED')&&<div className="tablewrap"><table aria-label="Renko signals of the last three days"><thead><tr>{['Signal','Time','Setup','Entry','Stop','Target 1','Target 2','How it ended','Result before costs'].map(h=><th key={h}>{h}</th>)}</tr></thead>
         <tbody>{c.rows.filter(r=>r.state==='CLOSED').map(r=><tr key={r.time}><td><b className={r.side==='BUY'?'positive-text':'negative-text'}>{r.side}{r.weak.length?' (weak)':''}</b></td><td>{clock(r.known)}</td><td>{why(r)}{r.weak.length>0&&<small className="muted"> Weak: {r.weak.join('; ')}.</small>}</td><td>{number(r.entry)}</td><td>{number(r.stop)}</td><td>{number(r.t1)}</td><td>{number(r.t2)}</td><td>{r.result}</td><td className={tone(r.move_pct)}>{move(r.move_pct)}</td></tr>)}</tbody></table></div>}
@@ -32,14 +36,14 @@ function Signals({d,onBox}) {
 }
 
 export default function Renko({symbol,expiry}) {
-  const ref=useRef(null),[state,setState]=useState({}),[box,setBox]=useState('');
+  const ref=useRef(null),view=useRef({}),[state,setState]=useState({}),[box,setBox]=useState('');
   const crude=symbol==='CRUDE OIL',month=crude?expiry||'':'';
   useEffect(()=>setBox(''),[symbol,month]);
   useEffect(()=>{
     let alive=true,timer;const path=ROOT+new URLSearchParams({symbol,...(month&&{expiry:month}),...(box&&{box})});
     setState(old=>old.data?.symbol===symbol?{...old,loading:true}:{loading:true});
     const load=()=>fetch(path,{cache:'no-store'}).then(async r=>{const d=await r.json();if(!r.ok)throw Error(d.error||'Renko chart unavailable');return d;})
-      .then(data=>{if(alive){setState({data});if(data.live)timer=setTimeout(load,60000);}})
+      .then(data=>{if(alive){setState({data});if(data.live)timer=setTimeout(load,(data.refresh_seconds||60)*1000);}})
       .catch(x=>{if(alive){setState(old=>({data:old.data?.symbol===symbol?old.data:undefined,error:x.message}));timer=setTimeout(load,60000);}});
     load();return()=>{alive=false;clearTimeout(timer);};
   },[symbol,month,box]);
@@ -56,25 +60,31 @@ export default function Renko({symbol,expiry}) {
     for(const v of d.levels) series.createPriceLine({price:v.price,color:v.side==='resistance'?'#c43d55':'#12805f',lineWidth:v.grade==='Strong'?2:1,lineStyle:v.grade==='Strong'?0:2,axisLabelVisible:true,
       title:(v.side==='resistance'?'Resistance ':'Support ')+v.touches+'×'});
     for(const v of d.previous) series.createPriceLine({price:v.price,color:'#8892a6',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:v.name});
+    drawZones(series,d.zones,{fromStart:false});
     if(arrows){
       const marks=new Map();                                    // One arrow on the brick that gave the signal.
       for(const r of d.calls.rows){const b=[...d.bricks].reverse().find(v=>v.minute<=r.time);
-        if(b&&!(r.weak.length&&marks.has(b.time))) marks.set(b.time,{time:b.time,position:r.side==='BUY'?'belowBar':'aboveBar',shape:r.side==='BUY'?'arrowUp':'arrowDown',color:r.side==='BUY'?'#0d7f63':'#c4304a',text:r.weak.length?r.side[0]:r.side,size:r.weak.length?1:2});}
+        const off=r.fake?.avoid;
+        if(b&&!((r.weak.length||off)&&marks.has(b.time))) marks.set(b.time,{time:b.time,position:r.side==='BUY'?'belowBar':'aboveBar',shape:r.side==='BUY'?'arrowUp':'arrowDown',color:off?'#8b93a1':r.side==='BUY'?'#0d7f63':'#c4304a',text:off?'Avoid':r.weak.length?r.side[0]:r.side,size:r.weak.length||off?1:2});}
       createSeriesMarkers(series,[...marks.values()].sort((a,b)=>a.time-b.time));
-      const open=d.calls.rows.find(r=>r.state!=='CLOSED'&&!r.weak.length)||d.calls.rows.find(r=>r.state!=='CLOSED');
+      const open=d.calls.rows.find(r=>r.state!=='CLOSED'&&!r.weak.length&&!r.fake?.avoid)||d.calls.rows.find(r=>r.state!=='CLOSED');
       if(open) for(const [name,value,color] of [['entry',open.entry,'#4688bb'],['stop',open.stop,'#c43d55'],['target 1',open.t1,'#12805f'],['target 2',open.t2,'#12805f']])
         series.createPriceLine({price:value,color,lineWidth:2,lineStyle:0,axisLabelVisible:true,title:open.side+' '+name});
     }
-    const count=d.bricks.length,fit=Math.min(110,Math.max(35,Math.round(ref.current.clientWidth/8)));chart.timeScale().setVisibleLogicalRange({from:Math.max(0,count-fit),to:count+fit/5});
-    return()=>chart.remove();
+    const count=d.bricks.length,fit=Math.min(110,Math.max(35,Math.round(ref.current.clientWidth/8))),key=d.symbol+'|'+d.box,saved=view.current[key];
+    if(saved&&saved.range){const shift=saved.range.to>=saved.count-1.5?count-saved.count:0;chart.timeScale().setVisibleLogicalRange({from:saved.range.from+shift,to:saved.range.to+shift});}
+    else chart.timeScale().setVisibleLogicalRange({from:Math.max(0,count-fit),to:count+fit/5});
+    return()=>{try{view.current[key]={range:chart.timeScale().getVisibleLogicalRange(),count};}catch(err){}chart.remove();};
   },[d,arrows]);
   return <div className="renko">
     <div className="oi-tools"><label>Box size<select value={box||String(d?.usual??'')} disabled={!d} onChange={e=>setBox(Number(e.target.value)===d.usual?'':e.target.value)}>
-      {(d?.choices||[]).map(v=><option key={v} value={String(v)}>{number(v)+' points'+(v===d.usual?' (chosen for '+d.symbol+')':'')}</option>)}</select></label>
+      {(d?.choices||[]).map(v=><option key={v} value={String(v)}>{number(v)+' points'+(v===d.usual?' (chosen for '+d.symbol+')':'')+(d.fixed?.includes(v)?' (fixed size)':'')}</option>)}</select></label>
       {d&&<p role="status">{d.symbol} {number(d.last)} · bricks going <b className={d.trend==='Up'?'positive-text':'negative-text'}>{d.trend.toLowerCase()}</b>, {d.run} in a row · turns at {number(d.reverses_at)} · {d.live?'up to ':'market closed, last candle '}{new Date(d.asof).toLocaleString('en-IN',{...zone,dateStyle:'medium',timeStyle:'short'})}</p>}</div>
     {state.error&&<p role="alert" className="notice warning">{state.error}</p>}{!d&&state.loading&&<p className="muted">Loading one-minute candles…</p>}
     <div ref={ref} className="renko-canvas" style={{display:d?undefined:'none'}} role="img" aria-label={'One-minute Renko chart of '+symbol}/>
-    {d&&<><Signals d={d} onBox={v=>setBox(Number(v)===d.usual?'':v)}/><h4>Support and resistance</h4><div className="tablewrap"><table aria-label="Renko support and resistance"><thead><tr>{['Level','Price','Distance','Times bricks turned here','Strength'].map(h=><th key={h}>{h}</th>)}</tr></thead>
+    {d&&<>{d.zones?.length>0&&<ul className="zone-list" aria-label="Renko buy and sell zones">{d.zones.map(z=><li key={z.side+z.low} className={z.side==='BUY'?'positive-text':'negative-text'}>{zoneText(z)} (5-minute candles)</li>)}</ul>}
+      {d.zones?.length>0&&<p className="small muted">{ZONE_NOTE}</p>}
+      <Signals d={d} onBox={v=>setBox(Number(v)===d.usual?'':v)}/><h4>Support and resistance</h4><div className="tablewrap"><table aria-label="Renko support and resistance"><thead><tr>{['Level','Price','Distance','Times bricks turned here','Strength'].map(h=><th key={h}>{h}</th>)}</tr></thead>
       <tbody>{d.levels.map(v=><tr key={v.side+v.price}><td>{v.side==='resistance'?'Resistance':'Support'}</td><td><b>{number(v.price)}</b></td><td>{(v.distance_pct>0?'+':'')+v.distance_pct+'%'}</td><td>{v.touches} ({v.tops} from above, {v.bottoms} from below)</td><td>{v.grade}</td></tr>)}</tbody></table></div>
       <p className="small muted">Built from finished one-minute candles of the last {d.sessions} trading days. Each brick is {number(d.box)} points, and turning round needs two bricks. The size is chosen so that a usual day has about 30 bricks. A level is a price where the bricks turned more than once, or the nearest single turn where there is no such price. Any level can break.</p></>}
   </div>;

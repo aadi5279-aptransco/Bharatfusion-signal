@@ -96,6 +96,12 @@ class Dashboard:
             out = analysis.chart_read(df, tf, daily)
             out.update(symbol=ticker, timeframe=tf, source="Yahoo Finance public chart", signals=[], trades=[], layers=traps.read(df, tf, ticker not in market.INDICES))
             try:
+                from insights import zones as zone_finder
+                out["zones"] = zone_finder.current(df.tail(600))
+            except Exception as exc:                          # The chart must stay readable without them.
+                log.warning("Zones failed (%s)", type(exc).__name__)
+                out["zones"] = []
+            try:
                 if tf == "1d" and ticker not in market.INDICES:
                     f = analysis.swing_input(df, self.fresh_history("NIFTY", "1d"))
                     out["signals"] = analysis.radar(f)

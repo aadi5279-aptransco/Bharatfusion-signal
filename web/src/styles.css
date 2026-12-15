@@ -284,3 +284,10 @@
 .smart-money .sm-count{color:var(--muted);margin-right:auto}
 .smart-money .sm-weak{color:var(--amber,#9a6400);white-space:nowrap;max-width:260px;overflow:hidden;text-overflow:ellipsis;display:inline-block;vertical-align:bottom}
 .smart-money .sm-live{margin:12px 0 16px}
+.renko-call.avoid {border-left-color:var(--muted);opacity:.85}
+.fake-avoid {margin:6px 0}
+.zone-list {list-style:none;padding:0;margin:8px 0;display:flex;flex-wrap:wrap;gap:6px 18px;font-size:13px;font-weight:600}
+.analyse-chart .oi-tools p {margin:0}
+.live-dot {display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--green);margin-right:6px;animation:live-pulse 1.6s ease-in-out infinite}
+@keyframes live-pulse {50% {opacity:.35}}
+@media (prefers-reduced-motion: reduce) {.live-dot {animation:none}}

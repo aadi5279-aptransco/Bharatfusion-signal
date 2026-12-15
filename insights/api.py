@@ -637,9 +637,23 @@ def create_app(service=None):
         expiry=request.args.get('expiry')
         if not symbol:return jsonify(status='SEARCH',note='Enter a Dhan mapped stock or index symbol',disclaimer=DISCLAIMER)
         if len(symbol)>64:return jsonify(error='Invalid symbol'),400
-        try:return jsonify(with_evidence('analyse',service.analyse(symbol,datetime.now(IST),expiry)))
+        # The page's silent one-minute refresh redraws the analysis without adding track-record entries.
+        quiet=dict(record=False) if request.args.get('refresh')=='1' else {}
+        try:return jsonify(with_evidence('analyse',service.analyse(symbol,datetime.now(IST),expiry,**quiet)))
         except ValueError as exc:return jsonify(status='UNAVAILABLE',error=str(exc),disclaimer=DISCLAIMER),400
         except Exception:return jsonify(status='UNAVAILABLE',error='Licensed Dhan data/entitlement unavailable; no trade inferred',disclaimer=DISCLAIMER),503
+
+    @app.get('/api/v1/market-insights/analyse/chart')
+    def analyse_chart():
+        symbol=(request.args.get('symbol') or '').strip()
+        tf=request.args.get('tf') or '5m'
+        if not 0<len(symbol)<=64:return jsonify(error='Invalid symbol'),400
+        from insights.analyse_workflow import FRAMES
+        if tf not in FRAMES:return jsonify(error='Choose one of '+', '.join(FRAMES)),400
+        # The chart asks again every few seconds, so missing candles are a state of the chart, not a server error.
+        try:return jsonify(service.analyse_chart(symbol,tf,datetime.now(IST)))
+        except ValueError as exc:return jsonify(status='UNAVAILABLE',symbol=symbol,timeframe=tf,error=str(exc)[:200])
+        except Exception:return jsonify(status='UNAVAILABLE',symbol=symbol,timeframe=tf,error='Candles are not available from Dhan right now')
 
     @app.get('/api/v1/market-insights/analyse/renko')
     def analyse_renko():

@@ -161,6 +161,34 @@ after, so the page shows it as positioning, not a forecast.
 
 **Europe markets** were removed from the Dashboard, with their background thread and endpoint.
 
+## Live charts, timeframe signals, fake-breakout check, buy and sell zones and startup data, added on 15 December 2026
+
+**Analyse tab**
+- The price chart now has a **Timeframe** list: 1, 3, 5 and 15 minutes, 1 hour and 1 day. BUY and SELL signals are worked out for the chosen timeframe with the same break-and-retest rule as Stock Research (`insights/ai_dashboard/signals.py`), from completed Dhan candles only (`GET /api/v1/market-insights/analyse/chart?symbol=&tf=`).
+- While the market is open the chart updates by itself: every 15 seconds on 1 and 3 minutes, 20 seconds on 5 minutes, 30 seconds on 15 minutes and 60 seconds on 1 hour. The candle still forming is drawn grey from the live price and is never used by a signal. Your zoom is kept across updates. The analysis below the charts refreshes every minute without writing new track-record entries.
+- The Renko chart refreshes every 20 seconds while the market is open and offers a fixed **25-point** box for indices (and for shares above ₹1,250). 25-point boxes have no measured past result, and the page says so.
+
+**Fake-breakout check** (`insights/fake_breakout.py`). It is a layer: it never changes a signal's entry, stop or targets. A signal with enough warnings is marked **AVOID — likely fake breakout**, drawn as a grey arrow and listed with its reasons; it is not hidden. It is used on Analyse, Stock Research, Renko and Index Options / F&O retest signals. The warnings were chosen on January 2024 to November 2025 (593,713 chart signals) and checked once on December 2025 to 11 December 2026:
+
+| Chart | Marked Avoid (earlier / later) | The rest (earlier / later) |
+|---|---|---|
+| Shares, 1 hour | −0.61% / −0.48% | −0.19% / −0.31% |
+| Indices, 1 hour | −0.46% / −0.23% | +0.04% / −0.04% |
+| Shares, 3 minutes | −0.11% / −0.09% | −0.08% / −0.07% |
+| Shares, 5 minutes | −0.12% / −0.11% | −0.09% / −0.08% |
+| Shares, 15 minutes | −0.10% / −0.09% | −0.07% / −0.08% |
+
+On daily charts and same-day index charts no warning told fake breakouts from real ones, so there the warnings are shown as information only. The kept signals still lost money after costs: the check lowers risk, it does not make the rule profitable.
+
+**Buy and sell zones** (`insights/zones.py`) are drawn as green and red bands on the Analyse chart, Renko and Stock Research (opened from the Sector Map). A buy zone is the quiet base before a strong move up, a sell zone the base before a strong move down; a zone ends when a candle closes through it or after three returns. Measured on daily charts (`insights/zones_study.py`), price held at a zone 46% of the time against 48% at an ordinary band beside it, so zones are for placing stops and judging risk, not reasons to trade.
+
+**Data at startup and after hours**
+- Dhan publishes the day's daily candle late in the evening. After the close the app now adds that candle from NSE's own end-of-day files (the bhavcopy for shares, `ind_close_all` for indices), but only when NSE's previous close agrees with Dhan's last close (`insights/official_close.py`, files kept in `official_close/`). Pre-Market, Swing Trades, Multibagger, Positional, the dashboard and the gap finder no longer wait for Dhan.
+- Every tab's last result is saved in `tab_snapshots/` and shown at once after a restart, with a note saying when it was made.
+- When the app starts after hours, on a weekend or before 9:15, it prepares the Pre-Market list, the dashboard and the Swing Trades / Multibagger scans for the last completed session straight away instead of waiting for the next scheduled scan. During market hours the dashboard refreshes every five minutes instead of once at 9:20.
+- After hours the Analyse movers use NSE's official close against the previous close (Dhan's quote shows 0% then).
+- niftyindices.com started answering with a web page; the NIFTY 500 list now falls back to NSE's archive copy. The bulk and block deal reports fall back to NSE's archive files of the same day.
+
 ## Backend APIs
 
 `GET /api/v1/health`, `GET /api/v1/market-insights/dashboard`, `/intraday`, `/btst`, `/index-options`, `/fo-stocks`, `/analyse?symbol=NIFTY`, `/analyse/renko?symbol=NIFTY`, `/track-record`, `/backtests`, `/status`.

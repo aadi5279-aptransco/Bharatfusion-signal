@@ -59,7 +59,7 @@ def run():
                 expect(layer.get_by_role("cell",name="Bull trap",exact=True).first).to_be_visible()
                 expect(layer.get_by_role("cell",name="Resistance",exact=True).first).to_be_visible()
                 expect(layer.get_by_role("cell",name="Support",exact=True).first).to_be_visible()
-                for name in ("Bull and bear traps","Support and resistance"):
+                for name in ("Bull and bear traps","Support, resistance and buy/sell zones"):
                     box=view.get_by_label(name);expect(box).to_be_checked();box.uncheck();box.check()
                 view.get_by_text("Structure events and price zones").click()
                 view.get_by_role("button",name="Load company filings and research").click()

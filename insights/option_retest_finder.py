@@ -307,11 +307,16 @@ class OptionRetest:
         if risk<=0: rec.update(state='CLOSED',why='MISSED',note='Price had already passed the stop')
         else: rec.update(t1=money(entry+sign*rule.T1*risk),t2=money(entry+sign*rule.T2*risk),limit=money(entry+sign*CHASE*risk))
         rec['notes']=self.notes(r,rec)
+        try:
+            from insights import fake_breakout as fb
+            if getattr(slow,'fake_check',None) is None: slow.fake_check=fb.prepare(slow.o,slow.h,slow.l,slow.c,slow.v)
+            rec['fake']=fb.check(slow.fake_check,r['at'],r['broke'],r['side'],float(r['level']['price']),'share-day' if item['group']==SHARE else 'index-day')
+        except (KeyError,TypeError,ValueError,IndexError): rec['fake']=None
         with self.lock: self.records[name]=rec
         if rec['live'] and rec['state']=='NEW':
             if item['group']==SHARE:
                 with self.lock: self.news.append(rec)
-            else: self.tell('option-retest:'+name,f"Index Options — BUY {self.called(rec)} — {rec['title']}",self.terms(rec)+f". {item['symbol']} stop {rec['stop']:,.2f}. Research signal; no order placed.",'Index Options')
+            else: self.tell('option-retest:'+name,f"Index Options — BUY {self.called(rec)} — {rec['title']}"+(' — AVOID, likely fake breakout' if (rec.get('fake') or {}).get('avoid') else ''),self.terms(rec)+f". {item['symbol']} stop {rec['stop']:,.2f}. Research signal; no order placed.",'Index Options')
         return rec
 
     @staticmethod

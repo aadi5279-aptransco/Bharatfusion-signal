@@ -215,7 +215,15 @@ class DhanReadOnly:
             # This is still read-only Dhan OHLCV. Today may be used only
             # after close; otherwise discard the incomplete session.
             if completed_today:
-                return frame[frame.index.date<=now.date()].sort_index()
+                out=frame[frame.index.date<=now.date()].sort_index()
+                if not oi and (not len(out) or out.index[-1].date()<now.date()):
+                    # Dhan publishes today's candle late in the evening. NSE's own end-of-day file fills it, only
+                    # when NSE's previous close agrees with Dhan's last one (insights/official_close.py).
+                    try:
+                        from insights import official_close
+                        out=official_close.fill(out,item,now)
+                    except Exception:pass
+                return out
             return frame[frame.index.date<now.date()].sort_index()
         except (ValueError,KeyError,TypeError):raise BrokerUnavailable('Invalid Dhan daily candles') from None
 

@@ -76,6 +76,8 @@ function Card({r,show}) {
     <p className="small muted">{r.title}, {up?'up through':'down through'} {number(r.level)} ({r.names.join(', ')}). {r.trapped_at?`False breakout at ${clock(r.broke_at)}, failed by ${clock(r.trapped_at)}`:`Breakout ${clock(r.broke_at)}`}, retest {clock(r.retest_at)}, signal {clock(r.at)}.</p>
     {o.t2&&<p className="small muted">One lot of {o.lot}: costs {whole(o.cost)}, about {whole(o.risk)} lost at the stop, {whole(o.gain1)} gained at target 1. Do not enter once {r.symbol} is {up?'above':'below'} {number(r.limit)}.</p>}
     {r.notes.length>0&&<ul className="small retest-notes">{r.notes.map(n=><li key={n}>{n}</li>)}</ul>}
+    {r.fake?.warnings?.length>0&&(r.fake.avoid?<p className="notice warning fake-avoid"><b>AVOID — likely fake breakout.</b> {r.fake.warnings.join('; ')}.</p>
+      :<p className="small muted">Fake-breakout warning: {r.fake.warnings.join('; ')}.{r.fake.measured===false?' On same-day index charts this check has not been shown to work, so it never marks Avoid there.':''}</p>)}
     <button type="button" className="triple-more" onClick={()=>show(r)}>Show chart</button>
   </article>;
 }

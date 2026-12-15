@@ -162,6 +162,15 @@ class GapFinder:
                 if f is None or not len(f):
                     return
                 f.index=f.index.strftime('%Y-%m-%d');daily=f[f.index<day.isoformat()]
+                if len(daily) and daily.index[-1]<before:
+                    # Dhan publishes late in the evening; NSE's own end-of-day file gives the same candle earlier.
+                    try:
+                        from insights import official_close
+                        bar=official_close.bar_for(date.fromisoformat(before),x['symbol'],float(daily.close.iloc[-1]))
+                    except Exception:
+                        bar=None
+                    if bar:
+                        daily=pd.concat([daily,pd.DataFrame([{k:bar[k] for k in daily.columns if k in bar}],index=[before])])
                 tmp=path.with_suffix('.tmp.npz')
                 np.savez_compressed(tmp,day=np.asarray(daily.index,dtype='U10'),**{k:daily[k].to_numpy() for k in daily});os.replace(tmp,path)
             if not len(daily):

@@ -83,12 +83,24 @@ def run():
                 expect(rows.first).to_be_visible()
                 if shots:
                     renko.screenshot(path=str(Path(shots)/'renko-signals.png'))
+                expect(size.locator('option', has_text='(fixed size)')).to_have_count(1)            # The 25-point box.
+                chart = page.locator('.analyse-chart')
+                expect(chart.locator('canvas').first).to_be_visible()
+                for tf, name in (('3m', 'Buy and sell signals, 3m'), ('15m', 'Buy and sell signals, 15m'), ('5m', 'Buy and sell signals, 5m')):
+                    chart.get_by_label('Timeframe', exact=True).select_option(tf)
+                    expect(chart.get_by_role('region', name=name)).to_be_visible()
+                expect(chart.get_by_text('Market closed', exact=False)).to_be_visible()
+                expect(chart.locator('.zone-list li').or_(chart.get_by_text('No open buy or sell zone', exact=False)).first).to_be_visible()
+                expect(chart.get_by_text('Shaded bands are buy zones', exact=False)).to_be_visible()
+                if shots:
+                    chart.screenshot(path=str(Path(shots)/'analyse-timeframe-chart.png'))
                 arrows.get_by_role('button', name='Use ', exact=False).click()
                 expect(arrows.get_by_text('the rule lost money on indices', exact=False)).to_have_count(0)
                 page.get_by_role('button', name='CRUDE OIL', exact=False).click()
                 expect(page.get_by_role('heading', name='Renko chart · 1 minute · CRUDE OIL')).to_be_visible()
-                # The five-minute candles stay beside the new chart.
-                expect(page.get_by_role('heading', name='Completed 5-minute price candles · CRUDE OIL')).to_be_visible()
+                # The candlestick chart stays beside the Renko chart, now with a choice of timeframe.
+                expect(page.get_by_role('heading', name='Price chart · BUY and SELL signals · CRUDE OIL')).to_be_visible()
+                expect(page.locator('.analyse-chart').get_by_text('NSE trading hours only', exact=False)).to_be_visible()
                 ladder = page.locator('.oi-ladder')
                 expect(ladder.locator('.oi-row')).to_have_count(21)
                 expect(ladder.locator('.oi-row.atm')).to_have_count(1)

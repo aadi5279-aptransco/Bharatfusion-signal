@@ -10,6 +10,7 @@ import {createRoot} from 'react-dom/client';
 import {createChart, createSeriesMarkers, CandlestickSeries} from 'lightweight-charts';
 import './styles.css';
 import ScannerPanel from './scanner.js';
+import AnalyseChart from './analyse_chart.jsx';
 import PositionalPanel from './positional.js';
 import IndexOrderFlowPanel from './index_orderflow.js';
 import QGLPPanel from './qglp.js';
@@ -339,9 +340,10 @@ function Analyse({data,onSearch,busy}){
    e('input',{value:expiry,onChange:ev=>setExpiry(ev.target.value),placeholder:'Expiry YYYY-MM-DD (optional)','aria-label':'Expiry date'}),
    e('button',{type:'submit',disabled:busy},busy?'Analysing…':'Analyse stock / ATM option')),
   data.error?e(Notice,{warning:true},data.error):null,
+  data.symbol?e('p',{className:'small muted',role:'status'},data.live?'Live: the charts update by themselves while the market is open; the analysis below refreshes every minute'+(data.refreshed_at?' (last '+new Date(data.refreshed_at).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata'})+')':'')+'.':'Market closed: showing the last completed session.',data.refresh_error?' Last refresh failed: '+data.refresh_error:''):null,
   data.symbol?e(AnalyseEvidence,{data}):null,
   data.symbol?e(Section,{title:`Renko chart · 1 minute · ${data.symbol}`},e(Renko,{symbol:data.symbol,expiry:data.expiry})):null,
-  data.symbol&&!m?e(Section,{title:'Cash or index price chart'},e(PriceChart,{candles:data.candles||[],chartEvidence:data.charts?.[0],plan:data.entry_plan})):null,
+  data.symbol&&!m?e(Section,{title:`Price chart · BUY and SELL signals · ${data.symbol}`},e(AnalyseChart,{symbol:data.symbol,chartEvidence:data.charts?.[0],plan:data.entry_plan})):null,
   m?e(React.Fragment,null,
     e('div',{className:'tile-grid'},e(Tile,{title:'OPEN-INTEREST PCR',value:m.pcr}),e(Tile,{title:'MAX PAIN',value:m.max_pain}),e(Tile,{title:'OI SUPPORT',value:m.oi_support}),e(Tile,{title:'OI RESISTANCE',value:m.oi_resistance})),
     e(Section,{title:'Multi-timeframe trend and flow proxies'},
@@ -352,7 +354,7 @@ function Analyse({data,onSearch,busy}){
         ' · Dhan depth: ',data.market_depth?.status||'UNAVAILABLE',
         data.market_depth?.bid_ask_ratio!=null?' · Resting bid/ask ratio '+data.market_depth.bid_ask_ratio:''),
       e('p',{className:'small muted'},'OI changes and order-book quantities are positioning/liquidity proxies, not evidence of executed order flow.')),
-    e(Section,{title:`Completed 5-minute price candles · ${data.symbol}`},e(PriceChart,{candles:data.candles||[],chartEvidence:data.charts?.[0],plan:data.entry_plan})),
+    e(Section,{title:`Price chart · BUY and SELL signals · ${data.symbol}`},e(AnalyseChart,{symbol:data.symbol,chartEvidence:data.charts?.[0],plan:data.entry_plan})),
     e('div',{className:'split'},e(Section,{title:`Option-chain OI · ${data.symbol} · ${data.expiry}`},e(OiLadder,{strikes:m.strikes,spot:data.spot})),
      e(Section,{title:'Legacy OI-gated premium scenario'},e('p',null,`Rule-based tilt: ${data.bias||'Undetermined'}`),e('p',{className:'muted'},data.note),e('p',null,`Call OI Δ: ${m.call_change?.toLocaleString('en-IN')} · Put OI Δ: ${m.put_change?.toLocaleString('en-IN')}`),e(Notice,{warning:true},m.iv_percentile_note),e(Signals,{items:data.plan?[data.plan]:[],empty:'No validated entry/target/stop plan for this option chain.'}))))
    :data.symbol?e(Notice,null,'Optional option-chain unavailable. Underlying price research remains shown above.'):
@@ -1033,7 +1035,20 @@ function App(){
   return()=>{alive=false;clearInterval(id);};
  },[refreshBusy,active,exitState]);
  const searchVersion=useRef(0);
- const onSearch=async(symbol,expiry)=>{const v=++searchVersion.current;setBusy(true);setError('');try{const response=await api('/api/v1/market-insights/analyse?symbol='+encodeURIComponent(symbol.trim())+(expiry?'&expiry='+encodeURIComponent(expiry):''));if(v===searchVersion.current)setData(response);}catch(ex){if(v===searchVersion.current){setData({});setError(ex.message);}}finally{if(v===searchVersion.current)setBusy(false);}};
+ const onSearch=async(symbol,expiry)=>{const v=++searchVersion.current;setBusy(true);setError('');try{const response=await api('/api/v1/market-insights/analyse?symbol='+encodeURIComponent(symbol.trim())+(expiry?'&expiry='+encodeURIComponent(expiry):''));if(v===searchVersion.current){lastSearch.current={symbol:symbol.trim(),expiry};setData(response);}}catch(ex){if(v===searchVersion.current){setData({});setError(ex.message);}}finally{if(v===searchVersion.current)setBusy(false);}};
+ // A chart that was analysed keeps updating while its market is open, without the busy state and without new track-record entries.
+ const lastSearch=useRef(null);
+ useEffect(()=>{
+  if(active!=='Analyse'||!data.symbol||!data.live)return;
+  let alive=true;
+  const id=setInterval(async()=>{
+   const q=lastSearch.current,v=searchVersion.current;if(!q)return;
+   try{const r=await api('/api/v1/market-insights/analyse?symbol='+encodeURIComponent(q.symbol)+(q.expiry?'&expiry='+encodeURIComponent(q.expiry):'')+'&refresh=1');
+    if(alive&&v===searchVersion.current&&r.symbol)setData({...r,refreshed_at:Date.now()});}
+   catch(ex){if(alive&&v===searchVersion.current)setData(d=>({...d,refresh_error:ex.message}));}
+  },60000);
+  return()=>{alive=false;clearInterval(id);};
+ },[active,data.symbol,data.live]);
  const select=label=>{if(label===active)return;searchVersion.current++;setBusy(false);setActive(route[label]?label:'Dashboard');setError('');setData({});};
  if(exitState==='requested')return e('main',{className:'content'},e('section',{className:'panel',style:{padding:32}},e('h1',null,'Exit requested'),e('p',null,'BharatSignal is shutting down its local server and background scans. You can close this browser tab.'),e('p',null,'To open it again, double-click START_INSIGHTS.bat. Your settings and saved data are retained.')));
  return e('div',{className:'shell'},
@@ -1044,7 +1059,7 @@ function App(){
   e('div',{className:'workspace'},
    e('header',{className:'topbar'},e('div',null,e('small',{className:'muted'},'BHARATSIGNAL / MARKET INSIGHTS'),e('h1',null,active)),
     e('div',{className:'top-actions'},e(Badge,{type:'positive'},'NO ORDER PLACEMENT'),e(Badge,null,'DHAN · '+health.status),e('button',{className:'theme-btn',onClick:()=>setTheme(theme==='dark'?'light':'dark')},theme==='dark'?'☀ Light':'☾ Dark'),e('button',{className:'theme-btn',onClick:onExit,disabled:exitState==='busy',title:'Stop the local app and background scans'},exitState==='busy'?'Exiting…':'Logout / Exit'))),
-   e('main',{className:'content'},active==='AI Dash board'?null:e(PatternInspector,{tab:active}),exitError?e(Notice,{warning:true},exitError):null,e(NotificationCenter,{onOpen:select}),e(Notice,{warning:true},RISK),e(DataHealth,{data:health.data_layer}),
+   e('main',{className:'content'},active==='AI Dash board'?null:e(PatternInspector,{tab:active}),exitError?e(Notice,{warning:true},exitError):null,e(NotificationCenter,{onOpen:select}),e(Notice,{warning:true},RISK),e(DataHealth,{data:health.data_layer}),data&&data.restored_note&&!['Analyse','AI Dash board','Scanner','Positional'].includes(active)?e(Notice,null,data.restored_note):null,
     error?e(Notice,{warning:true},error):null,
     ['Index Options','F&O Stocks'].includes(active)?e(OptionRetest,{key:active,tab:active==='Index Options'?'index':'stocks'}):null,
     !['Positional','Scanner','Model Health','AI Dash board'].includes(active)&&e(TabEvidence,{info:data.phase4}),

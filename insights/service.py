@@ -94,6 +94,7 @@ class InsightsService:
                 self._snapshots['pre-market']=saved
         except (OSError,ValueError,TypeError):
             pass
+        self._restore_snapshots()
         self.stock_scanner=StockScanner(self.broker,self.root,_holiday_set,self._job_lock)
         self.stock_scanner.integration=self.tab_integration
         self.nifty500=Nifty500Universe(self.broker,self.root)
@@ -261,6 +262,76 @@ class InsightsService:
             if name in ('intraday','fo-stocks','swing-trades') and hasattr(self,'liquidity'):payload['liquidity']=self.liquidity.metadata(now)
             payload['updated_at']=now.isoformat();payload['disclaimer']=DISCLAIMER
             self._snapshots[name]=payload;self._timestamps[name]=now.isoformat()
+        self._save_snapshot(name,payload)
+
+    SAVED_TABS=('dashboard','intraday','btst','btst-closing','index-options','fo-stocks','swing-trades','multibagger')
+
+    def _save_snapshot(self,name,payload):
+        """Each tab's last result is kept on disk, so a restart shows it at once instead of an empty tab."""
+        if name not in self.SAVED_TABS:return
+        try:
+            text=json.dumps(payload,default=str)
+            if len(text)>8_000_000:return
+            folder=Path(self.root)/'tab_snapshots';folder.mkdir(parents=True,exist_ok=True)
+            temp=folder/(name+'.json.tmp');temp.write_text(text,encoding='utf-8');temp.replace(folder/(name+'.json'))
+        except (OSError,TypeError,ValueError):
+            pass
+
+    def _restore_snapshots(self):
+        folder=Path(self.root)/'tab_snapshots'
+        for name in self.SAVED_TABS:
+            try:
+                saved=json.loads((folder/(name+'.json')).read_text(encoding='utf-8'))
+                stamp=datetime.fromisoformat(saved['updated_at'])
+            except (OSError,ValueError,TypeError,KeyError):
+                continue
+            if not isinstance(saved,dict) or stamp.tzinfo is None:continue
+            saved['restored_from']=stamp.isoformat()
+            saved['restored_note']=('Saved result from '+stamp.astimezone(IST).strftime('%d %b %Y %H:%M')+
+                                    ' IST, shown until the next scan replaces it.')
+            self._snapshots[name]=saved;self._timestamps[name]=stamp.isoformat()
+
+    def _current(self,name,session):
+        """Whether a tab's saved result already covers the completed `session` (a date)."""
+        snap=self.snapshot(name)
+        if name=='dashboard':return snap.get('session_date')==session.isoformat() and bool(snap.get('indices'))
+        try:stamp=datetime.fromisoformat(snap['updated_at']).astimezone(IST)
+        except (KeyError,TypeError,ValueError):return False
+        return stamp>=datetime.combine(session,datetime.min.time(),IST).replace(hour=15,minute=40)
+
+    def _reads_daily(self):
+        return all(callable(getattr(self.broker,n,None)) for n in ('configured','instruments','daily'))
+
+    def _refresh_dashboard(self,local,why):
+        """The dashboard from the latest completed candles. It is an extra: a failure is recorded and never stops the scan after it."""
+        if not self._reads_daily():return False
+        try:
+            self.dashboard(local);return True
+        except Exception as exc:  # noqa: BLE001 - the Pre-Market and daily scans must still run.
+            with self._lock:self._last_error=why+': '+str(exc)[:160]
+            return False
+
+    def _prepare_last_session(self,local,expected,longterm=True):
+        """Outside market hours, fill the dashboard and the daily tabs from the last completed session straight away
+        instead of waiting for the next scheduled scan. Each is done once per session; a dashboard that is still not
+        current is tried again in the next half hour."""
+        done=[];day=expected.isoformat();bucket=int(local.timestamp())//1800
+        if not self._current('dashboard',expected) and ('prepare-dashboard',day,bucket) not in self._done:
+            self._done.add(('prepare-dashboard',day,bucket))
+            if self._refresh_dashboard(local,'prepare dashboard'):done.append('dashboard')
+        if (longterm and self._reads_daily() and ('prepare-longterm',day) not in self._done
+                and not (self._current('swing-trades',expected) and self._current('multibagger',expected))):
+            self._done.add(('prepare-longterm',day))
+            self.scan_longterm(local,swing_keys={liquidity_key(x) for x in self.liquidity.selected('swing-trades',local)})
+            done.append('Swing Trades and Multibagger')
+        return dict(status='PREPARED FROM THE LAST SESSION: '+' and '.join(done)) if done else None
+
+    def _morning_prepare(self,local,calendar):
+        """Before 09:15: the long daily scan only until 08:55, so it never delays the session's first jobs."""
+        try:return self._prepare_last_session(local,completed_session(local,calendar),longterm=(local.hour,local.minute)<(8,55))
+        except (BrokerUnavailable,ValueError,KeyError,TypeError) as exc:
+            with self._lock:self._last_error='prepare: '+str(exc)[:160]
+            return None
 
     def snapshot(self,name):
         with self._lock:return dict(self._snapshots.get(name,{'status':'UNKNOWN TAB'}))
@@ -870,14 +941,18 @@ class InsightsService:
         from insights import analyse_workflow
         return analyse_workflow.renko_chart(self,symbol,now or datetime.now(IST),expiry,_holiday_set(),box)
 
-    def analyse(self,symbol,now=None,expiry=None):
+    def analyse_chart(self,symbol,tf,now=None):
+        from insights import analyse_workflow
+        return dict(analyse_workflow.price_chart(self,symbol,tf,now or datetime.now(IST),_holiday_set()),disclaimer=DISCLAIMER)
+
+    def analyse(self,symbol,now=None,expiry=None,record=True):
         from insights import analyse_workflow
         now=now or datetime.now(IST)
         result=dict(analyse_workflow.analyse(
-            self,symbol,now,expiry,_holiday_set(),_norm),
+            self,symbol,now,expiry,_holiday_set(),_norm,record=record),
             disclaimer=DISCLAIMER)
         plan=result.get('entry_plan')
-        if isinstance(plan,dict) and plan.get('entry'):
+        if record and isinstance(plan,dict) and plan.get('entry'):
             self._update('analyse-notification',dict(signals=[dict(plan,symbol=result.get('symbol',symbol),strategy='Analyse conditional scenario',reasons=result.get('reasons',[]),status='CONDITIONAL UNDERLYING RESEARCH')]),now)
         return result
 
@@ -1483,9 +1558,9 @@ class InsightsService:
                 return dict(status='BLOCKED — daily source unavailable')
             if not self._job_lock.acquire(blocking=False):return dict(status='SCAN ALREADY RUNNING')
             try:
-                expected=completed_session(local,calendar).isoformat();cached=self.snapshot('pre-market')
+                session=completed_session(local,calendar);expected=session.isoformat();cached=self.snapshot('pre-market')
                 if cached.get('previous_session')==expected and cached.get('assessed',0)>0 and not cached.get('mixed_data_dates'):
-                    return dict(status='PRE-MARKET WATCHLIST SAVED',watchlist_date=expected)
+                    return self._prepare_last_session(local,session) or dict(status='PRE-MARKET WATCHLIST SAVED',watchlist_date=expected)
                 key=('offhours-premarket',int(local.timestamp())//300)
                 if key in self._done:return dict(status='WAITING FOR SOURCE RETRY')
                 self._done.add(key);result=self.scan_premarket(local)
@@ -1499,7 +1574,8 @@ class InsightsService:
         if morning:
             try:
                 key=(local.date().isoformat(),'premarket-8am')
-                if key in self._done:return dict(status='PRE-MARKET WATCHLIST ALREADY COMPLETE')
+                if key in self._done:
+                    return self._morning_prepare(local,calendar) or dict(status='PRE-MARKET WATCHLIST ALREADY COMPLETE')
                 # Reuse an after-close batch only if it belongs to the most
                 # recent actual eligible trading day. Weekends and configured
                 # holidays are skipped, without assuming calendar-day minus 1.
@@ -1514,12 +1590,14 @@ class InsightsService:
                     and cached.get('scan_version')==premarket_setups.VERSION
                     and cached.get('assessed',0)>0 and not cached.get('mixed_data_dates')):
                     self._done.add(key)
-                    return dict(status='PRE-MARKET WATCHLIST READY FROM PRIOR CLOSE',
-                                assessed=cached['assessed'])
-                result=self.scan_premarket(local)
-                self._done.add(key)
-                return dict(status='PRE-MARKET WATCHLIST COMPLETE',
-                            assessed=result.get('assessed',0))
+                    out=dict(status='PRE-MARKET WATCHLIST READY FROM PRIOR CLOSE',assessed=cached['assessed'])
+                else:
+                    result=self.scan_premarket(local)
+                    self._done.add(key)
+                    out=dict(status='PRE-MARKET WATCHLIST COMPLETE',assessed=result.get('assessed',0))
+                prepared=self._morning_prepare(local,calendar)       # In the same tick, so a repeat call finds nothing left to do.
+                if prepared:out['prepared']=prepared['status']
+                return out
             except (BrokerUnavailable,ValueError,KeyError,TypeError) as exc:
                 with self._lock:self._last_error='premarket: '+str(exc)[:160]
                 return dict(status='PRE-MARKET WATCHLIST UNAVAILABLE')
@@ -1540,6 +1618,10 @@ class InsightsService:
                     self._done.add(attempt)
                     try:prepared_count=self.scan_premarket(local).get('assessed',0)
                     except (BrokerUnavailable,ValueError,KeyError,TypeError) as exc:self._last_error='premarket-prep: '+str(exc)[:160]
+                if not self._current('dashboard',local.date()):     # The whole session, once Dhan or NSE has the day's candle.
+                    dash_key=(local.date().isoformat(),'dashboard-close',int(local.timestamp())//1800)
+                    if dash_key not in self._done:
+                        self._done.add(dash_key);self._refresh_dashboard(local,'dashboard')
                 if key in self._done:return dict(status='DAILY LONGTERM ALREADY COMPLETE',premarket_prepared=prepared_count)
                 result=self.scan_longterm(local,swing_keys={liquidity_key(x) for x in self.liquidity.selected('swing-trades',local)})
                 result['premarket_prepared']=prepared_count
@@ -1564,6 +1646,14 @@ class InsightsService:
                         self._done.add(index_key)
                     except (BrokerUnavailable,ValueError,KeyError,TypeError) as exc:
                         with self._lock:self._last_error='index-options: '+str(exc)[:160]
+            if (now.hour,now.minute)>=(9,20):
+                dash_key=(date,'dashboard-refresh',(now.hour*60+now.minute)//5)
+                if dash_key not in self._done and (date,'dashboard') in self._done:
+                    try:
+                        self.dashboard(now);completed.append('dashboard-refresh')
+                        self._done.add(dash_key)
+                    except (BrokerUnavailable,ValueError,KeyError,TypeError) as exc:
+                        with self._lock:self._last_error='dashboard: '+str(exc)[:160]
             if (local.hour,local.minute)>=(9,45):
                 self.refresh_liquidity(local)
             jobs=[

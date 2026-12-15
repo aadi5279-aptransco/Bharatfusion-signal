@@ -68,6 +68,7 @@ def opening(x, days):
 def same_day(df, tf, kind, market=None, sessions=None):
     """Signals of the last `sessions` trading days. `market` is NIFTY on the same timeframe: a share is not traded against it."""
     x = chart(df, tf, kind)
+    x.fake_group = 'index-day' if kind == 'index' else 'share-day'
     busy = opening(x, USUAL[tf])
     nifty = chart(market, tf, 'index') if market is not None else None
     found, waiting = [], []
@@ -137,6 +138,7 @@ def swing(df, tf):
     """Breaks, traps and retests of confirmed swing highs and lows. One that comes while another is open is weak."""
     s = SWING[tf]
     x = series(df, s.floor, 60 if tf == '60m' else 0)
+    x.fake_group = 'hour' if tf == '60m' else 'daily'
     end = len(x.c)
     if end < 60:
         return [], []
@@ -210,6 +212,19 @@ def money(v):
 RESULT = {'STOPPED': 'Stopped', 'TARGET 2': 'Both targets reached', 'BACK TO ENTRY': 'Target 1, then back to entry'}
 
 
+def fake(x, r):
+    """The fake-breakout check of insights/fake_breakout.py, a mark beside the signal that never changes it."""
+    from insights import fake_breakout as fb
+    p = getattr(x, 'fake_check', None)
+    if p is None:
+        p = fb.prepare(x.o, x.h, x.l, x.c, x.v)
+        try:
+            x.fake_check = p
+        except AttributeError:
+            pass
+    return fb.check(p, r['at'], r['broke'], r['side'], float(r['level']['price']), getattr(x, 'fake_group', 'share-day'))
+
+
 def row(x, r, checks=()):
     i = r['at']
     sign = r['side']
@@ -218,7 +233,8 @@ def row(x, r, checks=()):
     risk = sign*(entry-r['stop'])
     out = dict(side='BUY' if sign > 0 else 'SELL', kind=r['kind'], title=NAMES[r['kind']], time=stamp(x, i), known=known(x, i), level=money(r['level']['price']), names=r['level']['names'],
                broke_at=stamp(x, r['broke']), retest_at=None if r['touch'] is None else stamp(x, r['touch']), entry=money(entry), stop=money(r['stop']),
-               t1=money(entry+sign*rule.T1*risk), t2=money(entry+sign*rule.T2*risk), risk_pct=round(100*risk/entry, 2), trend=bool(r['trend']), at=i, weak=list(checks))
+               t1=money(entry+sign*rule.T1*risk), t2=money(entry+sign*rule.T2*risk), risk_pct=round(100*risk/entry, 2), trend=bool(r['trend']), at=i, weak=list(checks),
+               fake=fake(x, r))
     if r.get('missed'):
         return dict(out, state='MISSED', result='No entry, the next candle '+r['missed'], move_pct=None, r=None, exits=[])
     if not trade:
@@ -240,8 +256,10 @@ def wait(x, r):
 
 def empty(tf, share, note=None):
     from . import signal_results as past
+    from insights.fake_breakout_results import TEXT
     tested = past.TESTED.get(('share' if share else 'index', tf))
-    return dict(version=VERSION, rows=[], waiting=[], tested=tested, off=tested['off'] if tested else None, note=note, held='same day' if tf in DAY else 'days', limit=None if tf in DAY else SWING[tf].hold)
+    return dict(version=VERSION, rows=[], waiting=[], tested=tested, off=tested['off'] if tested else None, note=note, held='same day' if tf in DAY else 'days', limit=None if tf in DAY else SWING[tf].hold,
+                fake_check=TEXT)
 
 
 def read(df, tf, share, market=None):

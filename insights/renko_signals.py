@@ -161,11 +161,14 @@ RESULT = {'STOPPED': 'Stopped', 'TARGET 2': 'Both targets reached', 'BACK TO ENT
 SHOWN = 3                                                  # Sessions of signals.
 
 
-def recent(f, kind, size, live, sessions=SHOWN):
-    """Signals of the last sessions, each worked out from what was known that day. `size` counts in the automatic box size."""
+def recent(f, kind, size, live, sessions=SHOWN, fixed=None):
+    """Signals of the last sessions, each worked out from what was known that day. `size` counts in the automatic box size;
+    `fixed` is a box in points instead, which has no measured past result."""
     from insights import renko_results as past
+    from insights import fake_breakout as fb
     hours = OIL if kind == 'commodity' else CASH
     o, h, l, c = (f[k].to_numpy(float) for k in ('open', 'high', 'low', 'close'))
+    checked = fb.prepare(o, h, l, c, f['volume'].to_numpy(float) if 'volume' in f else None)
     minute = np.asarray(f.index.hour*60+f.index.minute)
     day = np.asarray(f.index.year*10000+f.index.month*100+f.index.day)
     edge = np.r_[np.flatnonzero(np.r_[True, day[1:] != day[:-1]]), len(f)]
@@ -173,14 +176,19 @@ def recent(f, kind, size, live, sessions=SHOWN):
     rows = []
     for k in range(max(renko.SESSIONS, len(edge)-1-sessions), len(edge)-1):
         w, p, s, e = edge[k-renko.SESSIONS], edge[k-1], edge[k], edge[k+1]
-        box = renko.auto_box(f.iloc[edge[k-renko.MEMORY]:s])*size
+        box = fixed if fixed else renko.auto_box(f.iloc[edge[k-renko.MEMORY]:s])*size
         x = SimpleNamespace(o=o[w:e], h=h[w:e], l=l[w:e], c=c[w:e], minute=minute[w:e])
         today = k == len(edge)-2
         for r in trades(x, turns(x.c, box, s-w, float(h[p:s].max()), float(l[p:s].min())), box, PLAN, hours, float(c[s-1]), final=not (today and live), every=True):
-            rows.append(dict(row(r), time=int(epoch[w+r['at']]), known=int(epoch[w+r['at']])+60, box=round(box, 4), today=today))
+            fake = fb.check(checked, w+r['at'], fb.crossing(checked, w+r['at'], r['side'], r['line'][0]), r['side'], r['line'][0], fb.group('1m', kind))
+            rows.append(dict(row(r), time=int(epoch[w+r['at']]), known=int(epoch[w+r['at']])+60, box=round(box, 4), today=today, fake=fake))
+    from insights.fake_breakout_results import TEXT
+    if fixed:
+        return dict(version=VERSION, rows=rows[::-1], off=None, tested=[], weak=[], better=None, fake_check=TEXT,
+                    untested=f'{fixed:g}-point boxes have not been tested on past data, so there is no measured result for them.')
     tested = past.TESTED[kind if kind in ('index', 'commodity') else 'share', size]
     best = past.BEST.get(kind if kind in ('index', 'commodity') else 'share')
-    return dict(version=VERSION, rows=rows[::-1], off=tested['off'], tested=tested['rows'], weak=tested['weak'], better=best if best != size else None)
+    return dict(version=VERSION, rows=rows[::-1], off=tested['off'], tested=tested['rows'], weak=tested['weak'], better=best if best != size else None, fake_check=TEXT)
 
 
 def row(r):

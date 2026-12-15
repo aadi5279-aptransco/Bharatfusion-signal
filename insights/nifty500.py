@@ -12,6 +12,8 @@ from urllib.request import Request, urlopen
 from insights.config import IST
 
 SOURCE = 'https://www.niftyindices.com/IndexConstituent/ind_nifty500list.csv'
+ARCHIVE = 'https://nsearchives.nseindia.com/content/indices/ind_nifty500list.csv'   # NSE's own copy of the same file.
+SOURCES = (SOURCE, ARCHIVE)
 MAX_BYTES = 512_000
 
 
@@ -79,12 +81,21 @@ class Nifty500Universe:
 
     @staticmethod
     def _download():
-        req = Request(SOURCE, headers={'User-Agent': 'Mozilla/5.0', 'Accept': 'text/csv'})
-        with urlopen(req, timeout=15) as response:
-            data = response.read(MAX_BYTES + 1)
-        if len(data) > MAX_BYTES:
-            raise ValueError('Constituent download exceeds size limit')
-        return data.decode('utf-8-sig')
+        """niftyindices.com first; since December 2026 it can answer with a web page, so NSE's archive copy is next."""
+        problem = None
+        for url in SOURCES:
+            try:
+                req = Request(url, headers={'User-Agent': 'Mozilla/5.0', 'Accept': 'text/csv'})
+                with urlopen(req, timeout=15) as response:
+                    data = response.read(MAX_BYTES + 1)
+                if len(data) > MAX_BYTES:
+                    raise ValueError('Constituent download exceeds size limit')
+                text = data.decode('utf-8-sig')
+                constituents(text)
+                return text
+            except Exception as exc:
+                problem = exc
+        raise ValueError(str(problem)[:150] if problem else 'Constituent download failed')
 
     def resolve(self, now):
         now = now.astimezone(IST)
@@ -93,7 +104,7 @@ class Nifty500Universe:
                 try:
                     cached = json.loads(self.path.read_text(encoding='utf-8'))
                     constituents(cached['csv'])
-                    if cached['source'] != SOURCE: raise ValueError('Wrong cache source')
+                    if cached['source'] not in SOURCES: raise ValueError('Wrong cache source')
                     self._cached = cached
                 except (OSError, ValueError, KeyError, TypeError):
                     self._cached = {}
