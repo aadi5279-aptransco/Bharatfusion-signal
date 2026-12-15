@@ -1,7 +1,10 @@
 """After the app folder is copied to another PC, point the .env lines that name files in the old folder at this folder.
 
 Only the file lines below change, and only when the named file is missing here while a file of the same name sits
-in this folder. The Dhan lines are never changed and their values are never printed: only whether they are filled.
+in this folder. The saved data folder is set the same way: when the configured one is missing and a folder named
+.bharatsignal-insights sits next to the app folder (for example both pasted into D:\\), .env is pointed at it, so the
+data need not go on drive C. The Dhan lines are never changed and their values are never printed: only whether
+they are filled.
 """
 from __future__ import annotations
 import sys
@@ -10,10 +13,35 @@ from pathlib import Path, PureWindowsPath
 FILES = ('INSIGHTS_HOLIDAY_FILE', 'INSIGHTS_SECTOR_MAP_FILE', 'INSIGHTS_LICENSED_DELIVERY_FILE')
 DEFAULTS = {'INSIGHTS_HOLIDAY_FILE': 'insights_holidays.json', 'INSIGHTS_SECTOR_MAP_FILE': 'insights_sector_map.json'}
 DHAN = ('DHAN_CLIENT_ID', 'DHAN_ACCESS_TOKEN')
+DATA, DATA_NAME = 'BHARATSIGNAL_INSIGHTS_HOME', '.bharatsignal-insights'
 BOM = b'\xef\xbb\xbf'
 
 
-def point_here(folder):
+def _data(folder, lines, home):
+    """Chooses the saved data folder line in place and says what it did."""
+    key = lambda l: l.partition('=')[0].strip()
+    active = [i for i, l in enumerate(lines) if '=' in l and key(l) == DATA]
+    quiet = [i for i, l in enumerate(lines) if l.lstrip().startswith('#') and '=' in l and key(l.lstrip().lstrip('#')) == DATA]
+    current = lines[active[-1]].partition('=')[2].strip().strip('"').strip("'") if active else ''
+    beside = folder.parent/DATA_NAME
+    if current and Path(current).is_dir():
+        return f'Saved data folder is fine: {current}'
+    if beside.is_dir():
+        line = f'{DATA}={beside}'
+        if active or quiet:
+            lines[(active or quiet)[-1]] = line
+        else:
+            lines.insert(len(lines) - 1 if lines and lines[-1] == '' else len(lines), line)
+        return f'Saved data folder now set to {beside}'
+    if current:
+        return f'Saved data folder NOT FOUND: {current}. Copy {DATA_NAME} there, or next to this app folder.'
+    if active:                                                       # An empty value would make the app use the current folder.
+        lines[active[-1]] = f'# {DATA}='
+    default = Path(home)/DATA_NAME
+    return f'Saved data folder: {default}' + ('' if default.is_dir() else ' (NOT FOUND: the app starts without saved history)')
+
+
+def point_here(folder, home=None):
     """Rewrites folder/.env in place and returns plain-language lines saying what was done."""
     folder = Path(folder).resolve()
     env, notes = folder/'.env', []
@@ -44,6 +72,7 @@ def point_here(folder):
             notes.append(f'{key} now points to {folder/name}')
         elif value:
             notes.append(f'{key} NOT FOUND: copy {name} into {folder}')
+    notes.append(_data(folder, lines, Path.home() if home is None else home))
     new = newline.join(lines).encode('utf-8')
     if new != raw:
         env.write_bytes(new)

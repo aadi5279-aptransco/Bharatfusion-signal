@@ -15,7 +15,8 @@ class PointEnvHereTests(unittest.TestCase):
     def folder(self, env=None, files=('insights_holidays.json', 'insights_sector_map.json')):
         t = tempfile.TemporaryDirectory()
         self.addCleanup(t.cleanup)
-        d = Path(t.name)
+        d = Path(t.name)/'BharatSignal_Fusion_Insights'                          # The app folder; its parent stands for D:\.
+        d.mkdir()
         for name in files:
             (d/name).write_text('{}', 'utf-8')
         (d/'.env.example').write_text('ENABLE_ORDER_PLACEMENT=false\nDHAN_CLIENT_ID=\nDHAN_ACCESS_TOKEN=\n'
@@ -67,6 +68,43 @@ class PointEnvHereTests(unittest.TestCase):
             self.assertEqual(main(['x', str(d)]), 0)
         self.assertEqual((d/'.env').read_bytes(), b'DHAN_ACCESS_TOKEN=' + SECRET.encode() + b'\n')
         self.assertNotIn(SECRET, out.getvalue())
+
+    # The saved data folder: pasted next to the app folder, it is used without editing .env by hand.
+    def test_data_folder_next_to_the_app_folder_is_used(self):
+        d = self.folder(b'DHAN_CLIENT_ID=1\r\n# Optional separate research-data storage directory\r\n# BHARATSIGNAL_INSIGHTS_HOME=\r\n')
+        (d.parent/'.bharatsignal-insights').mkdir()
+        notes = point_here(d, home=d.parent/'nobody')
+        lines = (d/'.env').read_bytes().decode().split('\r\n')
+        self.assertEqual(lines[2], f'BHARATSIGNAL_INSIGHTS_HOME={d.resolve().parent/".bharatsignal-insights"}')
+        self.assertEqual(lines[:2] + lines[3:], ['DHAN_CLIENT_ID=1', '# Optional separate research-data storage directory', ''])
+        self.assertIn(f'Saved data folder now set to {d.resolve().parent/".bharatsignal-insights"}', notes)
+
+    def test_data_line_is_added_when_the_env_has_none(self):
+        d = self.folder(b'DHAN_CLIENT_ID=1\n')
+        (d.parent/'.bharatsignal-insights').mkdir()
+        point_here(d, home=d.parent/'nobody')
+        self.assertEqual((d/'.env').read_text('utf-8'),
+                         f'DHAN_CLIENT_ID=1\nBHARATSIGNAL_INSIGHTS_HOME={d.resolve().parent/".bharatsignal-insights"}\n')
+
+    def test_a_data_folder_that_exists_is_kept_and_a_missing_one_is_reported(self):
+        d = self.folder()
+        kept = f'BHARATSIGNAL_INSIGHTS_HOME={d}\n'
+        (d/'.env').write_text(kept, 'utf-8')
+        point_here(d, home=d.parent/'nobody')
+        self.assertEqual((d/'.env').read_text('utf-8'), kept)
+        gone = f'BHARATSIGNAL_INSIGHTS_HOME={OLD}\n'
+        (d/'.env').write_text(gone, 'utf-8')
+        notes = point_here(d, home=d.parent/'nobody')
+        self.assertEqual((d/'.env').read_text('utf-8'), gone)
+        self.assertTrue(any(n.startswith('Saved data folder NOT FOUND') for n in notes))
+
+    def test_without_a_data_folder_beside_it_the_usual_place_is_named(self):
+        d = self.folder(b'BHARATSIGNAL_INSIGHTS_HOME=\n')
+        home = d.parent/'user'
+        (home/'.bharatsignal-insights').mkdir(parents=True)
+        notes = point_here(d, home=home)
+        self.assertEqual((d/'.env').read_text('utf-8'), '# BHARATSIGNAL_INSIGHTS_HOME=\n')   # Empty would mean the current folder.
+        self.assertIn(f'Saved data folder: {home/".bharatsignal-insights"}', notes)
 
 
 if __name__ == '__main__':

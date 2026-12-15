@@ -4,7 +4,7 @@
 
 ## First-time Windows setup
 
-**Moving the app to another PC:** copy this folder and the saved data folder `%USERPROFILE%\.bharatsignal-insights` with a pen drive, then on the new PC install Python 3.11 and double-click `SETUP_ON_THIS_PC.bat` (fresh `.venv`, packages, and the `.env` file lines pointed at the new folder); see `INSTALL_FROM_PEN_DRIVE.pdf`. To download from GitHub instead, follow `INSTALL_ON_ANOTHER_PC.pdf`.
+**Moving the app to another PC:** copy this folder and the saved data folder `%USERPROFILE%\.bharatsignal-insights` with a pen drive, then on the new PC paste both folders side by side (for example into `D:\`) and double-click `SETUP_ON_THIS_PC.bat`. It uses Python 3.11 to 3.14, makes a fresh `.venv`, and points `.env` at the calendar files and at a `.bharatsignal-insights` folder next to the app folder (`BHARATSIGNAL_INSIGHTS_HOME`), so nothing needs to go on drive C; see `INSTALL_FROM_PEN_DRIVE.pdf`. To download from GitHub instead, follow `INSTALL_ON_ANOTHER_PC.pdf`.
 
 1. Install **Python 3.11** and **Node.js LTS**. Unzip the delivered archive into a new folder (do not overwrite your original installation).
 2. Run `INSTALL_INSIGHTS.bat`. This creates `.venv`, installs the official `dhanhq` library, builds React locally, and runs the old and new test suites. Internet access is required for initial package installation.
