@@ -17,13 +17,20 @@ LISTS = dict(
     multiyear=('Multi-year breakouts', 'A close above the highest close of the previous two years, RS 70 or more.'),
     accumulation=('Smart money accumulation', 'Stage 2 and RS 60 or more; volume on up days 1.5 times that on down days over 50 sessions, and closes in the upper part of the day.'),
     stage2=('Just entered Stage 2', 'Moved into Stage 2 (rising 150-day average, price above it) within the last 5 sessions, RS 50 or more.'),
+    prebreak=('Before the breakout · tight base', 'Stage 2, RS 70 or more, above a rising 50-day average; 0-4% under the highest high of the previous 40 sessions '
+              'with no new high for 10 sessions; the last 10 sessions\' true range at most 0.75 times the 50-session one and their volume at most 0.8 times '
+              '(quiet, tight base); up-day volume 1.2 times down-day volume (accumulation). The stop is the base low. Strict: in recent months about '
+              'one share a week met it; Near breakout is the wider watchlist.'),
+    prebase=('Before the breakout · base under the 52-week high', 'Trend template 6 of 7 or better, stage 2, RS 70 or more; 0-8% under the 52-week high with no new '
+             'high for 20 sessions; 20-session true range at most 0.75 times the 100-session one and volume at most 0.9 times. The stop is the base low. '
+             'Strict: many weeks have none.'),
     ai=('AI ranking (under test)', 'Top 30 by the ranking model: gradient-boosted trees (LightGBM) on 23 measures of strength, trend, accumulation and breadth, retrained every 20 sessions.'),
 )
 TABS = dict(
-    swing=('near', 'pullback', 'pocket', 'rsline', 'vcp', 'darvas', 'ema10', 'volume'),
-    positional=('leaders', 'multiyear', 'accumulation', 'stage2', 'ai'),
+    swing=('prebreak', 'near', 'pullback', 'pocket', 'rsline', 'vcp', 'darvas', 'ema10', 'volume'),
+    positional=('prebase', 'leaders', 'multiyear', 'accumulation', 'stage2', 'ai'),
     multibagger=('multiyear', 'leaders', 'accumulation'),
-    fno=('leaders', 'near', 'multiyear', 'accumulation', 'pullback', 'pocket', 'darvas', 'ema10', 'vcp', 'rsline', 'volume', 'stage2'),
+    fno=('leaders', 'prebreak', 'near', 'multiyear', 'accumulation', 'pullback', 'pocket', 'darvas', 'ema10', 'vcp', 'rsline', 'volume', 'stage2'),
 )
 SETUPS = ('vcp', 'darvas', 'ema10')
 MARKET_WEAK = 'The average share is below its 50-day average; lists did worse at such times in testing.'
@@ -39,6 +46,18 @@ def tested(name):
                 f"{e.get('rs_top')}% and {l.get('rs_top')}%. Rank correlation {e.get('rank_corr')} and {l.get('rank_corr')}. "
                 "It did not beat the RS rating, so it is not approved: lists stay in RS order and this is a second opinion.")
         return dict(text=text, rank=-99, lost=False)
+    if name in R.BREAKOUT:
+        b = R.BREAKOUT[name]
+        e, l, te, tl = b['EARLIER'], b['LATER'], b['trade']['EARLIER'], b['trade']['LATER']
+        lost = te['mean'] < 0 and tl['mean'] < 0
+        text = (f"Bought in the base and held {b['hold']} sessions, first appearances beat the average liquid share by {e['mean']:+}% in "
+                f"{R.PERIODS['EARLIER']} (range {e['low']} to {e['high']}, {e['n']} setups, {e['won']}% won) and {l['mean']:+}% in "
+                f"{R.PERIODS['LATER']} (range {l['low']} to {l['high']}, {l['n']} setups, {l['won']}% won), after 0.5% costs. "
+                f"{b['broke'][0]}% and {b['broke'][1]}% broke out within 20 sessions; buying on the breakout day instead made {te['mean']:+}% "
+                f"and {tl['mean']:+}% a trade. Few setups, and both ranges include zero.")
+        if lost:
+            text += ' Buying the breakout day lost money in both periods: treat this as a watchlist.'
+        return dict(text=text, rank=min(e['mean'], l['mean']), lost=lost)
     r = R.LISTS.get(name)
     if not r:
         return dict(text='Not tested.', rank=-99, lost=False)
@@ -66,12 +85,22 @@ def _weak(row, daily, name, lost):
     return why
 
 
-def tab(daily, name, fno=None, qglp=None, live=None):
+def footprints(state, fno=None):
+    """The live institutional footprint list with what was measured about it."""
+    rows = list(state.get('rows') or [])
+    if fno is not None:
+        rows = [x for x in rows if _norm(x['symbol']) in fno]
+    return dict(status=state.get('status', 'WAITING'), checked=state.get('checked'), market=state.get('market'), universe=state.get('universe'),
+                rows=rows, tested=R.FOOTPRINT_TEXT)
+
+
+def tab(daily, name, fno=None, qglp=None, live=None, prints=None):
     if daily.get('status') != 'OK':
         return dict(status=daily.get('status') or 'WAITING FOR FIRST BUILD', message=daily.get('message', ''), lists=[])
     out = dict(status='OK', asof=daily['asof'], built=daily.get('built'), market=daily.get('market'), model=daily.get('model'), lists=[])
     if name == 'intraday' or name == 'fno':
         out['live'] = _live(live or {}, fno if name == 'fno' else None, daily)
+        out['footprints'] = footprints(prints or {}, fno if name == 'fno' else None)
     names = TABS.get(name, ())
     for key in names:
         rows = [dict(r) for r in daily.get('lists', {}).get(key, [])]

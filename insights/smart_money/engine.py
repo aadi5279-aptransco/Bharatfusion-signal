@@ -179,6 +179,14 @@ def build(root, now=None, log=print, fetch=P.fetch_bhavcopy, pause=1.5, with_mod
     if ai is not None:
         top = ai.sort_values(ascending=False).index[:30]
         out['lists']['ai'] = sorted(rows_for(t, day, list(top), dhan, ai=ai), key=lambda r: -(r.get('ai') or 0))
+    from insights.smart_money import breakout_study as B
+    for key, (kind, cc, fp) in dict(prebreak=('swing', .75, True), prebase=('positional', .75, False)).items():
+        on, pivot = B.setups(t, kind, cc, fp)
+        now_on = on.loc[day]
+        names = list(now_on[now_on].index)
+        low = x['l'].rolling(B.KINDS[kind]['quiet']).min()
+        extra = {s: dict(state='In the base', pivot=float(pivot.at[day, s]), stop=float(low.at[day, s])) for s in names}
+        out['lists'][key] = rows_for(t, day, names, dhan, extra=extra, ai=ai)
     rs = t['rs'].loc[day]
     liquid = x['liquid'].loc[day]
     strong = rs[liquid & (rs >= 70)].sort_values(ascending=False).index[:WATCH]

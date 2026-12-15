@@ -186,7 +186,8 @@ class InsightsService:
                 qglp={_norm(r.get('symbol') or ''):dict(status=r.get('status'),rank=r.get('rank'),score=r.get('score'))
                       for r in snap.get('rows',[]) if r.get('symbol')}
             except Exception:qglp=None
-        data=view.tab(self.smart_money.daily(),name,fno=fno if name=='fno' else None,qglp=qglp,live=self.smart_money.live() if name in ('intraday','fno') else None)
+        data=view.tab(self.smart_money.daily(),name,fno=fno if name=='fno' else None,qglp=qglp,live=self.smart_money.live() if name in ('intraday','fno') else None,
+                      prints=self.smart_money.footprints.snapshot() if name in ('intraday','fno') and getattr(self.smart_money,'footprints',None) else None)
         if name=='fno' and fno is None:data['fno_note']='The F&O list needs the Dhan instrument list; showing nothing until it can be read.'
         if name=='multibagger':data['qglp']='Imported' if qglp else 'Import a Screener CSV in the QGLP section to see the fundamentals check here.'
         data['engine']=self.smart_money.status()

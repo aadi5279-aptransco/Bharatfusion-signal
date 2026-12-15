@@ -189,6 +189,25 @@ On daily charts and same-day index charts no warning told fake breakouts from re
 - After hours the Analyse movers use NSE's official close against the previous close (Dhan's quote shows 0% then).
 - niftyindices.com started answering with a web page; the NIFTY 500 list now falls back to NSE's archive copy. The bulk and block deal reports fall back to NSE's archive files of the same day.
 
+## Institutional footprints on Intraday and before-the-breakout lists on Swing Trades and Positional, added on 15 December 2026
+
+**Intraday · Institutional footprints** (`insights/smart_money/footprints.py`). During the session, every 2 minutes one Dhan quote request checks the 300 most traded NSE shares and lists those trading at least twice their usual volume for the time of day. Every 5 minutes the one-minute candles of the 20 busiest are read for the traces large orders leave: steady volume bar after bar (VWAP/TWAP execution algorithms), price holding one side of VWAP, buyers or sellers closing each minute, and heavy volume that barely moved the price (absorption). A lean (up or down) needs three of the four traces to agree. Order-book buy/sell quantity and yesterday's delivery are shown as context only.
+
+Measured on one-minute candles of 60 shares (`insights/smart_money/footprint_study.py`; choices on Jan 2024 – Nov 2025, Dec 2025 – Dec 2026 read once):
+
+| Volume by 10:15 against usual | Rest of the day's range against usual, earlier / later |
+|---|---|
+| under 0.75× | 0.91× / 0.93× |
+| 2–3× | 1.22× / 1.20× |
+| 3× or more | 1.35× / 1.40× |
+
+Steady, algorithm-like volume was followed by bigger moves than a single large print (1.34× against 1.18×, then 1.33× against 1.25×). The lean (11:15, 3× volume, stop at the day's low or high, exit 15:15, 0.1% costs) made +0.11% / +0.06% a trade earlier and +0.09% / +0.17% later (up / down), and every range includes zero: the list tells you **which shares are likely to move**, the lean is only a tilt.
+
+**Before the breakout** (`insights/smart_money/breakout_study.py`, built each evening with the other smart money lists):
+- **Swing Trades · Before the breakout · tight base**: stage 2, RS 70+, 0–4% under the 40-session high with no new high for 10 sessions, volatility and volume contracting, up-day volume 1.2× down-day volume. Bought in the base and held 20 sessions it beat the average liquid share by +1.67% (75 setups) and +2.49% (54 setups) after 0.5% costs; both ranges include zero. Rare: about one share a week.
+- **Positional · Before the breakout · base under the 52-week high**: −0.53% then +4.43% over 60 sessions on 39 and 14 setups; buying on the breakout day lost money in both periods, so it is shown as a watchlist with every row marked weak.
+- The NSE delivery percentage has only been collected since 14 December 2026, so it is shown but was not tested.
+
 ## Backend APIs
 
 `GET /api/v1/health`, `GET /api/v1/market-insights/dashboard`, `/intraday`, `/btst`, `/index-options`, `/fo-stocks`, `/analyse?symbol=NIFTY`, `/analyse/renko?symbol=NIFTY`, `/track-record`, `/backtests`, `/status`.

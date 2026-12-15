@@ -3,6 +3,7 @@ from contextlib import ExitStack
 from datetime import datetime
 import logging
 import os
+import re
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -62,6 +63,10 @@ def run():
             r['id'] = str(k+1)
         quotes = {'1': q(102., 2., 101., 99., 102.5), '2': q(100., 0., 100.5, 99., 101.), '3': q(97., -3., 98., 96.5, 100.)}
         sm.update_live(watch, quotes, NOW)
+        sm.footprints._state = dict(status='LIVE', checked=NOW.isoformat(), market=.4, universe=300, rows=[
+            dict(symbol=ids[0], rvol=3.4, kind='Steady, algorithm-like', lean='UP', why=['held above VWAP', 'buyers closed the minutes', 'ahead of the average share'],
+                 change=2.1, rel=1.7, price=102., vwap=101.2, node=100.9, book=1.8, delivery=58., delivery20=41.),
+            dict(symbol=ids[2], rvol=2.3, kind='One big print', lean='', why=[], change=-.4, rel=-.8, price=97., quote_vwap=97.6, book=None, delivery=None)])
         hold.enter_context(patch.object(svc.participant_manager.store, 'history', return_value=history()))
         hold.enter_context(patch.object(svc.participant_manager, 'expiry_dates', return_value=['2026-12-01', '2026-12-08', '2026-12-15']))
         server = make_server('127.0.0.1', 0, create_app(svc), threaded=True)
@@ -95,16 +100,19 @@ def run():
                 panel = page.get_by_label('Smart money · swing setups')
                 expect(panel.get_by_role('heading', name='Smart money · swing setups')).to_be_visible()
                 expect(panel.get_by_text('Near breakout', exact=True)).to_be_visible()
+                expect(panel.get_by_text('Before the breakout · tight base', exact=True)).to_be_visible()
+                expect(panel.get_by_text('Bought in the base and held 20 sessions', exact=False)).to_be_visible()
                 expect(panel.get_by_text('lost money in both periods', exact=False).first).to_be_visible()
-                first = panel.locator('.sm-list').first
-                first.locator('.sm-head').click()
-                expect(first.get_by_role('table')).to_be_visible()
+                panel.get_by_role('button', name=re.compile(r'^Near breakout')).click()
+                expect(panel.get_by_role('table', name='Near breakout', exact=True)).to_be_visible()
                 if shots:
                     panel.screenshot(path=str(Path(shots)/'smart-money-swing.png'))
 
                 opened('Positional')
                 panel = page.get_by_label('Smart money · positional')
                 expect(panel.get_by_text('AI ranking (under test)', exact=True)).to_be_visible()
+                expect(panel.get_by_text('Before the breakout · base under the 52-week high', exact=True)).to_be_visible()
+                expect(panel.get_by_text('treat this as a watchlist', exact=False)).to_be_visible()
                 expect(panel.get_by_text('not approved', exact=False).first).to_be_visible()
 
                 opened('Multibagger')
@@ -119,6 +127,14 @@ def run():
                 expect(signals.get_by_role('cell', name=ids[0], exact=True)).to_be_visible()
                 expect(signals.get_by_role('cell', name=ids[2], exact=True)).to_be_visible()
                 expect(panel.get_by_role('table', name='Watched shares')).to_be_visible()
+                prints = panel.get_by_role('region', name='Institutional footprints')
+                table = prints.get_by_role('table', name='Shares with institutional footprints')
+                expect(table.get_by_role('cell', name='3.4×', exact=True)).to_be_visible()
+                expect(table.get_by_text('Leans up', exact=False)).to_be_visible()
+                expect(table.get_by_role('cell', name='One big print', exact=True)).to_be_visible()
+                expect(prints.get_by_text('use it as a tilt', exact=False)).to_be_visible()
+                if shots:
+                    prints.screenshot(path=str(Path(shots)/'institutional-footprints.png'))
                 expect(panel.get_by_text('did not confirm it', exact=False)).to_be_visible()
                 if shots:
                     panel.screenshot(path=str(Path(shots)/'smart-money-intraday.png'))

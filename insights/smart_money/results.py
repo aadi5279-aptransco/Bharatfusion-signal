@@ -100,3 +100,31 @@ INTRADAY = {'EARLIER': {'BUY': {'n': 262, 'mean': 0.076, 'low': -0.197, 'high': 
              'SELL': {'n': 97, 'mean': 0.366, 'low': 0.096, 'high': 0.635, 'won': 65}},
  'LATER': {'BUY': {'n': 166, 'mean': -0.096, 'low': -0.293, 'high': 0.101, 'won': 46},
            'SELL': {'n': 54, 'mean': 0.011, 'low': -0.312, 'high': 0.334, 'won': 56}}}
+
+# footprint_study.py, 60 shares' one-minute candles. Range after the check against the same share's usual (median of
+# its previous 20 sessions; 1.0 = a usual afternoon), by volume since 09:15 against usual. Choices made on EARLIER,
+# LATER read once on 15 December 2026.
+FOOTPRINTS = {
+    'EARLIER': {'10:15': {'under 0.75x': .91, '2-3x': 1.22, '3x+': 1.35}, '11:15': {'under 0.75x': .90, '2-3x': 1.19, '3x+': 1.39},
+                'steady': 1.34, 'spike': 1.18,
+                'UP': {'n': 181, 'mean': .106, 'low': -.183, 'high': .395, 'won': 45}, 'DOWN': {'n': 49, 'mean': .059, 'low': -.288, 'high': .405, 'won': 51}},
+    'LATER': {'10:15': {'under 0.75x': .93, '2-3x': 1.20, '3x+': 1.40}, '11:15': {'under 0.75x': .92, '2-3x': 1.20, '3x+': 1.34},
+              'steady': 1.33, 'spike': 1.25,
+              'UP': {'n': 91, 'mean': .093, 'low': -.214, 'high': .40, 'won': 52}, 'DOWN': {'n': 36, 'mean': .174, 'low': -.164, 'high': .512, 'won': 56}},
+}
+FOOTPRINT_TEXT = ('Measured on one-minute candles of 60 NSE shares: when a share had traded 3 times its usual volume by 10:15, the rest of '
+                  'its day moved 1.35 times its usual range in Jan 2024 – Nov 2025 and 1.40 times in Dec 2025 – Dec 2026; quiet shares moved '
+                  '0.9 times. Steady, algorithm-like volume was followed by bigger moves than one big print (1.33 against 1.25 times in the '
+                  'later year). The lean (at 11:15, 3 times volume, stop at the day\'s low or high, exit 15:15, after 0.1% costs) made +0.09% '
+                  'a trade UP and +0.17% DOWN in the later year, on 91 and 36 trades, and both ranges include zero: use it as a tilt, not as '
+                  'a proven BUY or SELL.')
+
+# breakout_study.py: before-the-breakout bases. List = bought at the next close after the first listing, held 20 (swing) or
+# 60 (positional) sessions, excess over the average liquid share after 0.5% costs. Trade = bought at the first close above
+# the resistance within 20 sessions, stop at the base low on a close. Chosen on EARLIER, LATER read once, 15 December 2026.
+BREAKOUT = {
+    'prebreak': dict(hold=20, EARLIER=dict(n=75, mean=1.67, low=-.41, high=3.75, won=59), LATER=dict(n=54, mean=2.49, low=-1.01, high=6.0, won=54),
+                     trade=dict(EARLIER=dict(n=43, mean=-1.44, won=44), LATER=dict(n=33, mean=1.53, won=55)), broke=(57, 59)),
+    'prebase': dict(hold=60, EARLIER=dict(n=39, mean=-.53, low=-5.2, high=4.13, won=51), LATER=dict(n=14, mean=4.43, low=-5.61, high=14.48, won=57),
+                    trade=dict(EARLIER=dict(n=16, mean=-6.58, won=19), LATER=dict(n=6, mean=-12.74, won=17)), broke=(41, 44)),
+}

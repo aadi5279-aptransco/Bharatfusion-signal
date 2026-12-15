@@ -31,14 +31,15 @@ function setup(r){
 function ListCard({list,tab}){
   const [open,setOpen]=useState(false);
   const heads=['Share','Close','Day','RS (21-day change)','Stage','Trend template','From 52-week high','Up / down volume','Delivery','AI score'];
-  if(['vcp','darvas','ema10'].includes(list.key)) heads.push('Setup');
+  const based=['vcp','darvas','ema10','prebreak','prebase'].includes(list.key);
+  if(based) heads.push(list.key.startsWith('pre')?'Resistance and stop':'Setup');
   if(tab==='multibagger') heads.push('QGLP fundamentals');
   heads.push('Checks');
   const rows=list.rows.map(r=>{
     const row=[<b key="s">{r.symbol}</b>,money(r.close),<span key="c" className={tone(r.change)}>{signed(r.change)}</span>,
       `${r.rs??'—'} (${signed(r.rs_change,'')})`,STAGES[r.stage]||'—',r.template!=null?`${r.template} / 8`:'—',signed(r.off_high),
       n2(r.updown),r.delivery!=null?r.delivery+'%':'—',r.ai!=null?r.ai:'—'];
-    if(['vcp','darvas','ema10'].includes(list.key)) row.push(setup(r));
+    if(based) row.push(setup(r));
     if(tab==='multibagger') row.push(r.qglp?`${r.qglp.status}${r.qglp.rank?' · rank '+r.qglp.rank:''}`:'Not in the import');
     row.push(<Weak key="w" why={r.weak}/>);
     return row;});
@@ -49,6 +50,31 @@ function ListCard({list,tab}){
     <p className={list.lost?'notice warning small':'small'}>{list.tested}</p>
     {open&&<Table label={list.title} heads={heads} rows={rows} empty="No share meets this today."/>}
   </article>;
+}
+
+const LEAN={UP:['positive-text','Leans up'],DOWN:['negative-text','Leans down']};
+const times=v=>Number.isFinite(v)?v.toFixed(1)+'×':'—';
+
+function Footprints({fp,tab}){
+  const rows=fp.rows||[];
+  return <div className="sm-live footprints" role="region" aria-label="Institutional footprints">
+    <h4>Institutional footprints · huge volume today {tab==='fno'?'(F&O stocks)':''}</h4>
+    <p className="small muted">Every 2 minutes during the session one quote request checks the 300 most traded NSE shares. A share is listed when it has traded at least
+      twice its usual volume for this time of day. Every 5 minutes the one-minute candles of the 20 busiest are read for the traces large orders leave: steady volume bar
+      after bar (how VWAP and TWAP algorithms split a big order), the price holding one side of VWAP, buyers or sellers closing each minute, and heavy volume that hardly
+      moved the price (a large order absorbing the other side). The heavy-volume price is where most of the large volume traded.</p>
+    <p className="notice warning small">{fp.tested}</p>
+    <p role="status" className="small">Footprint check: {fp.status}{fp.checked?' · '+when(fp.checked):''}{Number.isFinite(fp.market)?' · average of '+(fp.universe||'the')+' shares '+signed(fp.market):''}</p>
+    <Table label="Shares with institutional footprints" heads={['Share','Volume vs usual','Footprint','Lean','Day','Against average','Price','VWAP','Heavy-volume price','Order book buy/sell','Delivery yesterday']}
+      empty={fp.status==='LIVE'?'No share is trading twice its usual volume yet.':'Waiting for the first check of the session (from 09:20 on trading days).'}
+      rows={rows.map(x=>{const [cls,word]=LEAN[x.lean]||['muted','No clear lean'];
+        return [<b key="s">{x.symbol}</b>,<b key="v">{times(x.rvol)}</b>,x.kind,
+          <span key="l" className={cls} title={(x.why||[]).join('; ')}>{word}{x.why?.length?' · '+x.why.join(', '):''}</span>,
+          <span key="c" className={tone(x.change)}>{signed(x.change)}</span>,signed(x.rel,' pt'),money(x.price),money(x.vwap??x.quote_vwap),money(x.node),
+          Number.isFinite(x.book)?times(x.book):'—',
+          Number.isFinite(x.delivery)?`${x.delivery}%${Number.isFinite(x.delivery20)?' (20-day '+x.delivery20+'%)':''}`:'—'];})}/>
+    <p className="small muted">Order book and delivery are shown for context only and were not part of the test. A lean needs three of the four traces to agree, twice the usual volume and steady volume.</p>
+  </div>;
 }
 
 function Live({live,tab}){
@@ -89,6 +115,7 @@ export default function SmartMoneyPanel({tab}){
     {data.status!=='OK'&&<p className="notice warning">{data.status}{data.message?' — '+data.message:''}</p>}
     {data.fno_note&&<p className="notice warning small">{data.fno_note}</p>}
     {tab==='multibagger'&&<p className="small muted">How multibagger research sites pick shares: small size, high and rising ROCE/ROE, earnings growth, low debt and pledge, promoter holding, fair price (Motilal Oswal's SQGLP); then price leadership, a Stage 2 trend and breakouts from multi-year bases. The price lists below cover the second half; the QGLP column shows the fundamentals check from your Screener import. {data.qglp}</p>}
+    {data.footprints&&<Footprints fp={data.footprints} tab={tab}/>}
     {data.live&&<Live live={data.live} tab={tab}/>}
     {(data.lists||[]).map(l=><ListCard key={l.key} list={l} tab={tab}/>)}
     <p className="small muted">Weak marks a row that failed a check; it is never hidden. Results are on today's NSE list, so companies that were delisted are missing and every number is a little flattering.</p>
