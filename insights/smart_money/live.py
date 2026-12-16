@@ -102,6 +102,8 @@ class SmartMoney:
         self._live = dict(status='WAITING', rows=[], signals=[])
         from insights.smart_money.footprints import Footprints
         self.footprints = Footprints(self)
+        from insights.smart_money.opening import Opening
+        self.opening = Opening(self, self.footprints)
 
     # ------------------------------------------------------------------ daily build
     def has_history(self):
@@ -256,6 +258,10 @@ class SmartMoney:
                     pass
                 try:
                     self.footprints.tick(now)
+                except Exception:
+                    pass
+                try:
+                    self.opening.tick(now)
                 except Exception:
                     pass
         self._thread = threading.Thread(target=run, name='smart-money', daemon=True)

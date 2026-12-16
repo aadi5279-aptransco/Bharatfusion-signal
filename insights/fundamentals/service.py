@@ -1,0 +1,172 @@
+"""The Fundamental Analysis tab: build, save and list reports, and run the optional AI write-up in the background."""
+from __future__ import annotations
+
+import json
+import re
+import threading
+from datetime import datetime
+from pathlib import Path
+
+import numpy as np
+
+from insights.config import IST
+from insights.fundamentals import analysis as A, layout, prices as P, screener as S, writer as W
+from insights.fundamentals.scorecard import scorecard
+from insights.smart_money import engine
+
+SYMBOL = re.compile(r'^[A-Z0-9][A-Z0-9&_-]{0,19}$')
+
+
+def clean(symbol):
+    s = str(symbol or '').strip().upper().replace(' ', '')
+    if not SYMBOL.match(s):
+        raise ValueError('Enter an NSE symbol such as TCS or HDFCBANK.')
+    return s
+
+
+class Fundamentals:
+    def __init__(self, root, broker, fetch=S.fetch):
+        self.root, self.broker, self.fetch = Path(root), broker, fetch
+        self.home = self.root/'fundamentals'
+        self._lock = threading.Lock()
+        self._ai = {}
+        self._prices = {}                      # Daily candles kept for the day, shared by reports.
+
+    def _path(self, *parts):
+        p = self.home.joinpath(*parts)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        return p
+
+    def statements(self, symbol, now, refresh=False, max_age=0):
+        """The company page, read at most once a day per share (or every max_age days) unless refresh is asked."""
+        path = self._path('pages', f'{symbol}.json')
+        if path.exists() and not refresh:
+            try:
+                d = json.loads(path.read_text('utf-8'))
+                if d.get('day') == str(now.date()) or (max_age and (now.date()-datetime.fromisoformat(d['day']).date()).days < max_age):
+                    return d['statements'], d['url']
+            except (OSError, ValueError, KeyError):
+                pass
+        st, url = self.fetch(symbol)
+        path.write_text(json.dumps(dict(day=str(now.date()), url=url, statements=st), ensure_ascii=False), 'utf-8')
+        return st, url
+
+    def peers(self, st, symbol):
+        """Screener's peers, else the same NSE industry in the NIFTY 500 list."""
+        out = [p['symbol'] for p in st.get('peers') or [] if p.get('symbol') and p['symbol'] != symbol]
+        if len(out) >= 3:
+            return out
+        try:
+            import csv
+            import io
+            raw = json.loads((self.root/'nifty500_constituents.json').read_text('utf-8'))['csv']
+            rows = list(csv.DictReader(io.StringIO(raw)))
+            industry = next((r['Industry'] for r in rows if r['Symbol'] == symbol), None)
+            out += [r['Symbol'] for r in rows if industry and r['Industry'] == industry and r['Symbol'] != symbol and r['Symbol'] not in out]
+        except (OSError, ValueError, KeyError):
+            pass
+        return out
+
+    def analyse(self, symbol, now=None, refresh=False, assumptions=None, save=True, max_age=0):
+        now = now or datetime.now(IST)
+        symbol = clean(symbol)
+        st, url = self.statements(symbol, now, refresh, max_age)
+        today = str(now.date())
+        self._prices = {k: v for k, v in self._prices.items() if k.endswith(today)}
+        ids = engine.ids(self.root)
+        notes = []
+        try:
+            company, peers, nifty, notes = P.load(self.broker, ids, symbol, self.peers(st, symbol), now, cache=self._prices)
+            returns, rk = P.table(company, peers, nifty), P.risk(company, nifty)
+            pub = (st.get('growth') or {}).get('Stock Price CAGR', {})
+            for y, key in ((1, '1 Year'), (5, '5 Years')):
+                mine, theirs = returns[y]['company'].get('cagr'), pub.get(key)
+                if A._f(mine) and A._f(theirs) and abs(mine-theirs) > 3:
+                    notes.append(f'{y}-year price CAGR: {mine}% from Dhan candles against {theirs}% published by the statements source '
+                                 '(different end dates or an unadjusted corporate action).')
+        except Exception as exc:
+            returns, rk = {}, {}
+            notes.append(f'Prices from Dhan unavailable ({exc}); returns are left out and the published price is used.')
+        r = A.report(st, dict(returns=returns, risk=rk, notes=notes), assumptions, now)
+        r.update(source=url, built=now.isoformat(timespec='seconds'), sections=layout.build(r),
+                 assumptions=assumptions or {}, method=A.__doc__, scorecard=scorecard(r))
+        if not save:
+            return r
+        self._path('reports', f'{symbol}.json').write_text(json.dumps(r, ensure_ascii=False, default=str), 'utf-8')
+        self._journal(r)
+        ai = self._ai_file(symbol)
+        if ai.exists():
+            r['ai'] = json.loads(ai.read_text('utf-8'))
+        return r
+
+    def _journal(self, r):
+        path = self._path('journal.json')
+        with self._lock:
+            try:
+                rows = json.loads(path.read_text('utf-8'))
+            except (OSError, ValueError):
+                rows = []
+            rows = [x for x in rows if not (x['symbol'] == r['symbol'] and x['day'] == r['asof'])]
+            rows.append(dict(symbol=r['symbol'], name=r['name'], day=r['asof'], price=r['price'], rating=r['rating'],
+                             industry=r['industry_rating'], quality=r['quality'], intrinsic=r['valuation'].get('intrinsic'),
+                             expected=r['expected_return']))
+            path.write_text(json.dumps(rows[-500:], ensure_ascii=False), 'utf-8')
+
+    def saved(self):
+        """Saved reports, newest first, with the price change since each report from the evening price table."""
+        try:
+            rows = json.loads(self._path('journal.json').read_text('utf-8'))
+        except (OSError, ValueError):
+            return dict(rows=[])
+        latest, asof = {}, None
+        try:
+            with np.load(self.root/'smart_money'/'panel.npz', allow_pickle=False) as z:
+                symbols, close, asof = z['symbols'].astype(str), z['close'][-1], str(z['days'][-1])
+                latest = {s: float(c) for s, c in zip(symbols, close) if np.isfinite(c)}
+        except (OSError, KeyError, ValueError):
+            pass
+        for x in rows:
+            now = latest.get(x['symbol'])
+            x['since'] = round(100*(now/x['price']-1), 1) if now and x.get('price') else None
+            x['close'] = now
+        return dict(rows=list(reversed(rows)), asof=asof)
+
+    def report(self, symbol):
+        symbol = clean(symbol)
+        path = self._path('reports', f'{symbol}.json')
+        if not path.exists():
+            return None
+        r = json.loads(path.read_text('utf-8'))
+        ai = self._ai_file(symbol)
+        if ai.exists():
+            r['ai'] = json.loads(ai.read_text('utf-8'))
+        r['ai_state'] = self._ai.get(symbol)
+        return r
+
+    def _ai_file(self, symbol):
+        return self._path('ai', f'{symbol}.json')
+
+    def start_ai(self, symbol, client=None):
+        symbol = clean(symbol)
+        r = self.report(symbol)
+        if not r:
+            raise ValueError('Make the report first.')
+        with self._lock:
+            if (self._ai.get(symbol) or {}).get('state') == 'RUNNING':
+                return self._ai[symbol]
+            self._ai[symbol] = dict(state='RUNNING', started=datetime.now(IST).isoformat(timespec='seconds'))
+
+        def run():
+            try:
+                got = W.write(r, client)
+                got.update(day=r['asof'], price=r['price'], written=datetime.now(IST).isoformat(timespec='seconds'))
+                self._ai_file(symbol).write_text(json.dumps(got, ensure_ascii=False), 'utf-8')
+                state = dict(state='DONE')
+            except RuntimeError as exc:
+                state = dict(state='FAILED', error=str(exc))
+            except Exception as exc:
+                state = dict(state='FAILED', error=f'The AI write-up failed: {type(exc).__name__}.')
+            with self._lock:
+                self._ai[symbol] = state
+        threading.Thread(target=run, name=f'fa-ai-{symbol}', daemon=True).start()
+        return self._ai[symbol]

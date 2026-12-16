@@ -119,6 +119,22 @@ FOOTPRINT_TEXT = ('Measured on one-minute candles of 60 NSE shares: when a share
                   'a trade UP and +0.17% DOWN in the later year, on 91 and 36 trades, and both ranges include zero: use it as a tilt, not as '
                   'a proven BUY or SELL.')
 
+# opening_study.py: Top 5 by 09:40. Rule and trade chosen on EARLIER out of 48 variants (volume 3 times usual, trade with the
+# lean, enter on a break of the 09:15-09:40 range by 11:15, stop at the other side of the range, target 1R, exit 15:15,
+# 0.1% costs); LATER read once, 16 December 2026. Entering at 09:40 without the break lost in every variant on EARLIER.
+OPENING = {
+    'EARLIER': dict(n=126, days=113, mean=.119, low=-.117, high=.355, won=52, up=.148, down=.05, expansion=1.45, triggered=31),
+    'LATER': dict(n=87, days=68, mean=.278, low=-.029, high=.586, won=60, up=.38, down=.041, expansion=1.47, triggered=39),
+    'at_0940': dict(EARLIER=-.144),      # Same picks, bought or sold at 09:40 with the range stop and 1R target.
+}
+OPENING_TEXT = ('Measured on one-minute candles of 60 NSE shares, Jan 2024 – Dec 2026. The Top 5 moved 1.45 times their usual '
+                'range after 09:40 (1.47 in the later year): big scope to move. Trading them only on a break of the 09:15–09:40 range '
+                'in the lean\'s direction, stop at the other side, target 1R, made +0.12% a trade after costs (52% won, 126 trades) in '
+                'Jan 2024 – Nov 2025 and +0.28% (60% won, 87 trades) in Dec 2025 – Dec 2026; both ranges still include zero. BUY '
+                'picks did better than SELL picks (+0.38% against +0.04% in the later year). Buying or selling at 09:40 without '
+                'waiting for the break lost (−0.14% a trade). Only about a third of the picks break their range by 11:15: no break, '
+                'no trade.')
+
 # breakout_study.py: before-the-breakout bases. List = bought at the next close after the first listing, held 20 (swing) or
 # 60 (positional) sessions, excess over the average liquid share after 0.5% costs. Trade = bought at the first close above
 # the resistance within 20 sessions, stop at the base low on a close. Chosen on EARLIER, LATER read once, 15 December 2026.

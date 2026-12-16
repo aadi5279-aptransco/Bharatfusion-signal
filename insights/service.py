@@ -102,6 +102,10 @@ class InsightsService:
         self.positional_scanner.integration=self.tab_integration
         self.qglp_research=QGLPResearch(self.root)
         self.smart_money=SmartMoney(self.broker,self.root,_holiday_set)
+        from insights.fundamentals.service import Fundamentals
+        self.fundamentals=Fundamentals(self.root,self.broker)
+        from insights.fundamentals.shortlist import Shortlists
+        self.shortlists=Shortlists(self.fundamentals,self.smart_money.daily,self._qglp_map)
         self.index_orderflow=IndexOrderFlow(self.broker,self.root,_holiday_set,self._job_lock)
         self.liquidity=LiquidityShortlist(self.broker,self.root,universe=self.nifty500)
         self.premarket_followthrough=PremarketFollowthrough(self,_holiday_set)
@@ -175,6 +179,17 @@ class InsightsService:
                 root=str((x.get('future') or {}).get('symbol','')).split('-')[0]
                 if root:out.add(_norm(root))
         return out or None
+
+    def opening_top5(self):
+        op=getattr(self.smart_money,'opening',None)
+        if op is None:return dict(note='The smart money engine is not running.')
+        return op.snapshot()
+
+    def _qglp_map(self):
+        try:
+            snap=self.qglp_research.snapshot()
+            return {_norm(r.get('symbol') or ''):dict(status=r.get('status'),rank=r.get('rank'),score=r.get('score')) for r in snap.get('rows',[]) if r.get('symbol')}
+        except Exception:return None
 
     def smart_money_tab(self,name):
         from insights.smart_money import view

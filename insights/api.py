@@ -611,6 +611,43 @@ def create_app(service=None):
         try:return jsonify(service.participant_trend(datetime.now(IST)))
         except Exception:return jsonify(status='UNAVAILABLE',rows=[],expiries=[]),503
 
+    @app.get('/api/v1/fundamentals')
+    def fundamentals_saved():
+        return jsonify(service.fundamentals.saved())
+
+    @app.get('/api/v1/fundamentals/shortlist/<style>')
+    def fundamentals_shortlist(style):
+        try:return jsonify(service.shortlists.snapshot(style))
+        except ValueError as exc:return jsonify(error=str(exc)),400
+
+    @app.get('/api/v1/fundamentals/<symbol>')
+    def fundamentals_report(symbol):
+        try:
+            if request.args.get('make')!='1':
+                r=service.fundamentals.report(symbol)
+                if r is not None:return jsonify(r)
+            assumptions={}
+            for key in ('growth','terminal','discount','cost_of_equity'):
+                v=request.args.get(key)
+                if v not in (None,''):
+                    x=float(v)
+                    if not -20<=x<=40:raise ValueError(f'{key} must be between -20 and 40')
+                    assumptions[key]=x
+            return jsonify(service.fundamentals.analyse(symbol,refresh=request.args.get('refresh')=='1',assumptions=assumptions or None))
+        except PermissionError as exc:return jsonify(error=str(exc)),429
+        except ValueError as exc:return jsonify(error=str(exc)),400
+        except Exception as exc:return jsonify(error=f'Report failed: {type(exc).__name__}'),503
+
+    @app.post('/api/v1/fundamentals/<symbol>/ai')
+    def fundamentals_ai(symbol):
+        try:return jsonify(service.fundamentals.start_ai(symbol)),202
+        except ValueError as exc:return jsonify(error=str(exc)),400
+
+    @app.get('/api/v1/market-insights/opening-top5')
+    def opening_top5():
+        try:return jsonify(service.opening_top5())
+        except Exception:return jsonify(note='The 09:40 list is unavailable.'),503
+
     @app.get('/api/v1/market-insights/smart-money/<name>')
     def smart_money(name):
         if name not in ('intraday','fno','swing','positional','multibagger'):return jsonify(error='Unknown tab'),404
