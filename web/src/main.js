@@ -25,6 +25,7 @@ import OiLadder from './oi_ladder.jsx';
 import Renko from './renko.jsx';
 import SmartMoneyPanel from './smart_money.jsx';
 import OpeningTop5 from './opening_top5.jsx';
+import SwingSetups from './swing_setups.jsx';
 import FundamentalAnalysis from './fundamental.jsx';
 import HelpButton from './help.jsx';
 import ScorecardShortlist from './scorecard.jsx';
@@ -1089,7 +1090,7 @@ function App(){
     active==='Scanner'?e(ScannerPanel,{onAnalyse:symbol=>{select('Analyse');onSearch(symbol);}}):null,
     active==='Pre-Market 8 AM'?e(React.Fragment,null,e(PremarketWatch,{data}),e(PremarketFollowthrough)):null,
     active==='FII Stock Deals'?e(FIIStockDealsPanel):null,
-    active==='Swing Trades'?e(SwingTrades,{data}):null,
+    active==='Swing Trades'?e(React.Fragment,null,e(SwingTrades,{data}),e(SwingSetups)):null,
     active==='Multibagger'?e(React.Fragment,null,e(QGLPPanel),e(ScorecardShortlist,{style:'multibagger',onOpen:openFundamental}),e(MultibaggerResearch,{data})):null,
     ['Intraday','BTST','Index Options','F&O Stocks'].includes(active)?e(React.Fragment,null,
      e(ReadinessPanel),

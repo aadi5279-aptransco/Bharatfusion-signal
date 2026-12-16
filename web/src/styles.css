@@ -317,3 +317,19 @@
 .sc-bar span{display:block;height:100%;border-radius:4px;background:var(--accent)}
 .sc-personas{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:8px}
 @media print{.sidebar,.topbar .top-actions,.fa-form,.help-btn{display:none!important}}
+
+/* Trade guide: what the plan asks for now (added 16 Dec 2026). */
+.guide{margin:.35rem 0;padding:.35rem .6rem;border-left:3px solid var(--border,#8884);border-radius:6px;background:var(--panel-2,rgba(127,127,127,.06))}
+.guide summary{cursor:pointer;line-height:1.4}
+.guide ol{margin:.35rem 0 .1rem 1.1rem;padding:0}
+.guide li{margin:.15rem 0}
+.guide-good{border-left-color:#1f9d55}
+.guide-bad{border-left-color:#d64545}
+.guide-warn{border-left-color:#d68b1f}
+.guide-wait{border-left-color:#3b82c4}
+.guide-cell{min-width:260px;max-width:420px}
+.swing-setups .chip-row{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center;margin:.5rem 0}
+.swing-setups .chip{border:1px solid var(--border,#8886);background:transparent;color:inherit;border-radius:999px;padding:.25rem .7rem;cursor:pointer;font:inherit;font-size:.85rem}
+.swing-setups .chip.selected{background:var(--accent,#2f6fdf);border-color:var(--accent,#2f6fdf);color:#fff}
+.swing-setups select{padding:.25rem .4rem;border-radius:6px;font:inherit;font-size:.85rem}
+@media print{.guide{break-inside:avoid}}

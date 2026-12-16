@@ -1,4 +1,5 @@
 import React,{useEffect,useState} from 'react';
+import Guide from './trade_guide.jsx';
 
 const ROOT='/api/v1/market-insights/smart-money/';
 const TITLES={intraday:'Smart money · intraday',fno:'Smart money · F&O stocks',swing:'Smart money · swing setups',positional:'Smart money · positional',multibagger:'Smart money · multibagger candidates'};
@@ -23,7 +24,7 @@ const Side=({side})=><b className={side==='BUY'?'positive-text':'negative-text'}
 
 function setup(r){
   const s=r.setup; if(!s) return '—';
-  if(s.pivot) return `${s.state||''} · pivot ${money(s.pivot)} · stop ${money(s.stop)}`;
+  if(s.pivot) return <>{`${s.state||''} · pivot ${money(s.pivot)} · stop ${money(s.stop)}`}<Guide g={r.guide}/></>;
   if(s.top) return `Box ${money(s.bottom)} – ${money(s.top)}`;
   return '—';
 }

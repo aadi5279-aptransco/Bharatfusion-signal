@@ -192,6 +192,11 @@ def build(root, now=None, log=print, fetch=P.fetch_bhavcopy, pause=1.5, with_mod
     strong = rs[liquid & (rs >= 70)].sort_values(ascending=False).index[:WATCH]
     weak = rs[liquid & (rs <= 30) & (t['stage'].loc[day] == 4)].sort_values().index[:WATCH]
     out['watch'] = dict(strong=rows_for(t, day, list(strong), dhan), weak=rows_for(t, day, list(weak), dhan))
+    try:
+        from insights.smart_money import swing_edge
+        swing_edge.build(t, pn, dhan, home)
+    except Exception as exc:                           # An extra list: the others never depend on it.
+        log(f'swing setups skipped: {type(exc).__name__}: {exc}')
     write_json(home/'daily.json', out)
     status.update(finished=datetime.now(IST).isoformat(timespec='seconds'), asof=day, added=added)
     write_json(home/'build.json', status)

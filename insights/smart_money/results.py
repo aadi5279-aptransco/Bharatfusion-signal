@@ -144,3 +144,29 @@ BREAKOUT = {
     'prebase': dict(hold=60, EARLIER=dict(n=39, mean=-.53, low=-5.2, high=4.13, won=51), LATER=dict(n=14, mean=4.43, low=-5.61, high=14.48, won=57),
                     trade=dict(EARLIER=dict(n=16, mean=-6.58, won=19), LATER=dict(n=6, mean=-12.74, won=17)), broke=(41, 44)),
 }
+
+# swing_edge_study.py, 16 December 2026: setups suggested by swingedge.info's public pages, as swing trades (entry above
+# the trigger within 5 sessions, no chasing past 3%, stop, target or 20 sessions, 0.5% costs). The variant was chosen on
+# EARLIER; LATER was read once ("seen twice": it had been read before for other swing lists). Net % a trade.
+SWING_COST = .5
+SWING_EDGE = dict(
+    chosen=dict(coil=dict(target=None, market=False), reclaim=dict(target=2., market=False), rsacc=dict(target=3., market=False),
+                mfi50=dict(target=2., market=True), converge=dict(target=2., market=False)),
+    EARLIER=dict(coil=dict(n=301, mean=-1.2, low=-2.25, high=-.14, won=37, excess=-.01), reclaim=dict(n=828, mean=-1.27, low=-2.06, high=-.47, won=29, excess=-.84),
+                 rsacc=dict(n=128, mean=-.38, low=-2.07, high=1.3, won=44, excess=.16), mfi50=dict(n=352, mean=-1.44, low=-2.47, high=-.41, won=36, excess=-.44),
+                 converge=dict(n=656, mean=-1.21, low=-2.02, high=-.39, won=38, excess=-.57)),
+    LATER=dict(coil=dict(n=247, mean=-2.13, low=-3.21, high=-1.06, won=33, excess=-.63), reclaim=dict(n=940, mean=.08, low=-.74, high=.9, won=37, excess=.26),
+               rsacc=dict(n=72, mean=.5, low=-2.52, high=3.53, won=42, excess=.72), mfi50=dict(n=439, mean=.17, low=-1.18, high=1.52, won=43, excess=.07),
+               converge=dict(n=627, mean=-.63, low=-1.67, high=.41, won=38, excess=.16)),
+    yardstick=dict(near=(-.68, .82), pullback=(-1.1, .9)),
+    atr_stop_earlier=dict(coil=-1.11, reclaim=-1.8, rsacc=-.67, mfi50=-1.49, converge=-1.12),
+    failure=dict(EARLIER=((-1.27, 2478), (-.65, 571)), LATER=((.10, 2272), (-.89, 569))),
+)
+SWING_EDGE_TEXT = (
+    'Tested as swing trades on daily candles of liquid NSE shares (median traded value at least ₹6 crore, stage 2), Jul 2024 – Dec 2026: '
+    'buy above the trigger within 5 sessions (skipped if it opened more than 3% above), stop as listed, target as listed or the close of the '
+    '20th session, 0.5% costs. Every setup lost money in Jul 2024 – Nov 2025 (−0.4% to −1.4% a trade); in Dec 2025 – Dec 2026, read once, '
+    'reclaim, RS acceleration and money flow were about zero (+0.1% to +0.5%, ranges include zero) and coil and convergence still lost. '
+    'The app\'s own near-high and pullback lists traded the same way also lost in the first period. A 2-ATR stop did not help. '
+    'So these are a watchlist, not a proven edge; every row is marked weak. The risk notes (extended, weak close, distribution, '
+    'overhead supply, weak market) did not separate winners in the first period, so they are information only.')

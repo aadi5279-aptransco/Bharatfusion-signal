@@ -643,6 +643,11 @@ def create_app(service=None):
         try:return jsonify(service.fundamentals.start_ai(symbol)),202
         except ValueError as exc:return jsonify(error=str(exc)),400
 
+    @app.get('/api/v1/market-insights/swing-setups')
+    def swing_setups():
+        try:return jsonify(service.swing_setups())
+        except Exception:return jsonify(status='UNAVAILABLE',rows=[],note='The swing setups are unavailable.'),503
+
     @app.get('/api/v1/market-insights/opening-top5')
     def opening_top5():
         try:return jsonify(service.opening_top5())

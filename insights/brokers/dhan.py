@@ -317,7 +317,7 @@ class DhanReadOnly:
                 baseline_type='PREVIOUS_CLOSE' if previous_close>0 else 'SESSION_OPEN',
                 fetched_at=(datetime.now(IST) if item.get('kind')=='option' else now).isoformat(),source='DHAN SESSION QUOTE',
                 last_trade_time=quote.get('last_trade_time'),depth=quote.get('depth'),oi=quote.get('oi'),
-                average_price=quote.get('average_price'),day_high=ohlc.get('high'),day_low=ohlc.get('low'),previous_close=previous_close or None,
+                average_price=quote.get('average_price'),day_open=session_open or None,day_high=ohlc.get('high'),day_low=ohlc.get('low'),previous_close=previous_close or None,
                 buy_quantity=quote.get('buy_quantity'),sell_quantity=quote.get('sell_quantity'))
         return out
 

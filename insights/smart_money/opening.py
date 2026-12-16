@@ -23,6 +23,7 @@ import numpy as np
 
 from insights.config import IST, is_market_session
 from insights.smart_money import results as R
+from insights.trade_guide import guide
 from insights.smart_money.footprints import measure, slot_share
 from insights.smart_money.live import usual_fraction
 
@@ -254,6 +255,13 @@ class Opening:
             state = json.loads(json.dumps(self._load()))
         out = dict(state, tested=R.OPENING_TEXT, measured=R.OPENING)
         today = str(now.date())
+        left = max(0, EXIT-(now.hour*60+now.minute-555)) if state.get('day') == today else None
+        for x in out.get('picks', []):
+            if x.get('skip') or x.get('entry') is None:
+                continue
+            x['guide'] = guide(dict(side=x['side'], entry=x['entry'], stop=x['stop'], target=x.get('target1'), target2=x.get('target2'),
+                                    state=x.get('state'), net=x.get('net'), entry_by='11:15', exit_rule='otherwise close at 15:15'),
+                               price=x.get('last'), minutes_left=left if x.get('state') == 'IN TRADE' else None)
         if state.get('day') != today:
             out['note'] = ('Today\'s Top 5 is built at 09:40.' if now.time() < READY else 'Not built yet today.') + \
                           (f" Showing the list of {state['day']}." if state.get('day') else '')

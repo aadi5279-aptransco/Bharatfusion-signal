@@ -185,6 +185,14 @@ class InsightsService:
         if op is None:return dict(note='The smart money engine is not running.')
         return op.snapshot()
 
+    def swing_setups(self):
+        from insights.smart_money import swing_edge
+        from insights.config import IST,is_market_session
+        now=datetime.now(IST)
+        sm=getattr(self,'smart_money',None)
+        live=sm is not None and is_market_session(now,sm.holidays())
+        return swing_edge.snapshot(self.root/'smart_money',self.broker,now,live=live)
+
     def _qglp_map(self):
         try:
             snap=self.qglp_research.snapshot()

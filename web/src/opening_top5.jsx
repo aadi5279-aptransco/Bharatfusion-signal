@@ -1,4 +1,5 @@
 import React,{useEffect,useState} from 'react';
+import Guide from './trade_guide.jsx';
 
 const n2=v=>Number.isFinite(v)?v.toLocaleString('en-IN',{maximumFractionDigits:2}):'—';
 const money=v=>Number.isFinite(v)?'₹'+n2(v):'—';
@@ -24,6 +25,7 @@ function Pick({x,rank}){
     </dl>}
     <p className="small"><b>Footprints:</b> {(x.why||[]).join(', ')} · steady volume {Math.round(100*(x.persist||0))}% of 5-minute bars · VWAP {money(x.vwap)} · heavy-volume price {money(x.node)}</p>
     <p className="small" role="status"><b>Now:</b> {STATE[x.state]||x.state||'—'}{x.at?' · '+x.at:''}{Number.isFinite(x.price)&&x.state!=='WAITING'?' at '+money(x.price):''}{result?<> · {result}</>:null}{Number.isFinite(x.last)?' · last '+money(x.last):''}</p>
+    <Guide g={x.guide} open/>
   </article>;
 }
 

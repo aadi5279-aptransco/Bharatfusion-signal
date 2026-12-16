@@ -3,6 +3,7 @@ measured results and the reasons a row is weak. Rows are never hidden for being 
 from __future__ import annotations
 
 from insights.smart_money import results as R
+from insights.trade_guide import guide
 
 LISTS = dict(
     near=('Near breakout', 'RS rating 80 or more and within 5% of the 52-week high.'),
@@ -112,6 +113,13 @@ def tab(daily, name, fno=None, qglp=None, live=None, prints=None):
             if qglp is not None:
                 q = qglp.get(_norm(r['symbol']))
                 r['qglp'] = q
+            s = r.get('setup') or {}
+            if key in R.BREAKOUT and s.get('pivot') and s.get('stop'):
+                g = guide(dict(side='BUY', entry=s['pivot'], stop=s['stop'], state='WAITING', entry_by='20 sessions after it was listed'),
+                          price=r.get('close'))
+                g['steps'].append(f"Tested exit: sell on a close below the stop or after {R.BREAKOUT[key]['hold']} sessions." +
+                                  (' Buying the breakout lost money in both test periods: a watchlist.' if t['lost'] else ''))
+                r['guide'] = g
         title, rule = LISTS[key]
         out['lists'].append(dict(key=key, title=title, rule=rule, tested=t['text'], lost=t['lost'], rank=t['rank'], rows=rows[:60], count=len(rows)))
     # Best in both test periods first; setups that lost money as trades and the unapproved model last.
