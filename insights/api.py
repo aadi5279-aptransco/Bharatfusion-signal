@@ -644,6 +644,17 @@ def create_app(service=None):
         except ValueError as exc:return jsonify(error=str(exc)),400
         except Exception as exc:return jsonify(error=f'Report failed: {type(exc).__name__}'),503
 
+    @app.get('/api/v1/technical')
+    def technical_saved():
+        return jsonify(service.technical.saved())
+
+    @app.get('/api/v1/technical/<symbol>')
+    def technical_report(symbol):
+        # Read-only: completed Dhan candles for one share on every timeframe. No orders are ever placed.
+        try:return jsonify(service.technical.analyse(symbol,refresh=request.args.get('refresh')=='1'))
+        except ValueError as exc:return jsonify(error=str(exc)),400
+        except Exception as exc:return jsonify(error=f'Technical analysis failed ({type(exc).__name__}); the Dhan candles may be unavailable right now.'),503
+
     @app.post('/api/v1/fundamentals/<symbol>/ai')
     def fundamentals_ai(symbol):
         try:return jsonify(service.fundamentals.start_ai(symbol)),202

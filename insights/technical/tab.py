@@ -1,0 +1,78 @@
+"""The Technical Analysis tab on the server: one analysis per share at a time, reused for 60 seconds, each one saved with
+its date, price and decision so it can be checked against what the price did later."""
+from __future__ import annotations
+
+import json
+import re
+import threading
+import time
+from datetime import datetime
+from pathlib import Path
+
+from insights.config import IST
+from insights.technical import report, results
+
+SYMBOL = re.compile(r'^[A-Z0-9][A-Z0-9&_ .-]{0,39}$')
+
+
+class TechnicalTab:
+    def __init__(self, service, holidays=None):
+        self.service = service
+        self.holidays = holidays or (lambda: None)
+        self.home = Path(service.root)/'technical'
+        self._lock = threading.Lock()
+        self._busy = {}
+        self._cache = {}
+
+    def _path(self, *parts):
+        p = self.home.joinpath(*parts)
+        p.parent.mkdir(parents=True, exist_ok=True)
+        return p
+
+    def analyse(self, symbol, refresh=False, now=None):
+        s = str(symbol or '').strip().upper()
+        if not SYMBOL.match(s):
+            raise ValueError('Enter an NSE symbol such as RELIANCE, an index such as NIFTY, or CRUDEOIL.')
+        with self._lock:
+            hit = self._cache.get(s)
+            if hit and not refresh and time.monotonic()-hit[0] < 60:
+                return hit[1]
+            gate = self._busy.setdefault(s, threading.Lock())
+        with gate:                                        # Two clicks on one share fetch its candles once.
+            with self._lock:
+                hit = self._cache.get(s)
+                if hit and time.monotonic()-hit[0] < 5:
+                    return hit[1]
+            out = report.run(self.service, s, now, self.holidays())
+            out['tested'] = results.TESTED
+            with self._lock:
+                self._cache = {k: v for k, v in self._cache.items() if time.monotonic()-v[0] < 600}
+                self._cache[out['symbol']] = self._cache[s] = (time.monotonic(), out)
+            self._save(out)
+            return out
+
+    def _save(self, r):
+        try:
+            self._path('reports', f"{r['symbol']}.json").write_text(json.dumps(r, ensure_ascii=False), 'utf-8')
+            path = self._path('journal.json')
+            with self._lock:
+                try:
+                    rows = json.loads(path.read_text('utf-8'))
+                except (OSError, ValueError):
+                    rows = []
+                d = r.get('decision') or {}
+                ov = r.get('overview') or {}
+                rows = [x for x in rows if not (x['symbol'] == r['symbol'] and x['day'] == ov.get('session'))]
+                rows.append(dict(symbol=r['symbol'], name=r.get('name'), day=ov.get('session'), built=r.get('built'), price=ov.get('price'),
+                                 decision=d.get('primary'), classification=d.get('classification'), zone=d.get('zone'),
+                                 direction=ov.get('direction')))
+                path.write_text(json.dumps(rows[-300:], ensure_ascii=False), 'utf-8')
+        except OSError:
+            pass                                          # Saving is a convenience; the analysis is still returned.
+
+    def saved(self):
+        try:
+            rows = json.loads(self._path('journal.json').read_text('utf-8'))
+        except (OSError, ValueError):
+            rows = []
+        return dict(rows=list(reversed(rows))[:40], tested=results.TESTED, now=datetime.now(IST).isoformat(timespec='seconds'))

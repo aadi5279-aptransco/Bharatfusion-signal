@@ -1,8 +1,9 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-echo BharatSignal Market Insights: set up this copied folder on this PC
+echo BharatSignal Market Insights: set up or update this folder on this PC
 echo Folder: %CD%
+echo Run it after copying or downloading the folder, and again after each update.
 echo.
 rem Python 3.11 is preferred; 3.12 to 3.14 also pass the tests. Packages go into .venv in this folder.
 set "PY="
@@ -18,14 +19,28 @@ if not defined PY (
  exit /b 1
 )
 for /f "delims=" %%a in ('%PY% --version 2^>^&1') do echo Using %%a
-echo [1/4] Making a fresh Python environment, .venv, for this PC...
+echo [1/6] Closing the app if it is running, so its files can be updated...
+%PY% tools\stop_running_app.py
+if errorlevel 1 (
+ pause
+ exit /b 1
+)
+echo [2/6] Checking the Python environment, .venv...
+if not exist .venv\Scripts\python.exe goto makevenv
+.venv\Scripts\python.exe -c "import flask, numpy, pandas" >nul 2>&1
+if errorlevel 1 goto makevenv
+echo The .venv in this folder works on this PC and is kept.
+goto packages
+:makevenv
+echo Making a fresh Python environment, .venv, for this PC...
 %PY% -m venv --clear .venv
 if errorlevel 1 (
  echo Could not make .venv. Close the app if it is running and run this again.
  pause
  exit /b 1
 )
-echo [2/4] Installing the Python packages, 1 to 3 minutes...
+:packages
+echo [3/6] Installing or updating the Python packages, 1 to 3 minutes...
 .venv\Scripts\python.exe -m pip install --no-cache-dir --disable-pip-version-check -r requirements-insights.txt
 if errorlevel 1 (
  echo Trying again with the Windows certificate store...
@@ -36,18 +51,18 @@ if errorlevel 1 (
   exit /b 1
  )
 )
-echo [3/4] Pointing .env at this folder and the saved data folder...
+echo [4/6] Pointing .env at this folder and the saved data folder...
 .venv\Scripts\python.exe tools\point_env_here.py
 if errorlevel 1 (
  pause
  exit /b 1
 )
-echo [4/4] Checking the built web page...
+echo [5/6] Checking the built web page...
 .venv\Scripts\python.exe tools\web_is_current.py
 if not errorlevel 1 goto built
 where npm >nul 2>&1
 if errorlevel 1 goto nonode
-echo Building the web page with Node.js, about 1 minute...
+echo The web page changed since it was built. Building it with Node.js, about 1 minute...
 pushd web
 call npm ci --no-audit --no-fund
 if errorlevel 1 goto buildfail
@@ -63,6 +78,8 @@ exit /b 1
 :nonode
 if exist web\dist\index.html (
  echo Node.js was not found, so the existing web page is used without rebuilding it.
+ echo Newer tabs may be missing from it. Install Node.js LTS and run this again to rebuild:
+ echo     winget install -e --id OpenJS.NodeJS.LTS
  goto built
 )
 echo The web page is not built yet and Node.js was not found. Install Node.js LTS, then run this again:
@@ -70,6 +87,21 @@ echo     winget install -e --id OpenJS.NodeJS.LTS
 pause
 exit /b 1
 :built
+echo [6/6] Checking the Technical Analysis tab (indices and Crude Oil included), a few seconds...
+set "PYTHON_DOTENV_DISABLED=1"
+.venv\Scripts\python.exe -m unittest -q insights.tests.test_technical >nul 2>&1
+if errorlevel 1 (
+ echo The check found a problem. Details:
+ .venv\Scripts\python.exe -m unittest insights.tests.test_technical
+ pause
+ exit /b 1
+)
+set "PYTHON_DOTENV_DISABLED="
+echo The Technical Analysis tab passed its checks.
 echo.
-echo SETUP COMPLETE. Start the app with START_INSIGHTS.bat
-pause
+echo SETUP COMPLETE.
+choice /c YN /n /m "Start the app now? Press Y or N: "
+if errorlevel 2 goto done
+start "" "%~dp0START_INSIGHTS.bat"
+:done
+endlocal

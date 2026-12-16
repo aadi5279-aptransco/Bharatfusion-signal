@@ -106,6 +106,8 @@ class InsightsService:
         self.fundamentals=Fundamentals(self.root,self.broker)
         from insights.fundamentals.shortlist import Shortlists
         self.shortlists=Shortlists(self.fundamentals,self.smart_money.daily,self._qglp_map)
+        from insights.technical.tab import TechnicalTab
+        self.technical=TechnicalTab(self,_holiday_set)
         self.index_orderflow=IndexOrderFlow(self.broker,self.root,_holiday_set,self._job_lock)
         self.liquidity=LiquidityShortlist(self.broker,self.root,universe=self.nifty500)
         self.premarket_followthrough=PremarketFollowthrough(self,_holiday_set)

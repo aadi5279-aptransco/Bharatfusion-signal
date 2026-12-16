@@ -90,6 +90,7 @@ export default function FundamentalAnalysis(){
       <button type="submit" className="refresh-btn" disabled={busy}>{busy?'Analysing… (about 10 seconds)':'Analyse'}</button>
       {r&&<button type="button" className="theme-btn" disabled={busy} onClick={()=>make(r.symbol,true)}>Refresh statements</button>}
       {r&&<button type="button" className="theme-btn" onClick={()=>window.print()}>Print / save as PDF</button>}
+      {r&&<button type="button" className="theme-btn" onClick={()=>window.dispatchEvent(new CustomEvent('open-tab',{detail:{tab:'Technical Analysis',symbol:r.symbol}}))}>Technical analysis of {r.symbol} →</button>}
     </form>
     {error&&<p className="notice warning" role="alert">{error}</p>}
     {r&&<Report r={r} onAi={onAi} aiBusy={aiBusy}/>}
