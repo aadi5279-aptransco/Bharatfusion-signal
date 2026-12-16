@@ -21,7 +21,7 @@ export default function PatternInspector({tab}){
   catch(ex){if(ex.name!=='AbortError')setError(ex.message);}
   finally{if(!c.signal.aborted)setBusy(false);}
  };
- return e('details',{className:'section pattern-inspector'},e('summary',null,'Shared pattern engine · inspect a stock or index'),
+ return e('details',{className:'section pattern-inspector'},e('summary',null,'⌕ Check patterns on any stock or index'),
   e('p',{className:'small muted'},'Same deterministic definitions in every tab. Confirmed geometry is not a trade fill; entry levels require verified instrument eligibility.'),
   e('form',{onSubmit:run,className:'pattern-controls'},e('label',null,'Symbol ',e('input',{value:symbol,maxLength:64,onChange:ev=>setSymbol(ev.target.value),required:true})),
    e('label',null,'Timeframe ',e('select',{value:tf,onChange:ev=>setTf(ev.target.value)},['5m','15m','1h','daily','weekly','monthly'].map(x=>e('option',{key:x,value:x},x)))),

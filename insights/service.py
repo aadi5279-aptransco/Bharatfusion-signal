@@ -318,7 +318,9 @@ class InsightsService:
     def _current(self,name,session):
         """Whether a tab's saved result already covers the completed `session` (a date)."""
         snap=self.snapshot(name)
-        if name=='dashboard':return snap.get('session_date')==session.isoformat() and bool(snap.get('indices'))
+        # The dashboard also needs to be saved after the close: one taken mid-afternoon (the app stopped at 15:08, say)
+        # has the right date but misses the session's last candles, and was never replaced.
+        if name=='dashboard' and (snap.get('session_date')!=session.isoformat() or not snap.get('indices')):return False
         try:stamp=datetime.fromisoformat(snap['updated_at']).astimezone(IST)
         except (KeyError,TypeError,ValueError):return False
         return stamp>=datetime.combine(session,datetime.min.time(),IST).replace(hour=15,minute=40)
@@ -361,7 +363,9 @@ class InsightsService:
         with self._lock:return dict(self._snapshots.get(name,{'status':'UNKNOWN TAB'}))
 
     def health(self):
-        with self._lock:return dict(status=('CONNECTED' if getattr(self.broker,'_last_ok',None) and time.monotonic()-self.broker._last_ok<600 else 'CONFIGURED — UNVERIFIED') if self.broker.configured() else 'NEEDS_DHAN_CONFIGURATION',
+        token=self.broker.token_state() if callable(getattr(self.broker,'token_state',None)) else {}
+        with self._lock:return dict(status=('TOKEN EXPIRED' if token.get('expired') else 'CONNECTED' if getattr(self.broker,'_last_ok',None) and time.monotonic()-self.broker._last_ok<600 else 'CONFIGURED — UNVERIFIED') if self.broker.configured() else 'NEEDS_DHAN_CONFIGURATION',
+          token=token,
           source='DHAN',read_only=True,orders_enabled=False,data_layer=self.broker.data_status() if callable(getattr(self.broker,'data_status',None)) else {},updated_at=dict(self._timestamps),last_error=self._last_error,
           holiday_calendar='CONFIGURED' if _holiday_set() is not None else 'NOT CONFIGURED — scans blocked',
           manual_refresh=dict(self._manual_refresh),disclaimer=DISCLAIMER)
@@ -388,6 +392,12 @@ class InsightsService:
                 change=round((float(session.close.iloc[-1])/float(session.open.iloc[0])-1)*100,2)
                 metadata=dict(session_change=change,session_date=last.date().isoformat(),
                               asof=last.isoformat())
+                # Day change against the previous session's last completed candle (the gap is included).
+                prior=f[f.index.date<last.date()]
+                if not prior.empty and float(prior.close.iloc[-1])>0:
+                    prev=float(prior.close.iloc[-1]);close=float(session.close.iloc[-1])
+                    metadata.update(prev_close=round(prev,2),day_points=round(close-prev,2),day_change=round((close/prev-1)*100,2),
+                                    prev_date=prior.index[-1].date().isoformat())
                 if item['kind']=='volatility':
                     observed_vix=dict(value=float(session.close.iloc[-1]),asof=(last+pd.Timedelta(minutes=5)).isoformat(),source='Dhan India VIX completed candle')
                 elif item['kind']=='index':

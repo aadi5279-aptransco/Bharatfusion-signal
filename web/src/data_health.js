@@ -4,7 +4,7 @@ const e=React.createElement;
 export default function DataHealth({data}){
  if(!data)return null;
  const p=data.profile||{},q=data.quota||{},quality=data.quality||{};
- return e('details',{className:'notice'},e('summary',null,'Dhan data health · ',p.status||'Not checked',q.quota_warning?' · QUOTA WARNING':''),
+ return e('details',{className:'notice data-health'},e('summary',null,e('span',{className:'dot '+(p.status==='VERIFIED RESPONSE'?'green':'amber'),'aria-hidden':'true'}),'Data health · ',p.status||'Not checked',q.quota_warning?' · QUOTA WARNING':''),
  e('p',null,'Data plan: ',p.data_plan||'Unverified',' · Token validity: ',p.token_validity||'Unverified',' · Data validity: ',p.data_validity||'Unverified'),
  p.error?e('p',{role:'alert'},p.error):null,
  e('p',null,'Data requests today: ',q.data_requests||0,' / ',q.data_limit||100000,' · Quote requests: ',q.requests?.quote||0),

@@ -354,7 +354,13 @@ def create_app(service=None):
                 return jsonify(error='Same-origin requests only'),403
 
     @app.get('/api/v1/market-insights/premarket-followthrough')
-    def premarket_followthrough():return jsonify(with_evidence('pre-market-live',service.premarket_followthrough.snapshot()))
+    def premarket_followthrough():
+        snap=service.premarket_followthrough.snapshot()
+        # The screen lists each saved pass by its status and setups; the per-share rows of every pass stay on the server
+        # (they made this answer about 600 KB, fetched again on every poll).
+        passes={k:dict(status=v.get('status'),signals=v.get('signals') or [],historical=v.get('historical'),updated_at=v.get('updated_at'))
+                for k,v in (snap.get('passes') or {}).items() if isinstance(v,dict)}
+        return jsonify(with_evidence('pre-market-live',dict(snap,passes=passes)))
 
     @app.get('/api/v1/market-insights/event-calendar')
     def event_calendar():return jsonify(service.event_center.snapshot())

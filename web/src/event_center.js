@@ -32,7 +32,9 @@ export function NotificationCenter({onOpen}){
   }catch(ex){setError(ex.message)}finally{revision.current++;pendingRead.current=false;setMarking(false)}
  };
  const enable=async()=>{if(desktop){setDesktop(false);write('bharat-desktop-alerts','off');return}if(!('Notification' in window)){setError('Browser does not support desktop notifications');return}try{const p=await Notification.requestPermission();setDesktop(p==='granted');write('bharat-desktop-alerts',p==='granted'?'on':'off');if(p!=='granted')setError('Desktop permission not granted; in-app notifications still work')}catch{setError('Could not enable desktop notifications')}};
- return e('section',{className:'panel',style:{padding:12,marginBottom:14}},e('button',{onClick:()=>setOpen(!open)},'🔔 Notifications · ',data.unread,' unread'),e('button',{onClick:enable},desktop?'Disable desktop alerts':'Enable desktop alerts'),
+ return e('section',{className:'notif'+(open||toasts.length?' is-open':''),'aria-label':'Notifications'},e('div',{className:'notif-row'},
+  e('button',{type:'button',className:'chip-btn'+(data.unread?' has-unread':''),'aria-expanded':open,onClick:()=>setOpen(!open)},'🔔 ',data.unread?e('b',null,data.unread):'0',' unread'),
+  e('button',{type:'button',className:'chip-btn subtle',onClick:enable},desktop?'Desktop alerts on':'Desktop alerts off')),
  error?e('p',{role:'alert'},error):null,
  toasts.length?e('div',{'aria-live':'polite'},...toasts.map(a=>e('div',{key:a.id,className:'notice'},e('strong',null,a.title),e('p',null,a.body),e('button',{onClick:()=>onOpen(tab(a))},'Open ',tab(a)),e('button',{disabled:marking,onClick:()=>markRead({id:a.id})},'Mark as read')))):null,
  open?e('div',null,e('p',{className:'small muted'},'Unread research alerts only. Marked-read alerts stay hidden after refresh and restart. Check the originating tab before using historical levels.'),

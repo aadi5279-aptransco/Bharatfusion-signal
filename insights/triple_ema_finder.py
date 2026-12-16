@@ -18,7 +18,7 @@ import numpy as np
 import pandas as pd
 
 from insights import triple_ema_results as results
-from insights.config import IST
+from insights.config import IST, backoff
 from insights.data_layer.transport import DataError
 from insights.gap_finder import minute, step, trading
 from insights.gap_study import frame
@@ -299,13 +299,16 @@ class TripleEma:
         if self.thread:
             return
         def loop():
+            fails=0
             while not self.stop_event.is_set():
                 try:
-                    self.tick(datetime.now(IST))
+                    self.tick(datetime.now(IST));fails=0
                 except Exception as exc:
+                    fails+=1
                     self.status='Delayed: '+(str(exc)[:120] if isinstance(exc,DataError) else type(exc).__name__)
-                    log.warning('Triple EMA delayed (%s)',type(exc).__name__)
-                self.stop_event.wait(5)
+                    if fails==1 or fails%20==0:
+                        log.warning('Triple EMA delayed (%s), %d in a row',type(exc).__name__,fails)
+                self.stop_event.wait(backoff(5,fails))
         self.thread=threading.Thread(target=loop,name='TripleEma',daemon=True);self.thread.start()
 
     def stop(self):

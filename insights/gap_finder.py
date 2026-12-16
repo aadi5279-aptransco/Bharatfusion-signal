@@ -22,7 +22,7 @@ import numpy as np
 import pandas as pd
 
 from insights import gap_rule, gap_study as study
-from insights.config import IST
+from insights.config import IST, backoff
 from insights.data_layer.transport import DataError
 from insights.exchange_calendar import session_kind, special_sessions
 
@@ -348,13 +348,16 @@ class GapFinder:
         if self.thread:
             return
         def loop():
+            fails=0
             while not self.stop_event.is_set():
                 try:
-                    self.tick(datetime.now(IST))
+                    self.tick(datetime.now(IST));fails=0
                 except Exception as exc:
+                    fails+=1
                     self.status='Delayed: '+(str(exc)[:120] if isinstance(exc,DataError) else type(exc).__name__)
-                    log.warning('Gap finder delayed (%s)',type(exc).__name__)
-                self.stop_event.wait(3)
+                    if fails==1 or fails%20==0:
+                        log.warning('Gap finder delayed (%s), %d in a row',type(exc).__name__,fails)
+                self.stop_event.wait(backoff(3,fails))
         self.thread=threading.Thread(target=loop,name='GapFinder',daemon=True);self.thread.start()
 
     def stop(self):

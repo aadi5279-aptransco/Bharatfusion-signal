@@ -32,3 +32,9 @@ def is_market_session(now, holidays=None):
         return False
     # Weekend Budget days and one-hour Muhurat sessions stay closed to the regular scanners.
     return session_kind(local.date(),holidays) == 'REGULAR' and (9,15) <= (local.hour,local.minute) <= (15,30)
+
+
+def backoff(pause, fails, cap=300):
+    """Seconds to wait after `fails` failures in a row: the normal pause doubled each time, at most `cap`.
+    A loop whose data source is down (an expired token, no network) then stops asking every few seconds."""
+    return pause if fails<=0 else min(cap, pause*2**min(fails, 10))

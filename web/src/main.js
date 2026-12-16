@@ -35,13 +35,21 @@ const AiDashboard=React.lazy(()=>import('./ai_dashboard.jsx'));
 const e=React.createElement;
 const RISK='Rule-based analytics, not investment advice. Entries and targets are not guaranteed. Trading carries risk of loss. No orders are placed.';
 const tabs=[['Dashboard','▦'],['AI Dash board','◈'],['Scanner','▤'],['Positional','◈'],['Analyse','⌕'],['Pre-Market 8 AM','☼'],['Intraday','↗'],['BTST','◷'],['FII Stock Deals','⇄'],['Index Options','⌁'],['F&O Stocks','≋'],['Swing Trades','↝'],['Multibagger','✦'],['Fundamental Analysis','§'],['Track Record','▤'],['Model Health','◉']];
+const NAV_GROUPS=[['Overview',['Dashboard','AI Dash board','Track Record','Model Health']],
+ ['Trade ideas',['Pre-Market 8 AM','Intraday','BTST','Swing Trades','Positional','Multibagger']],
+ ['Derivatives',['Index Options','F&O Stocks']],
+ ['Research',['Scanner','Analyse','Fundamental Analysis','FII Stock Deals']]];
+const ICON=Object.fromEntries(tabs);
 const route={'Fundamental Analysis':'fundamental','AI Dash board':'ai-dashboard','Model Health':'model-health','Scanner':'scanner','Positional':'positional','Dashboard':'dashboard','Analyse':'analyse','Pre-Market 8 AM':'pre-market','Intraday':'intraday','BTST':'btst','FII Stock Deals':'fii-stock-deals','Index Options':'index-options','F&O Stocks':'fo-stocks','Swing Trades':'swing-trades','Multibagger':'multibagger','Track Record':'track-record'};
 async function api(url,options={}){const res=await fetch(url,{...options,headers:{Accept:'application/json',...(options.headers||{})},cache:'no-store'});const body=await res.json();if(!res.ok)throw Error(body.error||`HTTP ${res.status}`);return body;}
 function Text({children,muted=false}){return e('span',{className:muted?'muted':''},children);}
 function Badge({children,type=''}){return e('span',{className:`badge ${type}`},children);}
 function Tile({title,value,sub,accent}){return e('div',{className:'tile'},e('div',{className:'kicker'},title),e('div',{className:'tile-value',style:{color:accent||'var(--ink)'}},value??'—'),e('div',{className:'small muted'},sub||''));}
 function Notice({children,warning=false}){return e('div',{className:warning?'notice warning':'notice'},children);}
-function Section({title,children,extra}){return e('section',{className:'section'},e('div',{className:'section-head'},e('h3',null,title),extra||null),children);}
+function Section({title,children,extra,fold,hint}){
+ // fold: diagnostics and background detail start as one line that opens on click.
+ if(fold)return e('details',{className:'section fold'},e('summary',null,e('span',{className:'fold-title'},title),hint?e('span',{className:'fold-hint'},hint):null,extra||null),children);
+ return e('section',{className:'section'},e('div',{className:'section-head'},e('h3',null,title),extra||null),children);}
 const price=n=>typeof n==='number'&&Number.isFinite(n)?'₹'+n.toLocaleString('en-IN',{maximumFractionDigits:2}):'—';
 function Signals({items=[],empty='No validated signals available.'}){
  if(!items.length)return e('div',{className:'empty'},empty);
@@ -220,7 +228,7 @@ function Dashboard({data,onRefresh,refreshBusy,refreshState,refreshError}){
   refreshError?e(Notice,{warning:true},refreshError):null,
   refreshState?.status==='NO_DATA'||refreshState?.status==='FAILED'?e(Notice,{warning:true},refreshState.message||'Market data unavailable.'):null,
   data.not_live&&data.data_asof?e(Notice,{warning:true},'HISTORICAL SNAPSHOT — NOT LIVE. Bias and changes refer to the completed session dated '+lastSession+'. Do not use these as live entry signals.'):null,
-  e('div',{className:'trend-meter-grid'},...(indices.length?indices:[{symbol:'NIFTY 50'},{symbol:'SENSEX'}]).map(x=>e(TrendMeter,{key:x.symbol,title:x.symbol+' TREND',bias:(x.trend||x).bias,score:(x.trend||x).score,sessionPoints:x.session_points,sessionChange:x.session_change,asof:x.asof||data.data_asof,historical:!!(x.not_live??data.not_live)}))),
+  e('div',{className:'trend-meter-grid'},...(indices.length?indices:[{symbol:'NIFTY 50'},{symbol:'SENSEX'}]).map(x=>e(TrendMeter,{key:x.symbol,title:x.symbol+' TREND',bias:(x.trend||x).bias,score:(x.trend||x).score,sessionPoints:x.session_points,sessionChange:x.session_change,dayPoints:x.day_points,dayChange:x.day_change,prevClose:x.prev_close,asof:x.asof||data.data_asof,historical:!!(x.not_live??data.not_live)}))),
   e('div',{className:'tile-grid trend-meter-summary'},e(Tile,{title:'SECTORS AVAILABLE',value:sectors.length,sub:'Dhan sector indices'}),e(Tile,{title:'MARKET DATA',value:data.status||'No connection',sub:when(data.updated_at,'Not updated')})),
   e(ParticipantPositioning),
   e('div',{className:'split'},
@@ -228,7 +236,7 @@ function Dashboard({data,onRefresh,refreshBusy,refreshState,refreshError}){
     e('div',{className:'bias-head'},e('b',null,x.symbol),e(Badge,{type:(x.trend||x).bias==='Uptrend'?'positive':(x.trend||x).bias==='Downtrend'?'negative':''},(x.trend||x).bias),e(Text,{muted:true},`Score ${(x.trend||x).score??'N/A'}`)),
     e('ul',{className:'reasons'},...((x.trend||x).reasons||[]).map((r,k)=>e('li',{key:k},r))),
     ((x.trend||x).warnings||[]).length?e('p',{className:'small muted'},(x.trend||x).warnings.join(' · ')):null)):e('p',{className:'muted'},'Connect Dhan and provide current completed index candles to calculate bias.')),
-   e(Section,{title:'Sector momentum heatmap'},sectors.length?e('div',{className:'heatmap'},sectors.map((s,i)=>e('div',{className:'heat',key:i,style:{background:s.session_change>=0?'var(--heat-green)':'var(--heat-red)'}},e('b',null,s.sector),e('strong',null,`${s.session_change>0?'+':''}${s.session_change}%`),e('small',null,`vs NIFTY ${s.relative_strength??'—'}%`)))):e('div',{className:'empty'},'Sector data unavailable. Rankings will appear only when Dhan provides verified sector candles.'))));
+   e(Section,{title:'Sector momentum heatmap'},sectors.length?e('div',{className:'heatmap'},sectors.map((s,i)=>e('div',{className:'heat',key:i,style:{background:s.session_change>=0?'var(--heat-green)':'var(--heat-red)'}},e('b',null,s.sector),e('strong',null,`${s.session_change>0?'+':''}${s.session_change}%`),e('small',null,`vs NIFTY ${s.relative_strength??'—'}%`),Number.isFinite(s.day_change)?e('small',null,`Day ${s.day_change>0?'+':''}${s.day_change}% incl. gap`):null))):e('div',{className:'empty'},'Sector data unavailable. Rankings will appear only when Dhan provides verified sector candles.'))));
 }
 function AnalyseChooser({onSelect,busy}){
  const [choices,setChoices]=useState(null);
@@ -609,7 +617,7 @@ function ReadinessPanel(){
  useEffect(()=>{let live=true;api('/api/v1/market-insights/readiness')
   .then(r=>{if(live)setState(r);}).catch(ex=>{if(live)setState({error:ex.message});})
   .finally(()=>{if(live)setLoading(false);});return()=>{live=false;};},[]);
- return e(Section,{title:'Scanner readiness — historical / diagnostic only'},
+ return e(Section,{title:'Scanner readiness',fold:true,hint:loading?'checking…':state?.error?'unavailable':(state?.market_session_now?'market open':'market closed')+' · diagnostic only'},
   loading?e('p',{className:'muted'},'Checking local scan configuration…'):
   state?.error?e(Notice,{warning:true},state.error):
   e('div',null,
@@ -1059,19 +1067,25 @@ function App(){
  if(exitState==='requested')return e('main',{className:'content'},e('section',{className:'panel',style:{padding:32}},e('h1',null,'Exit requested'),e('p',null,'BharatSignal is shutting down its local server and background scans. You can close this browser tab.'),e('p',null,'To open it again, double-click START_INSIGHTS.bat. Your settings and saved data are retained.')));
  return e('div',{className:'shell'},
   e('aside',{className:'sidebar'},e('div',{className:'brand'},e('div',{className:'brand-icon'},'B'),e('div',null,e('strong',null,'BHARATSIGNAL'),e('small',null,'FUSION · PRO'))),
-   e('div',{className:'nav-caption'},'WORKSPACE'),e('div',{className:'nav-caption subtle'},'MARKET INSIGHTS'),
-   e('nav',null,tabs.map(([label,ic])=>e('button',{className:'nav-item '+(active===label?'selected':''),key:label,onClick:()=>select(label)},e('span',{className:'nav-icon'},ic),label))),
+   e('nav',{'aria-label':'Tabs'},NAV_GROUPS.map(([group,labels])=>e('div',{className:'nav-group',key:group},e('div',{className:'nav-caption'},group),
+    labels.map(label=>e('button',{className:'nav-item '+(active===label?'selected':''),key:label,'aria-current':active===label?'page':undefined,onClick:()=>select(label)},e('span',{className:'nav-icon','aria-hidden':'true'},ICON[label]),label))))),
    e('div',{className:'sidebar-bottom'},e('span',{className:'dot '+(health.status==='CONNECTED'?'green':'amber')}),e('span',null,health.status||'Waiting'),e('p',null,'Local only · Read-only'))),
   e('div',{className:'workspace'},
-   e('header',{className:'topbar'},e('div',null,e('small',{className:'muted'},'BHARATSIGNAL / MARKET INSIGHTS'),e('h1',null,active)),
-    e('div',{className:'top-actions'},e(HelpButton,{tab:active}),e(Badge,{type:'positive'},'NO ORDER PLACEMENT'),e(Badge,null,'DHAN · '+health.status),e('button',{className:'theme-btn',onClick:()=>setTheme(theme==='dark'?'light':'dark')},theme==='dark'?'☀ Light':'☾ Dark'),e('button',{className:'theme-btn',onClick:onExit,disabled:exitState==='busy',title:'Stop the local app and background scans'},exitState==='busy'?'Exiting…':'Logout / Exit'))),
-   e('main',{className:'content'},['AI Dash board','Fundamental Analysis'].includes(active)?null:e(PatternInspector,{tab:active}),exitError?e(Notice,{warning:true},exitError):null,e(NotificationCenter,{onOpen:select}),e(Notice,{warning:true},RISK),e(DataHealth,{data:health.data_layer}),data&&data.restored_note&&!['Analyse','AI Dash board','Scanner','Positional','Fundamental Analysis'].includes(active)?e(Notice,null,data.restored_note):null,
+   e('header',{className:'topbar'},e('div',{className:'topbar-title'},e('small',{className:'muted'},(NAV_GROUPS.find(g=>g[1].includes(active))||['Market insights'])[0]),e('h1',null,active)),
+    e('div',{className:'top-actions'},e(HelpButton,{tab:active}),e(Badge,{type:'positive'},'NO ORDER PLACEMENT'),e(Badge,{type:health.token?.expired?'negative':health.status==='CONNECTED'?'positive':'warning'},'DHAN · '+(health.token?.expired?'TOKEN EXPIRED':health.status||'…')),e('button',{className:'theme-btn',onClick:()=>setTheme(theme==='dark'?'light':'dark')},theme==='dark'?'☀ Light':'☾ Dark'),e('button',{className:'theme-btn',onClick:onExit,disabled:exitState==='busy',title:'Stop the local app and background scans'},exitState==='busy'?'Exiting…':'Logout / Exit'))),
+   e('main',{className:'content'},
+    health.token?.expired?e('div',{className:'notice warning token-banner',role:'alert'},e('b',null,'Dhan token expired'),health.token.expires_at?' at '+when(health.token.expires_at):'',
+      '. Live prices, scans and the 09:40 list are paused. Generate a new access token in Dhan Web, paste it into .env as DHAN_ACCESS_TOKEN and restart the app.'):
+     health.token?.expires_soon?e('div',{className:'notice warning token-banner'},'The Dhan token expires at '+when(health.token.expires_at)+'. Renew it in Dhan Web before then.'):null,
+    e('div',{className:'utility-bar'},e(NotificationCenter,{onOpen:select}),e(DataHealth,{data:health.data_layer}),
+     ['AI Dash board','Fundamental Analysis'].includes(active)?null:e(PatternInspector,{tab:active}),e('p',{className:'utility-risk'},RISK)),
+    exitError?e(Notice,{warning:true},exitError):null,data&&data.restored_note&&!['Analyse','AI Dash board','Scanner','Positional','Fundamental Analysis'].includes(active)?e(Notice,null,data.restored_note):null,
     error?e(Notice,{warning:true},error):null,
     active==='Intraday'?e(OpeningTop5):null,
     ['Index Options','F&O Stocks'].includes(active)?e(OptionRetest,{key:active,tab:active==='Index Options'?'index':'stocks'}):null,
     !['Positional','Scanner','Model Health','AI Dash board','Fundamental Analysis'].includes(active)&&e(TabEvidence,{info:data.phase4}),
     active==='Fundamental Analysis'?e(FundamentalAnalysis):null,
-    ['Intraday','F&O Stocks','Swing Trades'].includes(active)?e(Section,{title:'Scheduled liquidity shortlist'},
+    ['Intraday','F&O Stocks','Swing Trades'].includes(active)?e(Section,{title:'Scheduled liquidity shortlist',fold:true,hint:(data.liquidity?.status||'Waiting for 09:45')+' · selected '+(data.liquidity?.selected_counts?.[route[active]]??0)},
      e('p',null,'Broad discovery: 09:45, 10:00, 11:00, 12:00, 13:00, 14:00, 15:00 IST. Strategy checks: every 5 minutes on stored selections only.'),
      e('p',{className:'small muted'},'Status: ',data.liquidity?.status||'Waiting for 09:45',' · Last successful refresh: ',when(data.liquidity?.updated_at),
        ' · Mapped: ',data.liquidity?.universe??'—',' · Valid quotes: ',data.liquidity?.quoted??'—',' · Missing: ',data.liquidity?.missing??'—',

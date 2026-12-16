@@ -20,7 +20,7 @@ import numpy as np
 import pandas as pd
 
 from insights import option_math as om, option_retest_results as results
-from insights.config import IST
+from insights.config import IST, backoff
 from insights.data_layer.transport import DataError
 from insights.gap_finder import minute, step, trading
 from insights.gap_study import frame
@@ -546,12 +546,14 @@ class OptionRetest:
     def start(self):
         if self.threads: return
         def loop(tab,work,pause):
+            fails=0
             while not self.stop_event.is_set():
-                try: work(datetime.now(IST))
+                try: work(datetime.now(IST));fails=0
                 except Exception as exc:
+                    fails+=1
                     self.status[tab]='Delayed: '+(str(exc)[:120] if isinstance(exc,DataError) else type(exc).__name__)
-                    log.warning('Option retest delayed (%s)',type(exc).__name__)
-                self.stop_event.wait(pause)
+                    if fails==1 or fails%20==0: log.warning('Option retest delayed (%s), %d in a row',type(exc).__name__,fails)
+                self.stop_event.wait(backoff(pause,fails))
         def stocks(now):
             if not self.warm(now): self.shares(now)
         for tab,work,pause,name in (('index',self.main,5,'OptionRetest'),('stocks',stocks,5,'OptionRetestShares')):

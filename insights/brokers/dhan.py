@@ -102,6 +102,13 @@ class DhanReadOnly:
 
     def configured(self):return bool(self.client_id and self._token)
 
+    def token_state(self, now=None):
+        """When the access token stops working, read from its own expiry field. The token itself is never returned."""
+        exp=_expires_at(self._token) if self._token else None
+        if exp is None:return {}
+        left=exp-(time.time() if now is None else now)
+        return dict(expires_at=datetime.fromtimestamp(exp,IST).isoformat(timespec='minutes'),expired=left<=0,expires_soon=0<left<=7200)
+
     def _sdk(self):
         if not self.configured():raise BrokerUnavailable('Set DHAN_CLIENT_ID and DHAN_ACCESS_TOKEN locally')
         with self._lock:
