@@ -346,7 +346,7 @@ def create_app(service=None):
         # Only the CSV import needs a larger body than existing endpoints.
         if request.path not in ('/api/v1/market-insights/qglp/import','/api/v1/market-insights/fii-holdings/import','/api/v1/market-insights/scanner/metadata') and (request.content_length or 0)>16384:
             return jsonify(error='Request too large'),413
-        if request.method=='POST' and request.path.startswith(('/api/v1/market-insights/index-options/','/api/v1/market-insights/notifications/', '/api/v1/market-insights/events/','/api/v1/market-insights/qglp/','/api/v1/market-insights/fii-holdings/','/api/v1/market-insights/scanner/','/api/v1/market-insights/positional/')):
+        if request.method=='POST' and request.path.startswith(('/api/v1/market-insights/index-options/','/api/v1/market-insights/notifications/', '/api/v1/market-insights/events/','/api/v1/market-insights/qglp/','/api/v1/market-insights/fii-holdings/','/api/v1/market-insights/scanner/','/api/v1/market-insights/positional/','/api/v1/technical/paper')):
             if request.remote_addr not in ('127.0.0.1','::1'):
                 return jsonify(error='Local requests only'),403
             origin=request.headers.get('Origin')
@@ -644,9 +644,50 @@ def create_app(service=None):
         except ValueError as exc:return jsonify(error=str(exc)),400
         except Exception as exc:return jsonify(error=f'Report failed: {type(exc).__name__}'),503
 
+    @app.get('/api/v1/market-insights/sector-flow')
+    def sector_flow():
+        try:return jsonify(service.sector_flow.snapshot())
+        except Exception:return jsonify(error='Sector lists could not be built just now'),503
+
     @app.get('/api/v1/technical')
     def technical_saved():
         return jsonify(service.technical.saved())
+
+    @app.get('/api/v1/technical/paper')
+    def technical_paper():
+        try:return jsonify(service.technical.paper.view())
+        except Exception:return jsonify(error='Paper trades could not be read just now'),503
+
+    @app.post('/api/v1/technical/paper')
+    def technical_paper_open():
+        body=request.get_json(silent=True) or {}
+        try:return jsonify(service.technical.paper_open(body.get('symbol'),body.get('style')))
+        except ValueError as exc:return jsonify(error=str(exc)),400
+        except Exception:return jsonify(error='The paper trade could not be opened just now'),503
+
+    @app.get('/api/v1/technical/paper/fno-stocks')
+    def technical_paper_fno():
+        try:return jsonify(service.technical.tickets.choices())
+        except Exception:return jsonify(error='The F&O list could not be read just now'),503
+
+    @app.get('/api/v1/technical/paper/stock')
+    def technical_paper_preview():
+        try:return jsonify(service.technical.tickets.preview(request.args.get('symbol'),request.args.get('side')))
+        except ValueError as exc:return jsonify(error=str(exc)),400
+        except Exception:return jsonify(error='Dhan could not price this option just now; try again in a moment'),503
+
+    @app.post('/api/v1/technical/paper/stock')
+    def technical_paper_stock():
+        body=request.get_json(silent=True) or {}
+        try:return jsonify(service.technical.tickets.open(body.get('symbol'),body.get('side')))
+        except ValueError as exc:return jsonify(error=str(exc)),400
+        except Exception:return jsonify(error='The paper trade could not be opened just now'),503
+
+    @app.post('/api/v1/technical/paper/<trade_id>/close')
+    def technical_paper_close(trade_id):
+        try:return jsonify(service.technical.paper_close(trade_id))
+        except ValueError as exc:return jsonify(error=str(exc)),400
+        except Exception:return jsonify(error='The paper trade could not be closed just now'),503
 
     @app.get('/api/v1/technical/<symbol>')
     def technical_report(symbol):

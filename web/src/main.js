@@ -25,9 +25,11 @@ import OiLadder from './oi_ladder.jsx';
 import Renko from './renko.jsx';
 import SmartMoneyPanel from './smart_money.jsx';
 import OpeningTop5 from './opening_top5.jsx';
+import SectorFlow from './sector_flow.jsx';
 import SwingSetups from './swing_setups.jsx';
 import FundamentalAnalysis from './fundamental.jsx';
 import TechnicalAnalysis from './technical.jsx';
+import {FnoPaper} from './paper_trades.jsx';
 import HelpButton from './help.jsx';
 import ScorecardShortlist from './scorecard.jsx';
 import ParticipantTrend from './participant_trend.jsx';
@@ -1084,6 +1086,8 @@ function App(){
     exitError?e(Notice,{warning:true},exitError):null,data&&data.restored_note&&!['Analyse','AI Dash board','Scanner','Positional','Fundamental Analysis','Technical Analysis'].includes(active)?e(Notice,null,data.restored_note):null,
     error?e(Notice,{warning:true},error):null,
     active==='Intraday'?e(OpeningTop5):null,
+    active==='Intraday'?e(SectorFlow):null,
+    active==='F&O Stocks'?e(FnoPaper):null,
     ['Index Options','F&O Stocks'].includes(active)?e(OptionRetest,{key:active,tab:active==='Index Options'?'index':'stocks'}):null,
     !['Positional','Scanner','Model Health','AI Dash board','Fundamental Analysis','Technical Analysis'].includes(active)&&e(TabEvidence,{info:data.phase4}),
     active==='Fundamental Analysis'?e(FundamentalAnalysis):null,

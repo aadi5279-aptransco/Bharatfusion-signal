@@ -10,7 +10,9 @@ from datetime import datetime
 from pathlib import Path
 
 from insights.config import IST
-from insights.technical import report, results
+from insights.technical import data as DA, report, results
+from insights.technical.paper import PaperBook
+from insights.technical.stock_paper import StockTickets
 
 SYMBOL = re.compile(r'^[A-Z0-9][A-Z0-9&_ .-]{0,39}$')
 
@@ -23,6 +25,29 @@ class TechnicalTab:
         self._lock = threading.Lock()
         self._busy = {}
         self._cache = {}
+        self.paper = PaperBook(service.root, service.broker, self._open_now)
+        self.paper.resume()
+        self.tickets = StockTickets(service, self.paper, self._open_now)
+
+    def _open_now(self, item, now):
+        kind = item.get('kind')
+        return DA.market_open(now, self.holidays(), dict(kind='commodity') if kind == 'commodity' else dict(segment='IDX_I'))
+
+    def paper_open(self, symbol, style, now=None):
+        """Paper-trade one lot on the option card of the latest analysis of `symbol` (index or Crude Oil)."""
+        s = str(symbol or '').strip().upper()
+        if style not in ('intraday', 'swing') or not SYMBOL.match(s):
+            raise ValueError('Choose the intraday or swing option of an analysed index or Crude Oil.')
+        with self._lock:
+            hit = self._cache.get(s)
+        if not hit:
+            raise ValueError(f'Analyse {s} first, then press Paper trade on its option card.')
+        return self.paper.open(hit[1], style, now)
+
+    def paper_close(self, trade_id, now=None):
+        if not re.match(r'^[0-9a-f]{10}$', str(trade_id or '')):
+            raise ValueError('No open paper trade with that id.')
+        return self.paper.close(trade_id, now)
 
     def _path(self, *parts):
         p = self.home.joinpath(*parts)

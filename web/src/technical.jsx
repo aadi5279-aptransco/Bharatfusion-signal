@@ -1,4 +1,5 @@
 import React,{useEffect,useMemo,useRef,useState} from 'react';
+import {PaperTrades,usePaperBook} from './paper_trades.jsx';
 
 const ROOT='/api/v1/technical';
 const money=v=>Number.isFinite(v)?'₹'+v.toLocaleString('en-IN',{maximumFractionDigits:2}):'—';
@@ -15,6 +16,7 @@ const QUICK=[['NIFTY 50','NIFTY'],['BANK NIFTY','BANKNIFTY'],['FINNIFTY','FINNIF
 const KIND={index:'Index',commodity:'MCX future',share:'NSE share'};
 
 async function get(url){const r=await fetch(url,{cache:'no-store'});const d=await r.json();if(!r.ok)throw Error(d.error||'Request failed');return d;}
+async function post(url,body){const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})});const d=await r.json();if(!r.ok)throw Error(d.error||'Request failed');return d;}
 
 function Chip({t,children,title}){return <span className={'ta-chip '+(t||'flat')} title={title}>{children}</span>;}
 
@@ -102,6 +104,38 @@ function PlanCard({p,tested,kind='share'}){
         <li><b>Bias timeframes:</b> {(p.bias_tf||[]).join(', ')} (score {p.alignment>0?'+':''}{p.alignment})</li></ul></details>
     </>}
     {t&&<p className={'small '+(t.tested&&t.profitable?'':'ta-tested-warn')}>Past test{kind!=='share'&&t.tested?' (on NSE shares; not tested on '+(kind==='index'?'indices':'crude oil')+')':''}: {t.label}</p>}
+  </article>;
+}
+
+function OptionCard({x,onPaper,paperBusy}){
+  if(!x)return null;
+  const lv=x.levels;
+  const t_=x.side==='CE'?'up':x.side==='PE'?'down':'flat';
+  const live=/^BUY/.test(x.action||'');
+  const rs=v=>'₹'+Math.round(v).toLocaleString('en-IN');
+  return <article className={'ta-plan ta-option '+(x.side?t_:'muted-card')}>
+    <header><h4>{x.style==='swing'?'Swing option':'Intraday option'}</h4>
+      <Chip t={live?t_:x.side?'warn':'flat'}>{x.action||'No option trade'}</Chip>
+      {x.status&&x.side&&<Chip t={x.status==='Confirmed'?'up':x.status==='Developing'?'warn':x.status==='Watchlist'?'info':'flat'}>{x.status}</Chip>}
+      {x.side&&<Chip t="warn" title={x.tested}>Watch-only</Chip>}</header>
+    {x.contract&&<p className="ta-big">{x.contract}</p>}
+    {x.reason&&<p className="ta-reason">{x.reason}</p>}
+    {lv&&<>
+      <p className="small">Premium now {money(x.premium)}{x.bid&&x.ask?` (bid ${n2(x.bid)} / ask ${n2(x.ask)})`:''}{x.iv?' · IV '+n2(x.iv)+'%':''} · delta {n2(lv.delta)} · lot {x.lot} · {x.days} days to expiry · {x.underlying} {money(lv.spot)}{x.atm_now&&x.atm_now!==x.strike?` · ATM now ${x.atm_now}`:''}</p>
+      <div className="ta-levels">
+        <div><span>Buy {x.side} near</span><b>{money(lv.entry)}</b><small>when {x.underlying} is at {money(x.underlying_entry)}</small></div>
+        <div className="stop"><span>Stop-loss (premium)</span><b>{money(lv.stop)}</b><small>{x.underlying} {money(x.underlying_stop)} · risk {rs(lv.risk_per_lot)}/lot</small></div>
+        {lv.targets.map((t,i)=><div key={i} className="target"><span>Target {i+1} (premium)</span><b>{money(t)}</b>
+          <small>{x.underlying} {money(x.underlying_targets?.[i])} · {lv.reward_per_lot[i]>=0?'+':'−'}{rs(Math.abs(lv.reward_per_lot[i]))}/lot</small></div>)}
+      </div>
+      <p className="small">Exit on whichever comes first: the premium stop or {x.underlying} trading beyond {money(x.underlying_stop)}. After T1 move the stop to the entry premium, after T2 to T1.
+        {x.style==='intraday'?' Square off by '+x.square_off+'.':' Exit by '+x.square_off+' on expiry day.'} Rupee figures include about {rs(lv.cost_per_lot)}/lot of brokerage, taxes and the bid-ask gap. Premiums from {lv.model}.</p>
+      {onPaper&&x.security_id&&<div className="ta-paper-row">
+        <button type="button" className="refresh-btn" disabled={paperBusy} onClick={()=>onPaper(x.style)}>Paper trade 1 lot ({x.lot})</button>
+        <span className="small muted">Records a paper BUY at the live ask and follows it with live profit and loss. No order is placed.{!live?' The plan is not active yet, so this enters before the planned entry.':''}</span></div>}
+    </>}
+    {x.note&&<p className="small muted">{x.note}</p>}
+    {x.tested&&<p className="small ta-tested-warn">{x.tested}</p>}
   </article>;
 }
 
@@ -247,6 +281,9 @@ function ZoneCard({z}){
 export default function TechnicalAnalysis(){
   const [symbol,setSymbol]=useState(''),[r,setR]=useState(null),[busy,setBusy]=useState(false),[error,setError]=useState(''),[saved,setSaved]=useState(null);
   const [chartTf,setChartTf]=useState('daily'),[auto,setAuto]=useState(true);
+  const [book,setBook]=usePaperBook(),[paperBusy,setPaperBusy]=useState(false),[paperMsg,setPaperMsg]=useState('');
+  const paper=async(style)=>{setPaperBusy(true);setPaperMsg('');try{setBook(await post(ROOT+'/paper',{symbol:r.symbol,style}));}catch(x){setPaperMsg(x.message);}finally{setPaperBusy(false);}};
+  const closePaper=async id=>{setPaperBusy(true);try{setBook(await post(ROOT+'/paper/'+id+'/close'));}catch(x){setPaperMsg(x.message);}finally{setPaperBusy(false);}};
   const list=()=>get(ROOT).then(setSaved).catch(()=>{});
   const run=async(sym,refresh=false,quiet=false)=>{
     const s=(sym||symbol).trim().toUpperCase();if(!s)return;if(!quiet){setBusy(true);setError('');}
@@ -273,6 +310,7 @@ export default function TechnicalAnalysis(){
       {saved?.rows?.length>0&&<div className="ta-recent">{saved.rows.slice(0,12).map(x=><button type="button" key={x.symbol+x.day} className="shortlist-chip" onClick={()=>run(x.symbol)} title={'Analysed '+when(x.built)}>
         {x.symbol} <span className={sideTone(x.decision)}>{x.decision}</span></button>)}</div>}
     </form>
+    <PaperTrades book={book} onClose={closePaper} busy={paperBusy}/>
     {error&&<p className="notice warning" role="alert">{error}</p>}
     {!r&&!busy&&<div className="empty">Enter a share, an index or CRUDEOIL to see its full technical analysis. Analyses are saved with their date and price; the recent ones appear above.</div>}
     {r&&<>
@@ -292,6 +330,11 @@ export default function TechnicalAnalysis(){
           <p className="small ta-tested-warn">Watch-only: in past tests on NSE shares the swing and positional rules lost money after costs (numbers on each card). Use the levels as research.</p>
         </div>
       </section>
+      {r.options?.length>0&&<section className="section ta-options"><h3>Option to trade on {r.name||r.symbol} · CE or PE at the ATM strike</h3>
+        <div className="ta-plans">{r.options.map((x,i)=><OptionCard key={i} x={x} onPaper={r.market==='LIVE'?paper:null} paperBusy={paperBusy}/>)}</div>
+        {paperMsg&&<p className="small ta-tested-warn" role="alert">{paperMsg}</p>}
+        {r.options_note&&<p className="small muted">{r.options_note}</p>}</section>}
+      {!r.options?.length&&r.options_note&&<p className="small muted">{r.options_note}</p>}
       <div className="ta-plans">{plans.map(p=><PlanCard key={p.style} p={p} tested={r.tested} kind={r.kind||'share'}/>)}</div>
       <section className="section ta-chart-wrap">
         <div className="ta-chart-head"><h3>Chart · zones and levels</h3>

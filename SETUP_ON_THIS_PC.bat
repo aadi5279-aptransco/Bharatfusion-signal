@@ -87,17 +87,19 @@ echo     winget install -e --id OpenJS.NodeJS.LTS
 pause
 exit /b 1
 :built
-echo [6/6] Checking the Technical Analysis tab (indices and Crude Oil included), a few seconds...
+echo [6/6] Checking Technical Analysis, option CE/PE cards, paper trades and sector lists, a few seconds...
 set "PYTHON_DOTENV_DISABLED=1"
-.venv\Scripts\python.exe -m unittest -q insights.tests.test_technical >nul 2>&1
+set "CHECKS=insights.tests.test_technical insights.tests.test_sector_flow insights.tests.test_stop_running_app"
+.venv\Scripts\python.exe -m unittest -q %CHECKS% >nul 2>&1
 if errorlevel 1 (
  echo The check found a problem. Details:
- .venv\Scripts\python.exe -m unittest insights.tests.test_technical
+ .venv\Scripts\python.exe -m unittest %CHECKS%
  pause
  exit /b 1
 )
 set "PYTHON_DOTENV_DISABLED="
-echo The Technical Analysis tab passed its checks.
+echo Technical Analysis, option cards, paper trades and sector lists passed their checks.
+echo Paper trades are kept in %USERPROFILE%\.bharatsignal-insights\technical\paper_options.json and survive this setup.
 echo.
 echo SETUP COMPLETE.
 choice /c YN /n /m "Start the app now? Press Y or N: "

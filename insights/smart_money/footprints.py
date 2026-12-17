@@ -177,7 +177,7 @@ class Footprints:
                 continue
             rows.append(dict(symbol=r['symbol'], id=r['id'], price=q['last_price'], change=q['change_pct'], volume=q['volume'],
                              rvol=round(q['volume']/(r['volume20']*frac), 2), quote_vwap=q.get('average_price'),
-                             high=q.get('day_high'), low=q.get('day_low'), book=_book(q),
+                             high=q.get('day_high'), low=q.get('day_low'), open=q.get('day_open'), book=_book(q),
                              delivery=r.get('delivery'), delivery20=r.get('delivery20'), value20=r['value20']))
         if not rows:
             with self._lock:
@@ -209,10 +209,19 @@ class Footprints:
         with self._lock:
             self._state = dict(status='LIVE', checked=now.isoformat(timespec='seconds'), market=round(market, 2), universe=len(rows),
                                asof=u['asof'], rows=huge[:40], next=[x for x in rows if x['rvol'] < HUGE][:10])
+            # Every quoted share, kept for the sector lists (insights/sector_flow.py); the screen still gets the rows above.
+            self._all = dict(checked=now.isoformat(timespec='seconds'), day=str(now.date()), market=round(market, 2),
+                             rows=[{k: x.get(k) for k in ('symbol', 'id', 'price', 'change', 'volume', 'rvol', 'quote_vwap', 'high', 'low', 'open', 'rel')}
+                                   for x in rows])
 
     def snapshot(self):
         with self._lock:
             return dict(self._state)
+
+    def everything(self):
+        """All shares of the last quote round (about 300), or None before the first one."""
+        with self._lock:
+            return getattr(self, '_all', None)
 
 
 def _book(q):

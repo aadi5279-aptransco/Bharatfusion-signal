@@ -248,6 +248,256 @@ class MarketTests(unittest.TestCase):
         self.assertTrue(TESTED['intraday']['watch_only'])
 
 
+class OptionMathTests(unittest.TestCase):
+    def test_atm_strike_is_the_nearest_listed_one(self):
+        from insights.technical.option_math import nearest_strike
+        self.assertEqual(nearest_strike([25500, 25550, 25600, 25650], 25612), 25600)
+        self.assertEqual(nearest_strike([100, 150], 125), 100)                     # A tie goes to the lower strike.
+        self.assertIsNone(nearest_strike([], 10))
+
+    def test_buy_plan_becomes_ce_levels_that_rise_with_the_targets(self):
+        from insights.technical.option_math import levels
+        plan = dict(entry=25600, stop=25550, targets=[dict(price=25650), dict(price=25700), dict(price=25750)])
+        got = levels(1, 25600, plan, dict(premium=120., delta=.5, gamma=.0005, theta=-20.), lot=75, hold_days=.2, cost_per_lot=60)
+        self.assertEqual(got['entry'], 120.)
+        self.assertLess(got['stop'], got['entry'])
+        self.assertEqual(got['targets'], sorted(got['targets']))
+        self.assertGreater(got['targets'][0], got['entry'])
+        self.assertAlmostEqual(got['risk_per_lot'], round((got['entry']-got['stop'])*75+60))
+        self.assertFalse(got['estimated'])
+
+    def test_sell_plan_becomes_pe_levels_with_negative_delta(self):
+        from insights.technical.option_math import levels
+        plan = dict(entry=7220, stop=7270, targets=[dict(price=7170), dict(price=7120), dict(price=7070)])
+        got = levels(-1, 7210, plan, dict(premium=150., delta=-.48, gamma=.001), lot=100)
+        self.assertGreater(got['entry'], 0)
+        self.assertLess(got['entry'], 150.)                                         # The PE is cheaper by the entry, 10 points higher.
+        self.assertLess(got['stop'], got['entry'])
+        self.assertTrue(all(t > got['entry'] for t in got['targets']))
+
+    def test_no_premium_or_no_greeks(self):
+        from insights.technical.option_math import levels
+        plan = dict(entry=100, stop=95, targets=[dict(price=105)])
+        self.assertIsNone(levels(1, 100, plan, dict(premium=None), lot=1))
+        got = levels(1, 100, plan, dict(premium=4.), lot=10)
+        self.assertTrue(got['estimated'])                                           # 0.5 delta assumed, said so.
+        self.assertEqual(got['stop'], 1.5)
+
+
+class FakeChainBroker:
+    """Option chain and quotes shaped like Dhan's, with made-up prices."""
+    def __init__(self):
+        self.chains = []
+        self.prices = {}
+        self.transport = self
+
+    def configured(self):
+        return True
+
+    def expiry_list(self, item):
+        return ['2026-12-16', '2026-12-23', '2026-12-30']
+
+    def option_chain(self, item, expiry):
+        self.chains.append(expiry)
+        oc = {}
+        for k in range(25400, 25850, 50):
+            leg = lambda side, sid, p: dict(security_id=str(sid), last_price=p, top_bid_price=p-.5, top_ask_price=p+.5,
+                                            implied_volatility=12., oi=1e5, volume=1e6, greeks=dict(delta=.5 if side == 'ce' else -.5, gamma=.001, theta=-8.))
+            oc[f'{k}.000000'] = dict(ce=leg('ce', 1000+k//50, max(0., 25600-k)+90.), pe=leg('pe', 2000+k//50, max(0., k-25600)+90.))
+        return dict(last_price=25600., oc=oc)
+
+    def request(self, method, path, body):
+        data = {}
+        for seg, ids in body.items():
+            for sid in ids:
+                q = self.prices.get((seg, str(sid)))
+                if q:
+                    bid, ask, last = q
+                    data.setdefault(seg, {})[str(sid)] = dict(last_price=last, depth=dict(buy=[dict(price=bid)] if bid else [], sell=[dict(price=ask)] if ask else []))
+        return dict(data=data)
+
+
+def _plans():
+    t = lambda *v: [dict(price=x) for x in v]
+    return [dict(style='intraday', side=1, status='Developing', entry=25600., stop=25550., targets=t(25650, 25700, 25750)),
+            dict(style='swing', side=-1, status='Watchlist', entry=25700., stop=25780., targets=t(25600, 25520, 25440)),
+            dict(style='positional', side=1, status='No trade', entry=25000., stop=24500., targets=t(26000, 26500, 27000))]
+
+
+class OptionSuggestTests(unittest.TestCase):
+    def setUp(self):
+        from insights.service import _norm
+        self.norm = _norm
+        self.now = datetime(2026, 12, 16, 10, 0, tzinfo=IST)
+
+    def test_index_plans_become_atm_ce_and_pe_on_a_later_expiry(self):
+        from insights.technical import options as OPT
+        b = FakeChainBroker()
+        cards, note = OPT.suggest(b, dict(symbol='NIFTY', id='13', segment='IDX_I', kind='index'), 'index', _plans(), 25600., self.now, self.norm)
+        self.assertEqual([c['style'] for c in cards], ['intraday', 'swing'])                # Positional: no option card.
+        ce, pe = cards
+        self.assertEqual((ce['side'], ce['action'], ce['strike'], ce['expiry']), ('CE', 'BUY CE', 25600., '2026-12-23'))
+        self.assertEqual((pe['side'], pe['action'], pe['strike']), ('PE', 'Wait, then BUY PE', 25700.))
+        self.assertEqual(b.chains, ['2026-12-23'])                                        # Today's expiry skipped; one chain read.
+        lv = ce['levels']
+        self.assertAlmostEqual(lv['entry'], 90., delta=.5)                                  # At the entry the premium is the quoted one.
+        self.assertTrue(lv['stop'] < lv['entry'] < lv['targets'][0] < lv['targets'][1] < lv['targets'][2])
+        self.assertIn("Black's formula", lv['model'])
+        self.assertEqual((ce['security_id'], ce['segment']), ('1512', 'NSE_FNO'))
+        self.assertGreater(lv['cost_per_lot'], 40)
+        self.assertIn('lot size could not be read', ce['note'])                              # No instrument file in the test.
+        self.assertIn('WATCH-ONLY', ce['tested'])
+
+    def test_no_options_on_sector_indices(self):
+        from insights.technical import options as OPT
+        cards, note = OPT.suggest(FakeChainBroker(), dict(symbol='NIFTY IT', segment='IDX_I', kind='sector'), 'index', _plans(), 40000., self.now, self.norm)
+        self.assertEqual(cards, [])
+        self.assertIn('Options are listed on', note)
+
+    def test_expiry_choice(self):
+        from insights.technical.options import pick_expiries
+        from datetime import date
+        self.assertEqual(pick_expiries(['2026-12-16', '2026-12-18', '2026-12-30'], date(2026, 12, 16)), ('2026-12-18', '2026-12-30'))
+        self.assertEqual(pick_expiries(['2026-12-16'], date(2026, 12, 16)), (None, None))
+
+
+class PaperTests(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        from insights.technical.paper import PaperBook
+        self.dir = tempfile.TemporaryDirectory()
+        self.broker = FakeChainBroker()
+        self.now = datetime(2026, 12, 16, 10, 0, tzinfo=IST)
+        self.book = PaperBook(self.dir.name, self.broker, lambda item, now: True, clock=lambda: self.now, background=False)
+        self.card = dict(style='intraday', side='CE', security_id='1512', segment='NSE_FNO', exchange='NSE', kind='index', lot=65,
+                         contract='NIFTY 23 DEC 25600 CE', strike=25600., expiry='2026-12-23', status='Developing', underlying='NIFTY',
+                         underlying_stop=25550., square_off='15:15', levels=dict(entry=100., stop=80., targets=[120., 140., 160.]))
+        self.report = dict(built=self.now.isoformat(), symbol='NIFTY', underlying_id='13', underlying_segment='IDX_I', options=[self.card])
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def price(self, bid, ask, last=None, under=25600.):
+        self.broker.prices[('NSE_FNO', '1512')] = (bid, ask, last or bid)
+        self.broker.prices[('IDX_I', '13')] = (None, None, under)
+
+    def test_fill_at_ask_then_stop_steps_up_behind_targets(self):
+        self.price(100., 101.)
+        v = self.book.open(self.report, 'intraday')
+        t = v['open'][0]
+        self.assertEqual((t['entry'], t['lot'], t['stop']), (101., 65, 80.))
+        self.assertGreater(t['cost'], 40)
+        self.price(121., 122.)
+        self.book.tick(force=True)
+        t = self.book.view(tick=False)['open'][0]
+        self.assertEqual((t['stage'], t['stop']), (1, 101.))                                 # After T1 the stop is the entry.
+        self.assertEqual(t['pnl'], round((121.-101.)*65))
+        self.price(100., 100.5)
+        self.book.tick(force=True)
+        v = self.book.view(tick=False)
+        self.assertEqual(v['open'], [])
+        c = v['closed'][0]
+        self.assertEqual((c['exit'], c['exit_reason']), (100., 'Trailing stop hit'))
+        self.assertEqual(c['pnl_net'], round(-65-c['cost']))
+        self.assertEqual(v['totals']['closed'], 1)
+
+    def test_target_three_square_off_and_underlying_stop(self):
+        self.price(100., 101.)
+        self.book.open(self.report, 'intraday')
+        self.price(161., 162.)
+        self.book.tick(force=True)
+        self.assertEqual(self.book.view(tick=False)['closed'][0]['exit_reason'], 'Target 3 reached')
+        self.price(100., 101.)
+        self.book.open(self.report, 'intraday')
+        self.price(99., 100., under=25540.)
+        self.book.tick(force=True)
+        self.assertIn('crossed its stop', self.book.view(tick=False)['closed'][0]['exit_reason'])
+        self.price(100., 101.)
+        self.book.open(self.report, 'intraday')
+        self.now = datetime(2026, 12, 16, 15, 16, tzinfo=IST)
+        self.book.tick(force=True)
+        self.assertEqual(self.book.view(tick=False)['closed'][0]['exit_reason'], 'Square-off time')
+
+    def test_refusals_and_manual_close(self):
+        self.price(100., 101.)
+        old = dict(self.report, built=datetime(2026, 12, 16, 9, 40, tzinfo=IST).isoformat())
+        with self.assertRaisesRegex(ValueError, 'Refresh'):
+            self.book.open(old, 'intraday')
+        self.price(79., 79.5)
+        with self.assertRaisesRegex(ValueError, 'below the stop'):
+            self.book.open(self.report, 'intraday')
+        self.price(100., 101.)
+        v = self.book.open(self.report, 'intraday')
+        with self.assertRaisesRegex(ValueError, 'already open'):
+            self.book.open(self.report, 'intraday')
+        self.price(105., 106.)
+        v = self.book.close(v['open'][0]['id'])
+        self.assertEqual((v['closed'][0]['exit'], v['closed'][0]['exit_reason']), (105., 'Closed by you'))
+        from insights.technical.paper import PaperBook
+        again = PaperBook(self.dir.name, self.broker, background=False)                     # Saved to disk.
+        self.assertEqual(len(again.trades), 1)
+
+
+class FakeStockBroker(FakeChainBroker):
+    def expiry_list(self, item):
+        return ['2026-12-17', '2026-12-29', '2027-01-27']
+
+    def option_chain(self, item, expiry):
+        self.chains.append(expiry)
+        leg = lambda sid, p: dict(security_id=str(sid), last_price=p, top_bid_price=p-.1, top_ask_price=p+.1, implied_volatility=25., oi=5e4, volume=2e5)
+        return dict(last_price=800., oc={f'{k}.000000': dict(ce=leg(5000+k, max(0., 800-k)+12.), pe=leg(6000+k, max(0., k-800)+12.)) for k in range(760, 845, 5)})
+
+    def history(self, item, now, minutes=15, lookback_days=10):
+        idx = pd.DatetimeIndex([t for d in pd.bdate_range('2026-12-03', '2026-12-16') for t in pd.date_range(f'{d.date()} 09:15', periods=25, freq='15min', tz=IST)])
+        x = np.arange(len(idx))
+        c = 800+6*np.sin(x/6)+.02*x
+        return pd.DataFrame(dict(open=c-.5, high=c+1.5, low=c-1.5, close=c, volume=1e5+0*x), index=idx)
+
+
+class FakeService:
+    def __init__(self, root):
+        self.root = root
+        self.broker = FakeStockBroker()
+        self.option_retest = None
+
+    def fno_symbols(self):
+        return {'SBIN'}
+
+    def _lookup(self, name):
+        return dict(symbol='SBIN', id='3045', segment='NSE_EQ', kind='stock') if name.upper() == 'SBIN' else None
+
+    def snapshot(self, name):
+        return dict(signals=[dict(underlying='SBIN', direction='SELL')])
+
+    def smart_money_tab(self, name):
+        raise RuntimeError('not built')
+
+
+class StockPaperTests(unittest.TestCase):
+    def test_pick_price_and_paper_trade_an_fno_stock_option(self):
+        from insights.technical.paper import PaperBook
+        from insights.technical.stock_paper import StockTickets
+        with tempfile.TemporaryDirectory() as d:
+            svc = FakeService(d)
+            now = datetime(2026, 12, 16, 11, 0, tzinfo=IST)
+            book = PaperBook(d, svc.broker, lambda item, n: True, clock=lambda: now, background=False)
+            t = StockTickets(svc, book, lambda item, n: True)
+            self.assertEqual(t.choices()['rows'][0], dict(symbol='SBIN', side='PE', source='Top 8 F&O picks'))
+            with self.assertRaisesRegex(ValueError, 'no stock options'):
+                t.preview('RELIANCE', 'CE', now)
+            r = t.preview('SBIN', 'PE', now)
+            c = r['card']
+            self.assertEqual((c['side'], c['strike'], c['expiry'], c['action']), ('PE', 800., '2026-12-29', 'BUY PE (your pick)'))
+            self.assertEqual(svc.broker.chains, ['2026-12-29'])                            # The expiry a day away is skipped.
+            lv = c['levels']
+            self.assertTrue(lv['stop'] < lv['entry'] < lv['targets'][0])
+            self.assertGreater(c['underlying_stop'], 800.)                                  # A PE's stop is above the stock.
+            svc.broker.prices[('NSE_FNO', c['security_id'])] = (lv['entry']-.1, lv['entry']+.1, lv['entry'])
+            v = t.open('SBIN', 'PE', now)
+            self.assertEqual(v['open'][0]['contract'], c['contract'])
+            self.assertEqual(svc.broker.chains, ['2026-12-29'])                            # The preview was reused.
+
+
 class TabTests(unittest.TestCase):
     def test_bad_symbols_are_refused_before_any_request(self):
         with tempfile.TemporaryDirectory() as tmp:

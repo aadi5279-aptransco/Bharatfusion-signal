@@ -672,10 +672,29 @@ def run(service, symbol, now=None, holidays=None):
     close = DA.hours(item, now.date())[1]
     t2 = time.monotonic()
     out = build(raw, why, forming, info, now, live, bench, sector_bench, dlv, close)
+    t3 = time.monotonic()
+    if kind in ('index', 'commodity'):
+        out.update(option_cards(service, item, kind, out.get('plans') or [], raw, now, close, live, _norm))
     out.update(symbol=nse, name=info.get('name') or item.get('symbol'), kind=kind, sector_index=sec, expiry=info.get('expiry'),
-               notes=fetched['notes'], timing=dict(candles=round(t1-t0, 1), benchmarks=round(t2-t1, 1), analysis=round(time.monotonic()-t2, 1),
-                                                   requests=fetched['seconds']))
+               notes=fetched['notes'], timing=dict(candles=round(t1-t0, 1), benchmarks=round(t2-t1, 1), analysis=round(t3-t2, 1),
+                                                   options=round(time.monotonic()-t3, 1), requests=fetched['seconds']))
     return out
+
+
+def option_cards(service, item, kind, plans, raw, now, close, live, norm):
+    """CE/PE suggestions at the ATM strike for the intraday and swing plans of an index or Crude Oil (insights/technical/options.py)."""
+    from insights.technical import options as OPT
+    spot = next((float(raw[t].close.iloc[-1]) for t in ('1m', '5m', '15m', '1h', 'daily') if raw.get(t) is not None and len(raw[t])), None)
+    try:
+        import data as legacy
+        master = getattr(legacy, '_MASTER', None)
+    except Exception:
+        master = None
+    try:
+        cards, note = OPT.suggest(service.broker, item, kind, plans, spot, now, norm, master, close, live)
+    except Exception:
+        cards, note = [], 'The option suggestion could not be built just now; try Refresh.'
+    return dict(options=cards, options_note=note, underlying_id=str(item.get('id') or '') or None, underlying_segment=item.get('segment'))
 
 
 NIFTY_NAMES = {'NIFTY', 'NIFTY50'}

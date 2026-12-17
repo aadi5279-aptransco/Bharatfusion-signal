@@ -51,6 +51,8 @@ def packets(url,body,now):
     return [row(max(days),max(days)+timedelta(days=7),groups[max(days)])] if days else []
 
 
+MARKET_FEEDS=('BBC Business','RBI','Federal Reserve','ECB','PIB')
+
 class ContextRefresh:
     def __init__(self,store,fetch=public_json):
         self.store=store;self.fetch=fetch;self.last={};self.state={};self.lock=Lock()
@@ -72,6 +74,9 @@ class ContextRefresh:
     def local_cues(self,service,now):
         """Record news and global prices at first receipt for the 08:00 as-of view."""
         news=service.event_center.snapshot().get('news',[])
+        # Only market news: a headline the event centre tagged (rates, energy, trade, growth, company news) or one from a
+        # business or central-bank feed. A general world headline is not market evidence.
+        news=[a for a in news if a.get('tag') not in (None,'General market context') or a.get('source') in MARKET_FEEDS]
         for article in news:
             if number(article.get('at')) is None or not str(article.get('url','')).startswith('https://'):continue
             observed=datetime.fromtimestamp(article['at'],IST)
