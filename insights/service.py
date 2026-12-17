@@ -112,6 +112,8 @@ class InsightsService:
         self.shortlists=Shortlists(self.fundamentals,self.smart_money.daily,self._qglp_map)
         from insights.technical.tab import TechnicalTab
         self.technical=TechnicalTab(self,_holiday_set)
+        from insights.expiry.engine import ExpiryEngine
+        self.expiry=ExpiryEngine(self,_holiday_set)     # Expiry tool on Index Options and F&O Stocks (insights/expiry).
         from insights.sector_flow import SectorFlow
         from insights.technical import data as _ta_data
         self.sector_flow=SectorFlow(self,getattr(self.smart_money,'footprints',None),lambda now:_ta_data.market_open(now,_holiday_set(),dict(segment='IDX_I')))
@@ -1802,6 +1804,7 @@ class InsightsService:
         self.gap_finder.start()
         self.triple_ema.start()
         self.option_retest.start()
+        self.expiry.start()
         self.premarket_followthrough.start()
         from insights.alpha.forward_lab import Forward
         import logging
@@ -1851,6 +1854,7 @@ class InsightsService:
         self.gap_finder.stop()
         self.triple_ema.stop()
         self.option_retest.stop()
+        self.expiry.stop()
         self._stop.set()
         self.stock_scanner.cancel()
         self.positional_scanner.stop()

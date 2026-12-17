@@ -683,6 +683,32 @@ def create_app(service=None):
         except ValueError as exc:return jsonify(error=str(exc)),400
         except Exception:return jsonify(error='The paper trade could not be opened just now'),503
 
+    @app.get('/api/v1/expiry/analyse')
+    def expiry_analyse():
+        try:return jsonify(service.expiry.analyse(request.args.get('name') or 'NIFTY',request.args.get('expiry') or None,
+                                                  refresh=request.args.get('refresh')=='1'))
+        except ValueError as exc:return jsonify(error=str(exc)),400
+        except Exception:return jsonify(error='Dhan could not be read for this underlying just now; try again in a moment'),503
+
+    @app.get('/api/v1/expiry/summary')
+    def expiry_summary():
+        return jsonify(service.expiry.summary())
+
+    @app.get('/api/v1/expiry/stocks')
+    def expiry_stocks():
+        return jsonify(service.expiry.stocks)
+
+    @app.get('/api/v1/expiry/performance')
+    def expiry_performance():
+        return jsonify(service.expiry.performance())
+
+    @app.post('/api/v1/technical/paper/expiry')
+    def technical_paper_expiry():
+        body=request.get_json(silent=True) or {}
+        try:return jsonify(service.technical.expiry_paper(body.get('name'),body.get('expiry')))
+        except ValueError as exc:return jsonify(error=str(exc)),400
+        except Exception:return jsonify(error='The paper trade could not be opened just now'),503
+
     @app.get('/api/v1/technical/strike-oi')
     def technical_strike_oi():
         try:return jsonify(service.technical.strike.analyse(request.args.get('index'),request.args.get('strike') or None,request.args.get('expiry') or None))

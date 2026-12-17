@@ -87,9 +87,9 @@ echo     winget install -e --id OpenJS.NodeJS.LTS
 pause
 exit /b 1
 :built
-echo [6/6] Checking Technical Analysis, option cards, strike reading, paper trades, sector lists, order flow, Scanner and AI Dash board, a few seconds...
+echo [6/6] Checking Technical Analysis, option cards, strike reading, the expiry tool, paper trades, sector lists, order flow, Scanner and AI Dash board, a few seconds...
 set "PYTHON_DOTENV_DISABLED=1"
-set "CHECKS=insights.tests.test_technical insights.tests.test_strike_oi insights.tests.test_job_lock insights.tests.test_orderflow insights.tests.test_sector_flow insights.tests.test_stock_scanner insights.tests.test_ai_dashboard insights.tests.test_phase4_tabs insights.tests.test_stop_running_app"
+set "CHECKS=insights.tests.test_technical insights.tests.test_strike_oi insights.tests.test_expiry insights.tests.test_job_lock insights.tests.test_orderflow insights.tests.test_sector_flow insights.tests.test_stock_scanner insights.tests.test_ai_dashboard insights.tests.test_phase4_tabs insights.tests.test_stop_running_app"
 .venv\Scripts\python.exe -m unittest -q %CHECKS% >nul 2>&1
 if errorlevel 1 (
  echo The check found a problem. Details:
@@ -98,8 +98,11 @@ if errorlevel 1 (
  exit /b 1
 )
 set "PYTHON_DOTENV_DISABLED="
-echo Technical Analysis, option cards, strike reading, paper trades, sector lists, order flow, Scanner and AI Dash board passed their checks.
+echo Technical Analysis, option cards, strike reading, the expiry tool, paper trades, sector lists, order flow, Scanner and AI Dash board passed their checks.
 echo Index Options now opens with the strike reading: pick an index, type a strike (blank = ATM) and press Analyse strike.
+echo Below it is the Expiry tool: index and Crude Oil tiles, a signal card scored out of 100, option chain, institutional OI, SMC, Big Move Radar, traps and divergence.
+echo F^&O Stocks has the same Expiry tool with the futures build-up radar of every F^&O stock. Its snapshots are kept in %USERPROFILE%\.bharatsignal-insights\expiry.
+echo The Expiry tool is watch-only: its back-test on NIFTY options lost after costs, so use the card as a checklist. No order is ever placed.
 echo The Scanner now reloads the F^&O shares' daily candles by itself once each trading day after 15:45.
 echo Paper trades are kept in %USERPROFILE%\.bharatsignal-insights\technical\paper_options.json and survive this setup.
 echo.

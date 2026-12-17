@@ -59,6 +59,31 @@ class TechnicalTab:
             raise ValueError('The stop could not be worked out from the option chart just now; try again in a minute.')
         return self.paper.open(r, 'intraday', now)
 
+    def expiry_paper(self, name, expiry=None, now=None):
+        """Paper-trade one lot of the expiry tool's BUY CE / BUY PE card, after a fresh read (insights/expiry)."""
+        r = self.service.expiry.analyse(name, expiry or None, now, refresh=True)
+        c = r.get('card') or {}
+        if not str(c.get('signal', '')).startswith('BUY'):
+            raise ValueError('The expiry tool says NO TRADE now, so there is nothing to paper trade.')
+        o, lv = c.get('option') or {}, c.get('levels') or {}
+        if not o.get('lot'):
+            raise ValueError('The lot size of this contract is not loaded yet; try again in a minute.')
+        segment = 'MCX_COMM' if r['kind'] == 'commodity' else 'BSE_FNO' if r.get('exchange') == 'BSE' else 'NSE_FNO'
+        card = dict(style='intraday', side=o['type'], contract=o.get('symbol'), strike=o.get('strike'), expiry=r['expiry'],
+                    security_id=o.get('security_id'), segment=segment, exchange=r.get('exchange'), kind=r['kind'], lot=o['lot'],
+                    levels=dict(entry=lv.get('entry'), stop=lv.get('stop'), targets=lv.get('targets')), underlying=r['name'],
+                    underlying_stop=lv.get('underlying_stop'), status='Confirmed', square_off=self._square_off(r['kind'], now))
+        report_ = dict(built=r['built'], symbol=r['name'], options=[card], underlying_id=r.get('underlying_id'),
+                       underlying_segment=r.get('underlying_segment'))
+        return self.paper.open(report_, 'intraday', now)
+
+    @staticmethod
+    def _square_off(kind, now):
+        if kind != 'commodity':
+            return '15:15'
+        m = DA.mcx_close((now or datetime.now(IST)).astimezone(IST).date())-15
+        return f'{m//60:02d}:{m % 60:02d}'
+
     def paper_close(self, trade_id, now=None):
         if not re.match(r'^[0-9a-f]{10}$', str(trade_id or '')):
             raise ValueError('No open paper trade with that id.')
