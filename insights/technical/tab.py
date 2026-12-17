@@ -13,6 +13,7 @@ from insights.config import IST
 from insights.technical import data as DA, report, results
 from insights.technical.paper import PaperBook
 from insights.technical.stock_paper import StockTickets
+from insights.technical.strike_oi import StrikeOI
 
 SYMBOL = re.compile(r'^[A-Z0-9][A-Z0-9&_ .-]{0,39}$')
 
@@ -28,6 +29,7 @@ class TechnicalTab:
         self.paper = PaperBook(service.root, service.broker, self._open_now)
         self.paper.resume()
         self.tickets = StockTickets(service, self.paper, self._open_now)
+        self.strike = StrikeOI(service, self, self._open_now)
 
     def _open_now(self, item, now):
         kind = item.get('kind')
@@ -43,6 +45,19 @@ class TechnicalTab:
         if not hit:
             raise ValueError(f'Analyse {s} first, then press Paper trade on its option card.')
         return self.paper.open(hit[1], style, now)
+
+    def strike_paper(self, index, strike, expiry=None, now=None):
+        """Paper-trade one lot of the side the strike reading chose; a fresh reading is taken first."""
+        with self.strike.lock:
+            self.strike.cache.clear()
+        r = self.strike.analyse(index, strike, expiry, now)
+        if not r.get('card'):
+            raise ValueError('The reading says wait now, so there is no side to paper trade.')
+        if not r['card'].get('lot'):
+            raise ValueError('The lot size of this contract is not loaded yet; try again in a minute.')
+        if not (r['card'].get('levels') or {}).get('stop'):
+            raise ValueError('The stop could not be worked out from the option chart just now; try again in a minute.')
+        return self.paper.open(r, 'intraday', now)
 
     def paper_close(self, trade_id, now=None):
         if not re.match(r'^[0-9a-f]{10}$', str(trade_id or '')):

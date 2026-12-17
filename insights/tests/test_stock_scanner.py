@@ -34,6 +34,13 @@ class ScannerTests(unittest.TestCase):
         r=daily_row(frame(21),ITEM,NOW,None)
         self.assertIsNone(r['sma200']);self.assertIsNone(r['high52'])
         self.assertFalse(matches(r,{'sma200':'above'}));self.assertFalse(matches(r,{'pe_max':20}))
+    def test_daily_refresh_runs_once_after_the_close(self):
+        day=datetime(2026,12,17,15,50,tzinfo=IST)
+        self.assertIsNone(self.s.daily_refresh(day.replace(hour=14)))                     # Before 15:45: nothing.
+        self.assertIsNone(self.s.daily_refresh(datetime(2026,12,19,16,tzinfo=IST)))        # Saturday: nothing.
+        self.assertEqual(self.s.daily_refresh(day)['status'],'STARTED')
+        self.s._thread.join(10)
+        self.assertIsNone(self.s.daily_refresh(day.replace(minute=55)))                    # Once a day.
     def test_flat_rsi(self):
         f=frame(30);f[['open','close']]=100.;f['high']=101.;f['low']=99.
         self.assertEqual(daily_row(f,ITEM,NOW,None)['rsi'],50)

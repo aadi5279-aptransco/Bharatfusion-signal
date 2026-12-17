@@ -55,6 +55,45 @@ def pick_expiries(expiries, today):
     return days[0], swing
 
 
+_SAVED = {}
+TERMS = ['SECURITY_ID', 'SM_EXPIRY_DATE', 'UNDERLYING_SECURITY_ID', 'UNDERLYING_SYMBOL', 'EXCH_ID', 'INSTRUMENT', 'OPTION_TYPE',
+         'STRIKE_PRICE', 'LOT_SIZE', 'TICK_SIZE']
+
+
+def saved_master(root=None):
+    """Option rows of the instrument master the data layer saved on disk (refreshed each morning), read once. Used for lot
+    sizes while the app's own copy is still downloading after a start, so a card never shows a lot of 1 by mistake."""
+    key = str(root)
+    if key not in _SAVED:
+        import io
+        from contextlib import closing
+        import pandas as pd
+        from insights.phase5_corpus import open_cache
+        try:
+            with closing(open_cache(root)) as db:
+                raw = db.execute('SELECT csv FROM instrument_master WHERE id=1').fetchone()[0]
+            m = pd.read_csv(io.BytesIO(raw), dtype=str, low_memory=False, usecols=lambda c: c in TERMS).fillna('')
+            _SAVED[key] = m[m.INSTRUMENT.isin(['OPTIDX', 'OPTSTK'])].reset_index(drop=True)
+        except Exception:
+            _SAVED[key] = None
+    return _SAVED[key]
+
+
+def lot_size(masters, item, sid, expiry, strike, side):
+    """The contract's lot from the first master that lists it, or None."""
+    from insights.data_layer.tab_terms import contract_terms
+    for m in masters:
+        if m is None:
+            continue
+        try:
+            got = contract_terms(m, item, sid, expiry, strike, side).get('lot_size')
+        except Exception:
+            got = None
+        if got:
+            return int(got)
+    return None
+
+
 def chain_rows(chain):
     """{strike: {'CE': leg, 'PE': leg}} from a Dhan option chain."""
     out = {}
@@ -157,7 +196,7 @@ def option_card(style, plan, rows, expiry, spot, now, kind, name, lot_for, excha
     return card
 
 
-def suggest(broker, item, kind, plans, spot, now, norm, master=None, close_minutes=930, live=True):
+def suggest(broker, item, kind, plans, spot, now, norm, master=None, close_minutes=930, live=True, root=None):
     """Option cards for the intraday and swing plans, or ([], note) when no options are listed or the chain fails."""
     name = underlying(item, kind, norm)
     if name is None:
@@ -170,12 +209,14 @@ def suggest(broker, item, kind, plans, spot, now, norm, master=None, close_minut
         intra, swing = pick_expiries(broker.expiry_list(item), now.date())
     except Exception:
         return [], 'Option expiries could not be read from Dhan just now; try Refresh.'
-    chains = {}
+    chains, seen = {}, {}
 
     def rows_for(expiry):
         if expiry and expiry not in chains:
             try:
-                chains[expiry] = chain_rows(broker.option_chain(item, expiry))
+                raw = broker.option_chain(item, expiry)
+                chains[expiry] = chain_rows(raw)
+                seen[expiry] = _f((raw or {}).get('last_price'))
             except Exception:
                 chains[expiry] = {}
         return chains.get(expiry) or {}
@@ -183,25 +224,32 @@ def suggest(broker, item, kind, plans, spot, now, norm, master=None, close_minut
     def lot_for(leg, strike, opt, expiry):
         if kind == 'commodity':
             return CRUDE_LOT
-        try:
-            from insights.data_layer.tab_terms import contract_terms
-            got = contract_terms(master, item, leg.get('security_id'), expiry, strike, opt).get('lot_size')
-        except Exception:
-            got = None
+        got = lot_size([master], item, leg.get('security_id'), expiry, strike, opt)
+        if not got and master is None and root is not None:     # The app's copy is still downloading after a start.
+            got = lot_size([saved_master(root)], item, leg.get('security_id'), expiry, strike, opt)
         return got or 1
 
     by = {p.get('style'): p for p in plans}
     cards = []
+    candle_spot, spot_live = spot, False
     for style, expiry in (('intraday', intra), ('swing', swing)):
         p = by.get(style)
         if not p:
             continue
         rows = rows_for(expiry)
+        # While the market is open the chain carries the index's live price; the last completed candle can be
+        # yesterday's close at 09:15 or a minute old later. Crude chains quote their own month's future, so they keep
+        # the candle price and the parity basis.
+        lp = seen.get(expiry)
+        if live and kind == 'index' and not spot_live and lp and lp > 0 and abs(lp/candle_spot-1) < .03:
+            spot, spot_live = lp, True
         if expiry and not rows:
             cards.append(dict(style=style, side=None, action='No option trade', underlying=name, expiry=expiry,
                               reason='The option chain could not be read from Dhan just now; try Refresh.'))
             continue
-        cards.append(option_card(style, p, rows, expiry, spot, now, kind, name, lot_for, exchange, close_minutes, live))
+        card = option_card(style, p, rows, expiry, spot, now, kind, name, lot_for, exchange, close_minutes, live)
+        card['spot_live'] = spot_live
+        cards.append(card)
     if any(c.get('lot') == 1 for c in cards if c.get('side') and kind != 'commodity'):
         for c in cards:
             if c.get('lot') == 1:

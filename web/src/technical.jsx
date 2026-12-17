@@ -121,7 +121,7 @@ function OptionCard({x,onPaper,paperBusy}){
     {x.contract&&<p className="ta-big">{x.contract}</p>}
     {x.reason&&<p className="ta-reason">{x.reason}</p>}
     {lv&&<>
-      <p className="small">Premium now {money(x.premium)}{x.bid&&x.ask?` (bid ${n2(x.bid)} / ask ${n2(x.ask)})`:''}{x.iv?' · IV '+n2(x.iv)+'%':''} · delta {n2(lv.delta)} · lot {x.lot} · {x.days} days to expiry · {x.underlying} {money(lv.spot)}{x.atm_now&&x.atm_now!==x.strike?` · ATM now ${x.atm_now}`:''}</p>
+      <p className="small">Premium now {money(x.premium)}{x.bid&&x.ask?` (bid ${n2(x.bid)} / ask ${n2(x.ask)})`:''}{x.iv?' · IV '+n2(x.iv)+'%':''} · delta {n2(lv.delta)} · lot {x.lot} · {x.days} days to expiry · {x.underlying} {money(lv.spot)}{x.spot_live?' live':''}{x.atm_now&&x.atm_now!==x.strike?` · ATM now ${x.atm_now}`:''}</p>
       <div className="ta-levels">
         <div><span>Buy {x.side} near</span><b>{money(lv.entry)}</b><small>when {x.underlying} is at {money(x.underlying_entry)}</small></div>
         <div className="stop"><span>Stop-loss (premium)</span><b>{money(lv.stop)}</b><small>{x.underlying} {money(x.underlying_stop)} · risk {rs(lv.risk_per_lot)}/lot</small></div>

@@ -82,11 +82,27 @@ def sectors(rows, industry, rule=RULE):
                           breadth=round(100*float(np.mean([c > 0 for c in ch]))), rvol=round(float(np.median(rv)), 2) if rv else None,
                           up=sum(c > 0 for c in ch), down=sum(c < 0 for c in ch)))
     table.sort(key=lambda t: -t['vs_market'])
-    up = [t for t in table if t['vs_market'] >= 100*rule['margin'] and t['breadth'] >= 100*rule['breadth']][:TOP_SECTORS]
-    down = [t for t in reversed(table) if t['vs_market'] <= -100*rule['margin'] and t['breadth'] <= 100*(1-rule['breadth'])][:TOP_SECTORS]
+    rising = [t for t in table if t['vs_market'] >= 100*rule['margin'] and t['breadth'] >= 100*rule['breadth']]
+    falling = [t for t in reversed(table) if t['vs_market'] <= -100*rule['margin'] and t['breadth'] <= 100*(1-rule['breadth'])]
     for t in table:
-        t['state'] = 'Moving up' if t in up else 'Falling' if t in down else 'Strong' if t['vs_market'] > 0 else 'Weak' if t['vs_market'] < 0 else 'In line'
-    return table, up, down
+        t['market'] = round(mkt, 2)
+        t['state'] = state(t, rising, falling)
+    # Only the two strongest (weakest) sectors give shares to trade, as in the back-test; every passing sector is labelled.
+    return table, rising[:TOP_SECTORS], falling[:TOP_SECTORS]
+
+
+def state(t, rising, falling):
+    """Moving up / Falling pass the tested rule. Strong / Weak need the lead over the market AND most shares agreeing;
+    a sector ahead of a falling market with most of its shares down is only In line, not Strong."""
+    if t in rising:
+        return 'Moving up'
+    if t in falling:
+        return 'Falling'
+    if t['vs_market'] > 0 and t['breadth'] >= 50:
+        return 'Strong'
+    if t['vs_market'] < 0 and t['breadth'] <= 50:
+        return 'Weak'
+    return 'In line'
 
 
 def candidates(rows, industry, sector, side, rule=RULE):
@@ -174,13 +190,13 @@ class SectorFlow:
         base = dict(rule=dict(RULE), result=RESULT, built=now.isoformat(timespec='seconds'))
         got = self.prints.everything() if self.prints else None
         if not got or got.get('day') != str(now.date()):
-            return dict(base, status='WAITING', message='Waiting for the first quote round of the day (every 2 minutes from 09:15).',
+            return dict(base, status='WAITING', message='Waiting for the first quote round of the day (every 2 minutes from 09:20).',
                         sectors=[], buy=[], sell=[])
         minute = now.hour*60+now.minute
         rows, industry = got['rows'], industry_map(self.service.root)
         table, up, down = sectors(rows, industry)
         base.update(sectors=table, up=[t['sector'] for t in up], down=[t['sector'] for t in down], checked=got['checked'],
-                    market=got.get('market'), universe=len(rows))
+                    market=table[0]['market'] if table else None, universe=len(rows))
         if minute < RULE['start']:
             return dict(base, status='EARLY', message=f'Sectors are shown now; buy and sell lists start at {RULE["start"]//60:02d}:{RULE["start"] % 60:02d}, '
                                                       'when the first hour has shown which sectors lead.', buy=[], sell=[])

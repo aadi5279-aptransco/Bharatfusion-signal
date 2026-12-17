@@ -691,7 +691,7 @@ def option_cards(service, item, kind, plans, raw, now, close, live, norm):
     except Exception:
         master = None
     try:
-        cards, note = OPT.suggest(service.broker, item, kind, plans, spot, now, norm, master, close, live)
+        cards, note = OPT.suggest(service.broker, item, kind, plans, spot, now, norm, master, close, live, getattr(service, 'root', None))
     except Exception:
         cards, note = [], 'The option suggestion could not be built just now; try Refresh.'
     return dict(options=cards, options_note=note, underlying_id=str(item.get('id') or '') or None, underlying_segment=item.get('segment'))

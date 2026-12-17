@@ -87,9 +87,9 @@ echo     winget install -e --id OpenJS.NodeJS.LTS
 pause
 exit /b 1
 :built
-echo [6/6] Checking Technical Analysis, option CE/PE cards, paper trades and sector lists, a few seconds...
+echo [6/6] Checking Technical Analysis, option cards, strike reading, paper trades, sector lists, order flow, Scanner and AI Dash board, a few seconds...
 set "PYTHON_DOTENV_DISABLED=1"
-set "CHECKS=insights.tests.test_technical insights.tests.test_sector_flow insights.tests.test_stop_running_app"
+set "CHECKS=insights.tests.test_technical insights.tests.test_strike_oi insights.tests.test_job_lock insights.tests.test_orderflow insights.tests.test_sector_flow insights.tests.test_stock_scanner insights.tests.test_ai_dashboard insights.tests.test_phase4_tabs insights.tests.test_stop_running_app"
 .venv\Scripts\python.exe -m unittest -q %CHECKS% >nul 2>&1
 if errorlevel 1 (
  echo The check found a problem. Details:
@@ -98,7 +98,9 @@ if errorlevel 1 (
  exit /b 1
 )
 set "PYTHON_DOTENV_DISABLED="
-echo Technical Analysis, option cards, paper trades and sector lists passed their checks.
+echo Technical Analysis, option cards, strike reading, paper trades, sector lists, order flow, Scanner and AI Dash board passed their checks.
+echo Index Options now opens with the strike reading: pick an index, type a strike (blank = ATM) and press Analyse strike.
+echo The Scanner now reloads the F^&O shares' daily candles by itself once each trading day after 15:45.
 echo Paper trades are kept in %USERPROFILE%\.bharatsignal-insights\technical\paper_options.json and survive this setup.
 echo.
 echo SETUP COMPLETE.

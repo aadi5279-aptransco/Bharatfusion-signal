@@ -14,6 +14,7 @@ from insights.participant_refresh import ParticipantRefresh
 from insights.fii_stock_deals import FIIStockDeals
 from insights.fii_holdings import FIIHoldings
 from insights.stock_scanner import StockScanner
+from insights.job_lock import JobLock
 from insights.positional import PositionalScanner
 from insights.nifty500 import Nifty500Universe
 from insights.orderflow import IndexOrderFlow
@@ -61,6 +62,9 @@ def _sector_map():
     except (OSError,ValueError,TypeError):return {}
 
 
+SCHEDULED_WAIT=30.   # Seconds a scheduled scan waits for the Dhan scan lock (insights/job_lock.py).
+
+
 class InsightsService:
     def __init__(self,broker=None,root=None):
         self.broker=broker or DhanReadOnly();self.root=Path(root or ROOT)
@@ -71,7 +75,7 @@ class InsightsService:
         self.participant_manager=ParticipantRefresh(self.root,_holiday_set,self._participant_expiries)
         self.fii_deals_manager=FIIStockDeals(self.root,_holiday_set)
         self.fii_holdings_manager=FIIHoldings(self.root)
-        self._lock=threading.RLock();self._job_lock=threading.Lock()
+        self._lock=threading.RLock();self._job_lock=JobLock()     # Scheduled scans are let in ahead of background batches.
         self._instruments=[];self._last_error='';self._timestamps={};self._snapshots={
           'dashboard':{'indices':[],'sectors':[],'status':'WAITING FOR DATA'},
           'intraday':{'signals':[],'buy_signals':[],'sell_signals':[],'status':'WAITING FOR 09:45 SHORTLIST'},
@@ -375,6 +379,19 @@ class InsightsService:
           holiday_calendar='CONFIGURED' if _holiday_set() is not None else 'NOT CONFIGURED — scans blocked',
           manual_refresh=dict(self._manual_refresh),disclaimer=DISCLAIMER)
 
+    def _official_close(self,item,now,day):
+        """The official close of `item` on `day` from Dhan's daily candles, read once per session day; None if not there."""
+        cache=self.__dict__.setdefault('_official_closes',{})
+        key=(str(item.get('segment')),str(item.get('id')),day.isoformat())
+        if key in cache:return cache[key]
+        try:
+            d=self.broker.daily(item,now,days=12)
+            d=d[[x==day for x in d.index.date]]
+            value=float(d.close.iloc[-1]) if len(d) and float(d.close.iloc[-1])>0 else None
+        except Exception:value=None
+        if value:cache[key]=value
+        return value
+
     def dashboard(self,now):
         """Snapshot the most recent *completed* Dhan session, not assumed live prices."""
         now=now.astimezone(IST)
@@ -397,10 +414,15 @@ class InsightsService:
                 change=round((float(session.close.iloc[-1])/float(session.open.iloc[0])-1)*100,2)
                 metadata=dict(session_change=change,session_date=last.date().isoformat(),
                               asof=last.isoformat())
-                # Day change against the previous session's last completed candle (the gap is included).
+                # Day change against the previous session's close (the gap is included). The official close of an index
+                # (Dhan's daily candle, as NSE and brokers show it) differs from its last five-minute candle: NIFTY closed at
+                # 25,666.7 on 16 Dec 2026 while its 15:25 candle closed at 25,652.2. The candle is used only if the daily
+                # close for that same session is not available.
                 prior=f[f.index.date<last.date()]
                 if not prior.empty and float(prior.close.iloc[-1])>0:
                     prev=float(prior.close.iloc[-1]);close=float(session.close.iloc[-1])
+                    official=self._official_close(item,now,prior.index[-1].date())
+                    if official:prev=official
                     metadata.update(prev_close=round(prev,2),day_points=round(close-prev,2),day_change=round((close/prev-1)*100,2),
                                     prev_date=prior.index[-1].date().isoformat())
                 if item['kind']=='volatility':
@@ -451,7 +473,7 @@ class InsightsService:
                 return dict(status='BUSY',error='A manual refresh is already running')
             if self._manual_requested_at is not None and tick-self._manual_requested_at<45:
                 return dict(status='RATE_LIMITED',error='Please allow 45 seconds between refresh requests')
-            if not self._job_lock.acquire(blocking=False):
+            if not self._job_lock.acquire(timeout=10,priority=True):
                 return dict(status='BUSY',error='Scheduled scan is running; retry when it finishes')
             self._manual_requested_at=tick
             requested_at=now.isoformat()
@@ -1201,7 +1223,7 @@ class InsightsService:
     def request_index_refresh(self):
         now=datetime.now(IST)
         if not is_market_session(now,_holiday_set()):return dict(status='BLOCKED',error='Verified market session required')
-        if not self._job_lock.acquire(blocking=False):return dict(status='BUSY',error='Another Dhan scan is running; automatic index scan will catch up')
+        if not self._job_lock.acquire(timeout=10,priority=True):return dict(status='BUSY',error='Another Dhan scan is running; automatic index scan will catch up')
         def work():
             try:self.scan_index_options(datetime.now(IST))
             except Exception:
@@ -1595,7 +1617,7 @@ class InsightsService:
                 return dict(status='BLOCKED — calendar unavailable or waiting for final daily candles')
             if not callable(getattr(self.broker,'daily',None)) or not callable(getattr(self.broker,'instruments',None)):
                 return dict(status='BLOCKED — daily source unavailable')
-            if not self._job_lock.acquire(blocking=False):return dict(status='SCAN ALREADY RUNNING')
+            if not self._job_lock.acquire(timeout=SCHEDULED_WAIT,priority=True):return dict(status='SCAN ALREADY RUNNING')
             try:
                 session=completed_session(local,calendar);expected=session.isoformat();cached=self.snapshot('pre-market')
                 if cached.get('previous_session')==expected and cached.get('assessed',0)>0 and not cached.get('mixed_data_dates'):
@@ -1608,7 +1630,8 @@ class InsightsService:
                 self._last_error='premarket: '+str(exc)[:160]
                 return dict(status='PRE-MARKET WATCHLIST UNAVAILABLE')
             finally:self._job_lock.release()
-        if not self._job_lock.acquire(blocking=False):
+        # Waits for the lock (background batches step aside) instead of giving up while a long batch runs.
+        if not self._job_lock.acquire(timeout=SCHEDULED_WAIT,priority=True):
             return dict(status='SCAN ALREADY RUNNING')
         if morning:
             try:
@@ -1810,6 +1833,9 @@ class InsightsService:
                 # Optional NSE bulk/block deal archive refresh is an
                 # independent worker; no intraday scanner lock/network.
                 try:self.fii_deals_manager.start()
+                except Exception:pass
+                # After the close the Scanner reloads the F&O shares' daily candles once (its own worker and lock).
+                try:self.stock_scanner.daily_refresh(datetime.now(IST))
                 except Exception:pass
                 try:
                     if callable(getattr(self.broker,'check_profile',None)):self.broker.check_profile()

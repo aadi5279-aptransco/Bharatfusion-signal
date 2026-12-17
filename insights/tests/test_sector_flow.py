@@ -43,6 +43,14 @@ class SectorTests(unittest.TestCase):
         self.assertEqual(table[0]['state'], 'Moving up')
         self.assertEqual(table[-1]['state'], 'Falling')
         self.assertEqual(table[0]['breadth'], 100)
+        self.assertEqual(len({t['market'] for t in table}), 1)                # One market figure: the middle share.
+
+    def test_strong_needs_most_shares_up(self):
+        mk = lambda t, vs, br: dict(sector=t, vs_market=vs, breadth=br)
+        self.assertEqual(SF.state(mk('a', .17, 20), [], []), 'In line')      # Ahead of a falling market, 80% of shares down.
+        self.assertEqual(SF.state(mk('b', .65, 57), [], []), 'Strong')
+        self.assertEqual(SF.state(mk('c', -.18, 0), [], []), 'Weak')
+        self.assertEqual(SF.state(mk('d', -.2, 70), [], []), 'In line')
 
     def test_leaders_above_vwap_with_volume_are_bought(self):
         rows, industry = quotes()

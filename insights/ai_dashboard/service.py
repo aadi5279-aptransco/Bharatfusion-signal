@@ -58,7 +58,8 @@ class Dashboard:
             except market.SourceError as exc:
                 return ticker, {"warning": str(exc)}
         with ThreadPoolExecutor(max_workers=3) as pool:
-            return {"tiles": dict(pool.map(one, market.INDICES))}
+            tiles = dict(pool.map(one, market.INDICES))
+        return {"tiles": stale_marked(tiles)}
 
     def sectors(self):
         indices, fetched, warning = self.cache.load("indices", 60, market.indices)
@@ -153,3 +154,26 @@ class Dashboard:
             return company.note(ticker, members, technical)
         row, stamp, issue = self.cache.load(("company", ticker), 43200, build)
         return {**row, "fetched": stamp, "warning": issue}
+
+
+def stale_marked(tiles):
+    """A tile whose quote is from an earlier day than the newest tile was not updated by the source today (Yahoo can
+    lag on SENSEX after the open): its day change would read 0%, so it is withheld and the tile says why. A tile more
+    than 10 minutes behind the newest on the same day is marked as delayed."""
+    import pandas as pd
+    stamps = {}
+    for k, v in tiles.items():
+        try:
+            stamps[k] = pd.Timestamp(v["as_of"])
+        except (KeyError, TypeError, ValueError):
+            continue
+    if not stamps:
+        return tiles
+    newest = max(stamps.values())
+    for k, t in stamps.items():
+        if t.date() < newest.date():
+            tiles[k] = {**tiles[k], "today": None,
+                        "warning": "Not updated today by the source yet; this is the " + str(t.date()) + " close."}
+        elif (newest-t).total_seconds() > 600:
+            tiles[k] = {**tiles[k], "warning": "Delayed by the source: price from " + t.strftime("%H:%M") + "."}
+    return tiles

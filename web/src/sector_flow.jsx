@@ -41,7 +41,7 @@ export default function SectorFlow(){
   const R=d.result||{};
   return <section className="section sf" aria-label="Sector strength">
     <div className="ta-paper-head"><h3>Sector strength · buy in sectors moving up, sell in sectors falling</h3>
-      <span className="small muted">{d.status} · quotes {when(d.checked)} · {d.universe||0} shares · market {sg(d.market)}</span></div>
+      <span className="small muted">{d.status} · quotes {when(d.checked)} · {d.universe||0} shares · market (middle share) {sg(d.market)}</span></div>
     {d.message&&<p className="small muted">{d.message}</p>}
     {d.sectors?.length>0&&<div className="table-wrap"><table className="ta-table sf-table"><thead><tr><th>Sector</th><th>State</th><th>Median change</th><th>Against the market</th><th/><th>Shares up / down</th><th>Volume vs usual</th></tr></thead>
       <tbody>{d.sectors.map(s=><tr key={s.sector} className={s.state==='Moving up'?'sf-up':s.state==='Falling'?'sf-down':''}>

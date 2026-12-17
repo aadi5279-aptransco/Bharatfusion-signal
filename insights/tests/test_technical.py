@@ -348,6 +348,22 @@ class OptionSuggestTests(unittest.TestCase):
         self.assertIn('lot size could not be read', ce['note'])                              # No instrument file in the test.
         self.assertIn('WATCH-ONLY', ce['tested'])
 
+    def test_live_index_price_from_the_chain_replaces_an_old_candle(self):
+        from insights.technical import options as OPT
+        b = FakeChainBroker()
+        item = dict(symbol='NIFTY', id='13', segment='IDX_I', kind='index')
+        # At 09:15 the last completed candle is yesterday's close; the chain's live price (25600) decides the ATM strike.
+        cards, _ = OPT.suggest(b, item, 'index', _plans(), 25480., self.now, self.norm, live=True)
+        self.assertTrue(cards[0]['spot_live'])
+        self.assertEqual(cards[0]['levels']['spot'], 25600.)
+        self.assertEqual(cards[0]['atm_now'], 25600.)
+        # Closed market, or a chain price far from the candle: the candle price stays.
+        cards, _ = OPT.suggest(b, item, 'index', _plans(), 25480., self.now, self.norm, live=False)
+        self.assertFalse(cards[0]['spot_live'])
+        self.assertEqual(cards[0]['levels']['spot'], 25480.)
+        cards, _ = OPT.suggest(b, item, 'index', _plans(), 24000., self.now, self.norm, live=True)
+        self.assertFalse(cards[0]['spot_live'])
+
     def test_no_options_on_sector_indices(self):
         from insights.technical import options as OPT
         cards, note = OPT.suggest(FakeChainBroker(), dict(symbol='NIFTY IT', segment='IDX_I', kind='sector'), 'index', _plans(), 40000., self.now, self.norm)

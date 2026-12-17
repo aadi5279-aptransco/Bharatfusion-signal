@@ -30,6 +30,7 @@ import SwingSetups from './swing_setups.jsx';
 import FundamentalAnalysis from './fundamental.jsx';
 import TechnicalAnalysis from './technical.jsx';
 import {FnoPaper} from './paper_trades.jsx';
+import StrikeOI from './strike_oi.jsx';
 import HelpButton from './help.jsx';
 import ScorecardShortlist from './scorecard.jsx';
 import ParticipantTrend from './participant_trend.jsx';
@@ -1088,6 +1089,7 @@ function App(){
     active==='Intraday'?e(OpeningTop5):null,
     active==='Intraday'?e(SectorFlow):null,
     active==='F&O Stocks'?e(FnoPaper):null,
+    active==='Index Options'?e(StrikeOI):null,
     ['Index Options','F&O Stocks'].includes(active)?e(OptionRetest,{key:active,tab:active==='Index Options'?'index':'stocks'}):null,
     !['Positional','Scanner','Model Health','AI Dash board','Fundamental Analysis','Technical Analysis'].includes(active)&&e(TabEvidence,{info:data.phase4}),
     active==='Fundamental Analysis'?e(FundamentalAnalysis):null,

@@ -476,7 +476,10 @@ line.ta-grid{stroke:var(--line);stroke-width:1;opacity:.6}
 .ta-ema21{fill:none;stroke:#e3a33b;stroke-width:1.5}.ta-ema50{fill:none;stroke:#9b7cf0;stroke-width:1.5}
 .ta-cross{stroke:var(--muted);stroke-width:1;stroke-dasharray:3 3}.ta-last{stroke:var(--accent);stroke-width:1;stroke-dasharray:2 3}
 .ta-last-box{fill:var(--accent)}.ta-last-text{fill:var(--panel);font-size:11px;font-weight:800}
-.ta-grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:14px}
+.ta-grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(380px,100%),1fr));gap:14px}
+/* Grid items shrink to their column; wide tables scroll inside their own box, never the whole page. */
+.ta-grid2>*{min-width:0}
+.table-wrap{overflow-x:auto;max-width:100%}
 .ta-card{background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:12px 14px;margin-bottom:12px;min-width:0}
 .ta-card h4{margin:0 0 8px}
 .ta-keys{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
@@ -527,3 +530,12 @@ line.ta-grid{stroke:var(--line);stroke-width:1;opacity:.6}
 .sf-table tr.sf-up{background:color-mix(in srgb,var(--green) 7%,transparent)}.sf-table tr.sf-down{background:color-mix(in srgb,var(--red) 7%,transparent)}
 .sf-cols{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:12px}.sf-cols .sf-pick{margin-bottom:10px}
 @media (max-width:900px){.sf-cols{grid-template-columns:1fr}}
+/* Index Options · strike reading (web/src/strike_oi.jsx) */
+.so .ta-search-row select{background:var(--panel2);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:9px 10px}
+.so-verdict{display:flex;justify-content:space-between;align-items:center;gap:16px;flex-wrap:wrap;margin:12px 0;padding:14px 16px;border:1px solid var(--line);border-radius:12px;background:var(--panel2)}
+.so-verdict h4{margin:4px 0 0;font-size:20px}.so-verdict.up h4{color:var(--green)}.so-verdict.down h4{color:var(--red)}
+.so-score{display:grid;gap:4px;min-width:200px;text-align:right}.so-score b{font-size:24px}
+.so-bar{position:relative;height:8px;border-radius:4px;background:var(--line)}.so-bar i{position:absolute;top:0;bottom:0;border-radius:4px}
+.so-bar i.up{background:var(--green)}.so-bar i.down{background:var(--red)}.so-bar i.flat{background:var(--muted)}
+.so-h{margin:16px 0 6px}.so-sheet td{white-space:nowrap}.so-sheet .so-day td{background:color-mix(in srgb,var(--accent) 7%,transparent);font-weight:600}
+.so-parts td.small{white-space:normal;min-width:260px}
