@@ -87,9 +87,9 @@ echo     winget install -e --id OpenJS.NodeJS.LTS
 pause
 exit /b 1
 :built
-echo [6/6] Checking Technical Analysis, option cards, strike reading, the expiry tool and its traps, period levels, the Chart Reader link, paper trades, sector lists, order flow, Scanner and AI Dash board, a few seconds...
+echo [6/6] Checking Technical Analysis, option cards, strike reading, the expiry tool and its traps, period levels, the Chart Reader link and drawings, paper trades, sector lists, order flow, Scanner and AI Dash board, a few seconds...
 set "PYTHON_DOTENV_DISABLED=1"
-set "CHECKS=insights.tests.test_technical insights.tests.test_strike_oi insights.tests.test_expiry insights.tests.test_job_lock insights.tests.test_orderflow insights.tests.test_sector_flow insights.tests.test_stock_scanner insights.tests.test_ai_dashboard insights.tests.test_phase4_tabs insights.tests.test_stop_running_app insights.tests.test_levels insights.tests.test_expiry_traps insights.tests.test_chart_link"
+set "CHECKS=insights.tests.test_technical insights.tests.test_strike_oi insights.tests.test_expiry insights.tests.test_job_lock insights.tests.test_orderflow insights.tests.test_sector_flow insights.tests.test_stock_scanner insights.tests.test_ai_dashboard insights.tests.test_phase4_tabs insights.tests.test_stop_running_app insights.tests.test_levels insights.tests.test_expiry_traps insights.tests.test_chart_link insights.tests.test_drawings"
 .venv\Scripts\python.exe -m unittest -q %CHECKS% >nul 2>&1
 if errorlevel 1 (
  echo The check found a problem. Details:
@@ -110,6 +110,8 @@ echo So the Expiry tool now makes no new option buy on expiry day, on any expiry
 echo An unfollowed volume spike did not help in the back-test, so it is shown but never blocks.
 echo Last week's high/low on the Expiry tool now come from last week ^(before, from the week before^), and weeks with a holiday end on their last session.
 echo The AI Chart Reader on this PC can read candle dates and period levels from this app while it runs ^(read-only, this PC only^).
+echo It also gets zones, trendlines, channels, a pitchfork, Fibonacci and a guide of what to watch, on any minute or hour
+echo timeframe ^(1m to 12h, built from Dhan's candles^), 1D, 1W and 1Mo. They are drawn on closes and are not back-tested yet.
 echo The Scanner now reloads the F^&O shares' daily candles by itself once each trading day after 15:45.
 echo Paper trades are kept in %USERPROFILE%\.bharatsignal-insights\technical\paper_options.json and survive this setup.
 echo.

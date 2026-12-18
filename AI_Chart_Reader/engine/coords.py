@@ -11,6 +11,8 @@ Nothing is guessed: no match, no times; no scale, no prices (DATA INSUFFICIENT w
 """
 from __future__ import annotations
 
+import re
+
 import math
 import time
 
@@ -87,9 +89,15 @@ def app_timeframe(timeframe):
     code = tf.get('code')
     if not code:
         return None, 'The chart\'s timeframe was not read from the page.'
-    if code not in APP_TIMEFRAMES:
-        return None, f"The app has 1m, 3m, 5m, 15m, 30m, 1h, 4h, 1D, 1W and 1Mo candles, not {tf.get('label') or code}."
-    return APP_TIMEFRAMES[code], None
+    if code in APP_TIMEFRAMES:
+        return APP_TIMEFRAMES[code], None
+    m = re.fullmatch(r'(\d+)(m|h)', str(code))
+    if m and 1 <= int(m[1])*(60 if m[2] == 'h' else 1) <= 720:
+        return str(code), None                     # any minute or hour chart: the app builds it from Dhan's candles
+    label = tf.get('label') or code
+    if str(code).endswith('s'):
+        return None, f'Dhan has no seconds candles, so a {label} chart cannot be linked.'
+    return None, f'The app builds any minute or hour timeframe up to 12 hours, 1D, 1W and 1Mo, not {label}.'
 
 
 # ------------------------------------------------------------------------------------------------ matching

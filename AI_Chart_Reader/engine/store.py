@@ -283,7 +283,22 @@ class Store:
                 if reading.get('chart_link') else None,
                 'times': {k: (reading.get('chart_map') or {}).get(k) for k in ('status', 'reason', 'first_time', 'last_time')}
                 if reading.get('chart_map') else None,
-                'levels': Store._levels_short(reading.get('levels'))}
+                'levels': Store._levels_short(reading.get('levels')),
+                'guide': Store._guide_short(reading.get('drawings'))}
+
+    @staticmethod
+    def _guide_short(drawings):
+        """Drawing counts, the guide's first lines and the nearest levels to watch, for the popup."""
+        if not drawings:
+            return None
+        if drawings.get('status') != 'READ':
+            return {'status': drawings.get('status'), 'reason': drawings.get('reason')}
+        g = drawings.get('guide') or {}
+        return {'status': 'READ', 'tf': drawings.get('tf'), 'counts': drawings.get('counts'),
+                'drawn': sum(1 for d in drawings.get('items') or [] if d.get('visible')),
+                'summary': (g.get('summary') or [])[:3], 'watch': [{k: w.get(k) for k in ('side', 'level', 'text')}
+                                                                  for w in (g.get('watch') or [])[:4]],
+                'note': g.get('note'), 'placed_with': drawings.get('placed_with')}
 
     @staticmethod
     def _levels_short(levels):

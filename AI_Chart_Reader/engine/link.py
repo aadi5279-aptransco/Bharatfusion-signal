@@ -1,7 +1,8 @@
 """Optional, read-only link to the BharatSignal app on this PC, for candle dates and period levels.
 
-The Chart Reader asks the app two questions by symbol: the candles of a timeframe, and the period levels (previous week,
-previous day, current day, opening range, previous month, previous quarter). The app answers from Dhan's candles. No
+The Chart Reader asks the app three questions by symbol: the candles of a timeframe, the period levels (previous week,
+previous day, current day, opening range, previous month, previous quarter), and the drawings with a guide (zones,
+trendlines, channels, pitchfork, Fibonacci). The app answers from Dhan's candles. No
 account data, no orders. Only an address on this PC is accepted, and no proxy is used.
 
 Settings (environment): CHART_READER_APP_URL (default http://127.0.0.1:8765), CHART_READER_APP_LINK=0 turns it off.
@@ -19,8 +20,8 @@ from urllib.error import HTTPError, URLError
 
 DEFAULT_URL = 'http://127.0.0.1:8765'
 LOCAL = ('127.0.0.1', 'localhost', '::1')
-TTL = {'levels': 60.0, 'candles': 20.0}
-WAIT = {'levels': 30.0, 'candles': 20.0}     # the app reads Dhan first: its first answer can take 10-20 s
+TTL = {'levels': 60.0, 'candles': 20.0, 'drawings': 20.0}
+WAIT = {'levels': 30.0, 'candles': 20.0, 'drawings': 30.0}     # the app reads Dhan first: its first answer can take 10-20 s
 
 
 class AppLink:
@@ -84,6 +85,11 @@ class AppLink:
     def candles(self, symbol, tf, count=300):
         return self._get(f"/api/v1/chart-link/candles/{urllib.parse.quote(str(symbol), safe='')}",
                          {'tf': tf, 'count': int(count)}, TTL['candles'], WAIT['candles'])
+
+    def drawings(self, symbol, tf, count=400):
+        """Zones, trendlines, channels, a pitchfork, Fibonacci and a guide, from Dhan's completed candles."""
+        return self._get(f"/api/v1/chart-link/drawings/{urllib.parse.quote(str(symbol), safe='')}",
+                         {'tf': tf, 'count': int(count)}, TTL['drawings'], WAIT['drawings'])
 
     def state(self):
         return {'enabled': self.enabled, 'url': self.url, 'why_off': self.why_off,

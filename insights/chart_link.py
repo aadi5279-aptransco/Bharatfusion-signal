@@ -10,6 +10,7 @@ contract chosen on the broker's page).
 """
 from __future__ import annotations
 
+import re
 import threading
 import time
 from datetime import datetime
@@ -22,11 +23,35 @@ from insights.technical import data as DA
 from insights.technical.report import resolve
 
 FETCH = {'1m': (1, 4), '5m': (5, 20), '15m': (15, 45), '1h': (60, 85)}
-BUILT = {'3m': ('1m', 3), '30m': ('15m', 30), '4h': ('1h', 240)}
+BASES = ((60, '1h'), (15, '15m'), (5, '5m'), (1, '1m'))     # any other minute timeframe is built from the largest that divides it
 PERIOD = {'1W': 'W', '1Mo': 'M'}
-TIMEFRAMES = ('1m', '3m', '5m', '15m', '30m', '1h', '4h', '1D', '1W', '1Mo')
+TIMEFRAMES = ('1m', '3m', '5m', '15m', '30m', '1h', '4h', '1D', '1W', '1Mo')   # the common ones; tf_spec takes any N minutes or hours
+MAX_MINUTES = 720
 MAX_COUNT = 1000
-TTL = dict(levels=60., candles=20.)
+TTL = dict(levels=60., candles=20., drawings=20.)
+TF_HELP = ('tf must be minutes or hours (1m to 12h, such as 1m, 2m, 3m, 5m, 10m, 15m, 45m, 75m, 1h, 2h, 4h), 1D, 1W or 1Mo. '
+           'Dhan has no seconds candles.')
+
+
+def tf_spec(tf):
+    """How a timeframe is read: ('fetch', code) from Dhan, ('built', source code, minutes) from shorter Dhan candles
+    counted from each session's open (as NSE charts draw them), ('daily',) or ('period', 'W' or 'M')."""
+    if tf in FETCH:
+        return ('fetch', tf)
+    if tf == '1D':
+        return ('daily',)
+    if tf in PERIOD:
+        return ('period', PERIOD[tf])
+    m = re.fullmatch(r'(\d{1,3})(m|h)', str(tf or ''))
+    if m:
+        minutes = int(m[1])*(60 if m[2] == 'h' else 1)
+        if 1 <= minutes <= MAX_MINUTES:
+            for base, code in BASES:
+                if minutes == base:
+                    return ('fetch', code)
+                if minutes % base == 0:
+                    return ('built', code, minutes)
+    raise ValueError(TF_HELP)
 DERIVATIVE = ('FUTIDX', 'FUTSTK', 'OPTIDX', 'OPTSTK')
 
 
@@ -125,8 +150,7 @@ class ChartLink:
     # ---------------------------------------------------------------------------------------------------- candles
     def candles(self, symbol, tf='5m', count=300, now=None):
         now = (now or self.clock()).astimezone(IST)
-        if tf not in TIMEFRAMES:
-            raise ValueError('tf must be one of ' + ', '.join(TIMEFRAMES) + '.')
+        spec = tf_spec(tf)
         try:
             count = max(10, min(MAX_COUNT, int(count)))
         except (TypeError, ValueError):
@@ -138,12 +162,13 @@ class ChartLink:
             open_, close = DA.hours(item, now.date())
             broker = self.service.broker
             forming = None
-            if tf in FETCH:
-                f = broker.history(item, now, minutes=FETCH[tf][0], lookback_days=FETCH[tf][1])
-                last_end = f.index[-1]+pd.Timedelta(minutes=FETCH[tf][0]) if f is not None and len(f) else None
+            if spec[0] == 'fetch':
+                code = spec[1]
+                f = broker.history(item, now, minutes=FETCH[code][0], lookback_days=FETCH[code][1])
+                last_end = f.index[-1]+pd.Timedelta(minutes=FETCH[code][0]) if f is not None and len(f) else None
                 forming = bool(last_end is not None and now < min(last_end, last_end.normalize()+pd.Timedelta(minutes=close)))
-            elif tf in BUILT:
-                src, m = BUILT[tf]
+            elif spec[0] == 'built':
+                src, m = spec[1], spec[2]
                 raw = broker.history(item, now, minutes=FETCH[src][0], lookback_days=FETCH[src][1])
                 full = DA.bucket(raw, m, now+pd.Timedelta(days=1), open_, close)       # keep the running one too
                 f = full
@@ -181,3 +206,28 @@ class ChartLink:
                         times='candle start, IST, seconds since 1970', as_of=now.isoformat(timespec='seconds'),
                         source='Dhan candles through BharatSignal (read-only)')
         return self._cached(('candles', _norm(symbol), tf, count, now.strftime('%Y%m%d')), TTL['candles'], build)
+
+    # ---------------------------------------------------------------------------------------------------- drawings
+    def drawings(self, symbol, tf='5m', count=400, now=None):
+        """Zones, trendlines, channels, a pitchfork, Fibonacci and a guide (insights/drawings.py) on the completed
+        candles of this timeframe."""
+        from insights import drawings as DR
+        now = (now or self.clock()).astimezone(IST)
+        tf_spec(tf)
+        try:
+            count = max(DR.MIN_CANDLES, min(MAX_COUNT, int(count)))
+        except (TypeError, ValueError):
+            raise ValueError('count must be a number.')
+
+        def build():
+            got = self.candles(symbol, tf, count, now)
+            if not got.get('ok'):
+                return dict(got, drawings=[], guide=None)
+            rows = got['candles']
+            forming = bool(got.get('last_forming'))
+            done = rows[:-1] if forming else rows
+            out = DR.build(DR.frame(done), tf, now_price=rows[-1]['c'] if rows else None, forming=forming)
+            return dict(out, **{k: got.get(k) for k in ('symbol', 'name', 'kind', 'exchange', 'security_id', 'volume')},
+                        source='Dhan candles through BharatSignal (read-only); drawings by insights/drawings.py',
+                        as_of=now.isoformat(timespec='seconds'))
+        return self._cached(('drawings', _norm(symbol), tf, count, now.strftime('%Y%m%d%H%M')), TTL['drawings'], build)

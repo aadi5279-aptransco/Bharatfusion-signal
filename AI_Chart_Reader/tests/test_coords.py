@@ -42,8 +42,9 @@ class FakeLink:
     """Answers like the BharatSignal app's /api/v1/chart-link routes."""
     enabled, url = True, 'http://127.0.0.1:8765'
 
-    def __init__(self, candles, levels=None, down=False):
+    def __init__(self, candles, levels=None, down=False, drawings=None):
         self.rows, self.levels_body, self.down, self.asked = candles, levels, down, []
+        self.drawings_body = drawings
 
     def candles(self, symbol, tf, count=300):
         self.asked.append(('candles', symbol, tf, count))
@@ -54,6 +55,40 @@ class FakeLink:
     def levels(self, symbol, opening=15):
         self.asked.append(('levels', symbol, opening))
         return self.levels_body, None
+
+    def drawings(self, symbol, tf, count=400):
+        self.asked.append(('drawings', symbol, tf, count))
+        if self.drawings_body is None:
+            return None, 'The BharatSignal app gave no drawings.'
+        return self.drawings_body, None
+
+
+def pt(rows, k, price):
+    """A point as the app gives it: the last completed candle is rows[-2] (the last one is still forming)."""
+    return dict(t=rows[k]['t'], at='', back=len(rows) - 2 - k, price=round(price, 2))
+
+
+def drawings_body(rows, slope=0.5):
+    q = dict(score=70, parts={'touches': 30}, note='rule score')
+    line = lambda k1, k2, p: dict(p1=pt(rows, k1, p), p2=pt(rows, k2, p + slope * (k2 - k1)), slope=slope)
+    base = dict(timeframe='5m', direction=-1, status='INTACT', confirmation='c', invalidation='i', target=None,
+                quality=q, observation='o')
+    z = rows[-10]
+    return dict(ok=True, status='READ', tf='5m', atr=10.0, counts={'zones': 1, 'trendlines': 2, 'fibonacci': 1},
+                last_completed=pt(rows, len(rows) - 2, rows[-2]['c']), guide=dict(summary=['Structure on 5m: up-trend.'],
+                watch=[dict(side='above', level=z['h'], distance_pct=0.1, text='close above')], note='Not a buy or sell signal.'),
+                drawings=[
+                    dict(base, type='zone', layer='zones', name='Resistance zone', role='resistance', start=pt(rows, 120, z['l']),
+                         end=pt(rows, len(rows) - 2, z['l']), boundaries=dict(low=z['l'], high=z['h']), breakout_level=z['h']),
+                    dict(base, type='trendline', layer='trendlines', name='Rising trendline (support)',
+                         start=pt(rows, 100, rows[100]['l']), end=pt(rows, 140, rows[100]['l'] + 40 * slope),
+                         boundaries=[line(100, 140, rows[100]['l'])], breakout_level=0),
+                    dict(base, type='trendline', layer='trendlines', name='Rising trendline (support)',
+                         start=pt(rows, 0, rows[0]['l']), end=pt(rows, 40, rows[0]['l'] + 40 * slope),
+                         boundaries=[line(0, 40, rows[0]['l'])], breakout_level=0),
+                    dict(base, type='fibonacci', layer='fibonacci', name='Fibonacci: last leg up', start=pt(rows, 110, rows[110]['l']),
+                         end=pt(rows, 150, rows[150]['h']), boundaries=dict(low=rows[110]['l'], high=rows[150]['h']),
+                         levels=[dict(ratio=.618, label='61.8%', kind='retracement', price=rows[130]['c'])], breakout_level=0)])
 
 
 PARSED = {'instrument': {'status': 'READ', 'kind': 'index', 'symbol': 'NIFTY', 'underlying': 'NIFTY'},
@@ -83,7 +118,11 @@ class LinkableTests(unittest.TestCase):
         self.assertIsNone(app_symbol({'status': 'READ', 'kind': 'option', 'symbol': 'NIFTY24500CE'})[0])
         self.assertIsNone(app_symbol({'status': 'DATA INSUFFICIENT'})[0])
         self.assertEqual(app_timeframe({'code': '1h'}), ('1h', None))
-        self.assertIsNone(app_timeframe({'code': '2h', 'label': '2 hours'})[0])
+        for code in ('2m', '10m', '45m', '75m', '2h', '12h'):                 # any minute or hour chart is linked
+            self.assertEqual(app_timeframe({'code': code}), (code, None))
+        self.assertIn('seconds', app_timeframe({'code': '30s', 'label': '30 seconds'})[1])
+        self.assertIsNone(app_timeframe({'code': '2D', 'label': '2 days'})[0])
+        self.assertIsNone(app_timeframe({'code': '13h'})[0])
 
 
 class MatchTests(unittest.TestCase):
@@ -197,6 +236,77 @@ class EnrichTests(unittest.TestCase):
         self.assertEqual(r['chart_link']['status'], 'OFF')
         self.assertFalse(AppLink(url='http://192.168.1.9:8765').enabled)       # only this PC
         self.assertFalse(AppLink(url='https://127.0.0.1:8765').enabled)
+
+
+class DrawingPlacementTests(unittest.TestCase):
+    """Drawings from the app put on the picture: lines keep their slope per candle, also from off the picture."""
+    @classmethod
+    def setUpClass(cls):
+        cls.candles = random_candles(160, seed=21)
+        cls.data, cls.truth = render(cls.candles)
+        cls.rows = app_rows(cls.candles)
+
+    def linked(self, rows=None):
+        r = read_picture(self.data)
+        link_reading(r, PARSED, FakeLink(rows or self.rows, levels_body(self.candles), drawings=drawings_body(self.rows)))
+        return r
+
+    def test_lines_zones_and_fibonacci_land_on_their_prices(self):
+        r = self.linked()
+        self.assertEqual(r['chart_map']['status'], 'MATCHED')
+        dr = r['drawings']
+        self.assertEqual(dr['status'], 'READ')
+        self.assertTrue(dr['placed_with'].startswith('matched candle times'))
+        f, pitch = self.truth['f'], r['candles']['pitch_px']
+        x_left, top, x_right, bottom = r['layout']['price_pane']
+        by_t = {c['time']: c for c in r['candles']['items'] if c.get('time')}
+        x_of = lambda k: by_t[self.rows[k]['t']]['x']
+        zone, near, far, fib = dr['items']
+        self.assertAlmostEqual(zone['draw']['y1'], f(zone['boundaries']['high']), delta=1.5)
+        self.assertAlmostEqual(zone['draw']['y2'], f(zone['boundaries']['low']), delta=1.5)
+        self.assertAlmostEqual(zone['draw']['x1'], x_of(120), delta=0.6)
+        seg = near['draw']['segments'][0]
+        self.assertAlmostEqual(seg['x1'], x_of(100), delta=0.6)
+        self.assertAlmostEqual(seg['y1'], f(self.rows[100]['l']), delta=1.5)
+        right_price = self.rows[100]['l'] + 0.5 * (x_right - x_of(100)) / pitch
+        self.assertAlmostEqual(seg['price_right'], right_price, delta=self.truth['price_per_px'])   # within a pixel
+        self.assertAlmostEqual(seg['y2'], f(right_price), delta=1.5)
+        self.assertEqual(seg['x2'], x_right)
+        # a line that starts before the picture: cut at the left edge, at its price there
+        s2 = far['draw']['segments'][0]
+        x0 = x_of(140) - 140 * pitch
+        self.assertLess(x0, x_left)
+        self.assertEqual(s2['x1'], round(x_left, 1))
+        self.assertAlmostEqual(s2['y1'], f(self.rows[0]['l'] + 0.5 * (x_left - x0) / pitch), delta=1.5)
+        row = fib['draw']['rows'][0]
+        self.assertAlmostEqual(row['y'], f(row['price']), delta=1.5)
+        self.assertTrue(zone['visible'] and near['visible'])
+
+    def test_not_matched_draws_only_by_price(self):
+        other = app_rows(random_candles(160, seed=99))
+        r = read_picture(self.data)
+        link_reading(r, PARSED, FakeLink(other, levels_body(self.candles), drawings=drawings_body(self.rows)))
+        self.assertEqual(r['chart_map']['status'], 'NOT MATCHED')
+        dr = r['drawings']
+        self.assertTrue(dr['placed_with'].startswith('prices only'))
+        zone, near = dr['items'][0], dr['items'][1]
+        self.assertEqual(zone['draw']['x1'], r['layout']['price_pane'][0])
+        self.assertIsNone(near['draw'])
+        self.assertIn('need candle times', near['not_drawn'])
+
+    def test_no_drawings_from_the_app(self):
+        r = read_picture(self.data)
+        link_reading(r, PARSED, FakeLink(self.rows, levels_body(self.candles)))
+        self.assertEqual(r['drawings']['status'], 'DATA INSUFFICIENT')
+        self.assertEqual(r['levels']['status'], 'READ')                 # levels still come
+
+    def test_summary_carries_the_guide(self):
+        from engine.store import Store
+        g = Store.summary(self.linked())['guide']
+        self.assertEqual(g['status'], 'READ')
+        self.assertEqual(g['summary'], ['Structure on 5m: up-trend.'])
+        self.assertEqual(g['watch'][0]['side'], 'above')
+        self.assertGreaterEqual(g['drawn'], 2)
 
 
 class CalibrationTests(unittest.TestCase):

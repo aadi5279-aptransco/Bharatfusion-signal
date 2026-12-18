@@ -705,6 +705,14 @@ def create_app(service=None):
         except ValueError as exc:return jsonify(error=str(exc)),400
         except Exception:return jsonify(error='Dhan could not be read for this symbol just now; try again in a moment'),503
 
+    @app.get('/api/v1/chart-link/drawings/<symbol>')
+    def chart_link_drawings(symbol):
+        # Read-only: zones, trendlines, channels, pitchfork, Fibonacci and a guide from Dhan candles, for the AI Chart Reader.
+        if request.remote_addr not in ('127.0.0.1','::1'):return jsonify(error='Local requests only'),403
+        try:return jsonify(service.chart_link.drawings(symbol,request.args.get('tf') or '5m',request.args.get('count') or 400))
+        except ValueError as exc:return jsonify(error=str(exc)),400
+        except Exception:return jsonify(error='Dhan could not be read for this symbol just now; try again in a moment'),503
+
     @app.get('/api/v1/expiry/summary')
     def expiry_summary():
         return jsonify(service.expiry.summary())

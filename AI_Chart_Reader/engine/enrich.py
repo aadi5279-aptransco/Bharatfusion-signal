@@ -1,20 +1,34 @@
-"""Adds candle times and period levels to a picture reading, from the BharatSignal app (engine/link.py).
+"""Adds candle times, period levels and drawings to a picture reading, from the BharatSignal app (engine/link.py).
 
 chart_link   whether the chart could be linked (symbol and timeframe the app knows) and why not
 chart_map    the picture's candles matched to the app's: times, exact prices, a refined price scale (engine/coords.py)
 levels       previous week / day, current day, opening range, previous month / quarter: values from the app, each with
              where it is drawn on the picture (y, from which candle) and whether it is inside the visible price range
+drawings     zones, trendlines, channels, a pitchfork and Fibonacci from the app (insights/drawings.py), each placed on
+             the picture: a point (candle time, price) goes to x through the matched candles, counted in candles, so a
+             line keeps its slope per candle; prices go to y through the scale. A guide says what to watch.
 """
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+import re
+from datetime import datetime
 
 from . import config
 from .coords import ChartMap, Map, app_symbol, app_timeframe, match
 
-TF_SECONDS = {'1m': 60, '3m': 180, '5m': 300, '15m': 900, '30m': 1800, '1h': 3600, '4h': 14400, '1D': 86400,
-              '1W': 7 * 86400, '1Mo': 31 * 86400}
 FINISHED = ('previous_week', 'previous_day', 'previous_month', 'previous_quarter')
+LAYERS = ('zones', 'trendlines', 'channels', 'pitchfork', 'fibonacci')
+DRAW_COUNT = 400
+
+
+def tf_seconds(code):
+    m = re.fullmatch(r'(\d+)(m|h)', str(code or ''))
+    if m:
+        return int(m[1]) * (3600 if m[2] == 'h' else 60)
+    return {'1D': 86400, '1W': 7 * 86400, '1Mo': 31 * 86400}.get(code)
+
+
+TF_SECONDS = {k: tf_seconds(k) for k in ('1m', '3m', '5m', '15m', '30m', '1h', '4h', '1D', '1W', '1Mo')}
 
 
 def _day_start(d):
@@ -42,8 +56,147 @@ def _x_from(cmap, group, x_left, app_times):
     return (hit['x'], note) if hit else (None, 'starts after the last matched candle')
 
 
+class Placer:
+    """x of a drawing's point. Points come as (t, back): the candle's start time and how many candles before the last
+    completed one it is. A point on a matched candle takes that candle's x; any other point is placed by its candle
+    number on a straight line fitted through all matched candles (x against candle number), so points to the left of
+    the picture still give a line its true slope."""
+
+    def __init__(self, cmap, app_rows, last_t):
+        self.cmap = cmap
+        self.idx = {r['t']: k for k, r in enumerate(app_rows or [])}
+        self.k_last = self.idx.get(last_t)
+        self.slot_x = {r['t']: r['x'] for r in cmap.slots or [] if r['t'] in self.idx}
+        ks = [self.idx[t] for t in self.slot_x]
+        xs = list(self.slot_x.values())
+        self.pitch, self.a = cmap.pitch, None
+        if len(ks) >= 2 and max(ks) > min(ks):
+            n = len(ks)
+            mk, mx = sum(ks) / n, sum(xs) / n
+            b = sum((k - mk) * (x - mx) for k, x in zip(ks, xs)) / sum((k - mk) ** 2 for k in ks)
+            self.pitch, self.a = b, mx - b * mk
+        self.ok = bool(self.a is not None and self.pitch and self.pitch > 0)
+
+    def k(self, pt):
+        k = self.idx.get(pt.get('t'))
+        if k is None and self.k_last is not None:
+            k = self.k_last - int(pt.get('back') or 0)
+        return k
+
+    def x(self, pt):
+        """x of a point, or None when its candle is in neither list (a newer candle came between the two reads)."""
+        if pt.get('t') in self.slot_x:
+            return self.slot_x[pt['t']]
+        k = self.k(pt)
+        return None if k is None else self.a + self.pitch * k
+
+    def x_or(self, pt, default):
+        x = self.x(pt) if self.ok else None
+        return default if x is None else max(x, default)
+
+
+def _seg(placer, cmap, line, x_left, x_right):
+    """A straight line from its first point to the right edge, cut at the left edge."""
+    p1, slope = line['p1'], float(line.get('slope') or 0)
+    x1 = placer.x(p1)
+    if x1 is None:
+        return None
+    price_at = lambda x: p1['price'] + slope * (x - x1) / placer.pitch
+    xa = max(x1, x_left)
+    if xa >= x_right:
+        return None
+    ya, yb = cmap.y(price_at(xa)), cmap.y(price_at(x_right))
+    if ya is None or yb is None or ya != ya or yb != yb:
+        return None
+    return {'x1': round(xa, 1), 'y1': round(ya, 1), 'x2': round(x_right, 1), 'y2': round(yb, 1),
+            'price_right': round(price_at(x_right), 2), 'role': line.get('role')}
+
+
+def place_drawings(got, cmap, placer, pane):
+    """Each drawing from the app with `draw` (where it goes on this picture) and `visible`."""
+    x_left, top, x_right, bottom = pane
+    inside = lambda *ys: any(y is not None and top <= y <= bottom for y in ys)
+    out = []
+    for d in got.get('drawings') or []:
+        d = dict(d)
+        kind = d.get('type')
+        d['draw'], d['visible'] = None, False
+        if kind == 'zone':
+            b = d['boundaries']
+            x1 = placer.x_or(d['start'], x_left)
+            y1, y2 = cmap.y(b['high']), cmap.y(b['low'])
+            if y1 is not None and y2 is not None and y1 == y1 and y2 == y2:
+                d['draw'] = {'shape': 'rect', 'x1': round(x1, 1), 'x2': x_right, 'y1': round(y1, 1), 'y2': round(y2, 1)}
+                d['visible'] = bool(y2 >= top and y1 <= bottom)
+        elif kind == 'fibonacci':
+            x1 = placer.x_or(d['start'], x_left)
+            rows = []
+            for lv in d.get('levels') or []:
+                y = cmap.y(lv['price'])
+                if y is not None and y == y:
+                    rows.append({'y': round(y, 1), 'label': lv['label'], 'price': lv['price'], 'kind': lv['kind'],
+                                 'visible': bool(top <= y <= bottom)})
+            d['draw'] = {'shape': 'levels', 'x1': round(x1, 1), 'x2': x_right, 'rows': rows}
+            d['visible'] = any(r['visible'] for r in rows)
+        elif not placer.ok:
+            d['not_drawn'] = 'Sloped lines need candle times: the picture was not matched to the app\'s candles.'
+        else:
+            segs = [s for s in (_seg(placer, cmap, ln, x_left, x_right) for ln in d.get('boundaries') or []) if s]
+            d['draw'] = {'shape': 'lines', 'segments': segs}
+            d['visible'] = any(inside(s['y1'], s['y2']) for s in segs)
+        out.append(d)
+    return out
+
+
+def _levels(link, sym, opening, cmap, pane, app_times, matched):
+    x_left, top, x_right, bottom = pane
+    got, err = link.levels(sym, opening)
+    if not got or not got.get('ok'):
+        return {'status': 'DATA INSUFFICIENT', 'reason': err or (got or {}).get('error') or 'The app gave no levels.',
+                'groups': []}
+    groups = []
+    for g in got.get('groups') or []:
+        g = dict(g)
+        if g.get('status') == 'READ':
+            x0, note = _x_from(cmap, g, x_left, app_times)
+            draws = []
+            for lv in g.get('levels') or []:
+                y = cmap.y(lv['value'])
+                draws.append({**lv, 'y': round(y, 1) if y == y else None,
+                              'visible': bool(y == y and top <= y <= bottom and x0 is not None),
+                              'x_from': x0, 'x_to': x_right})
+            g['levels'] = draws
+            if note:
+                g['draw_note'] = note
+        groups.append(g)
+    return {'status': 'READ', 'source': got.get('source'), 'as_of': got.get('as_of'),
+            'opening_minutes': got.get('opening_minutes'), 'notes': got.get('notes') or [],
+            'drawn_with': 'matched scale' if matched else 'picture scale', 'groups': groups}
+
+
+def _drawings(link, sym, tf, cmap, app_rows, pane, matched):
+    if not hasattr(link, 'drawings'):
+        return {'status': 'DATA INSUFFICIENT', 'reason': 'This link cannot ask for drawings.', 'items': [], 'guide': None}
+    got, err = link.drawings(sym, tf, DRAW_COUNT)
+    if not got or not got.get('ok'):
+        return {'status': 'DATA INSUFFICIENT', 'reason': err or (got or {}).get('error') or 'The app gave no drawings.',
+                'items': [], 'guide': None}
+    if got.get('status') != 'READ':
+        return {'status': 'DATA INSUFFICIENT', 'reason': got.get('reason'), 'items': [], 'guide': None}
+    placer = Placer(cmap, app_rows if matched else None, (got.get('last_completed') or {}).get('t'))
+    placer.ok = placer.ok and matched
+    items = place_drawings(got, cmap, placer, pane)
+    return {'status': 'READ', 'tf': got.get('tf'), 'as_of': got.get('as_of'), 'source': got.get('source'),
+            'counts': got.get('counts'), 'atr': got.get('atr'), 'swings': got.get('swings'),
+            'last_completed': got.get('last_completed'), 'guide': got.get('guide'), 'items': items,
+            'placed_with': ('matched candle times and the matched scale' if placer.ok else
+                            'prices only (the picture was not matched to the app\'s candles): zones and Fibonacci are '
+                            'drawn across the chart, sloped lines are not drawn'),
+            'notes': got.get('notes') or []}
+
+
 def link_reading(reading, parsed, link, *, opening=None):
-    """Adds chart_link, chart_map and levels to `reading` in place; returns it."""
+    """Adds chart_link, chart_map, levels and drawings to `reading` in place; returns it."""
     opening = int(opening or config.OPENING_MINUTES)
     parsed = parsed if isinstance(parsed, dict) else {}
     scale_d = (reading.get('price_scale') or {}).get('map')
@@ -58,9 +211,11 @@ def link_reading(reading, parsed, link, *, opening=None):
     elif why_s or why_t:
         state.update(status='NOT LINKED', reason=why_s or why_t)
     reading['chart_link'] = state
-    insufficient = lambda why: {'status': 'DATA INSUFFICIENT', 'reason': why, 'groups': []}
     if state['status'] != 'LINKED':
-        reading['levels'] = insufficient(state['reason'] + ' Period levels need the app (the picture shows no dates).')
+        reading['levels'] = {'status': 'DATA INSUFFICIENT', 'groups': [],
+                             'reason': state['reason'] + ' Period levels need the app (the picture shows no dates).'}
+        reading['drawings'] = {'status': 'DATA INSUFFICIENT', 'items': [], 'guide': None,
+                               'reason': state['reason'] + ' Drawings and the guide need the app (Dhan candles).'}
         return reading
 
     candles = reading.get('candles') or {}
@@ -68,15 +223,14 @@ def link_reading(reading, parsed, link, *, opening=None):
     pitch = candles.get('pitch_px')
     scale = Map.from_dict(scale_d)
     pane = (reading.get('layout') or {}).get('price_pane') or [0, 0, 0, 0]
-    x_left, top, x_right, bottom = pane
-    got, err = link.candles(sym, tf, max(150, min(1000, len(items) + 100)))
+    got, err = link.candles(sym, tf, max(DRAW_COUNT, min(1000, len(items) + 100)))
     m = {'status': 'NOT MATCHED', 'reason': err or 'No candles from the app.'}
     if got and got.get('ok') and got.get('candles'):
         m = match(items, got['candles'], scale, pitch,
                   use_body=bool(candles.get('count', 0) >= 10 and candles.get('wicks_seen') == 0))
     matched = m.get('status') == 'MATCHED'
     cmap = ChartMap(Map.from_dict(m['map']) if matched else scale, pitch, items[-1]['x'] if items else None,
-                    m.get('slots') if matched else None, TF_SECONDS.get(tf))
+                    m.get('slots') if matched else None, tf_seconds(tf))
     by_i = {r['i']: r for r in m.get('slots') or []}
     for c in items:
         r = by_i.get(c.get('i'))
@@ -97,27 +251,8 @@ def link_reading(reading, parsed, link, *, opening=None):
             f"The picture's candles do not match the app's {sym} {tf} candles ({m.get('reason')}). The chart may show "
             'another symbol, timeframe or session than the page title says.')
 
-    app_times = [c['t'] for c in (got or {}).get('candles') or []] if matched else []
-    got, err = link.levels(sym, opening)
-    if not got or not got.get('ok'):
-        reading['levels'] = insufficient(err or (got or {}).get('error') or 'The app gave no levels.')
-        return reading
-    groups = []
-    for g in got.get('groups') or []:
-        g = dict(g)
-        if g.get('status') == 'READ':
-            x0, note = _x_from(cmap, g, x_left, app_times)
-            draws = []
-            for lv in g.get('levels') or []:
-                y = cmap.y(lv['value'])
-                draws.append({**lv, 'y': round(y, 1) if y == y else None,
-                              'visible': bool(y == y and top <= y <= bottom and x0 is not None),
-                              'x_from': x0, 'x_to': x_right})
-            g['levels'] = draws
-            if note:
-                g['draw_note'] = note
-        groups.append(g)
-    reading['levels'] = {'status': 'READ', 'source': got.get('source'), 'as_of': got.get('as_of'),
-                         'opening_minutes': got.get('opening_minutes'), 'notes': got.get('notes') or [],
-                         'drawn_with': 'matched scale' if matched else 'picture scale', 'groups': groups}
+    app_rows = ((got or {}).get('candles') or []) if matched else []
+    app_times = [c['t'] for c in app_rows]
+    reading['levels'] = _levels(link, sym, opening, cmap, pane, app_times, matched)
+    reading['drawings'] = _drawings(link, sym, tf, cmap, app_rows, pane, matched)
     return reading

@@ -101,7 +101,9 @@ wherever a tag was shown.
 
 While the BharatSignal app runs on this PC, the engine asks it (read-only, by symbol, this PC only) for:
 
-- **the chart's candles** on the same timeframe (1m, 3m, 5m, 15m, 30m, 1h, 4h, 1D, 1W, 1Mo). The picture's candles
+- **the chart's candles** on the same timeframe: any number of minutes or hours up to 12 hours (1m, 2m, 3m, 5m, 10m,
+  15m, 45m, 75m, 1h, 2h, 4h...; the app builds them from Dhan's 1, 5, 15 or 60-minute candles, counted from each
+  session's open as NSE charts draw them), and 1D, 1W, 1Mo. Dhan has no seconds candles. The picture's candles
   are slid along Dhan's until every high and low lands on the picture's pixels (at most 1.5 px off, at least 10
   candles, and no second place nearly as good). Then each candle has its **start time (IST)** and Dhan's exact
   open/high/low/close, and the price scale is refined from all of them. Two equally good places, or a chart that is
@@ -116,8 +118,33 @@ week's high across this week; before today's open, from the period itself), labe
 SHOW/HIDE; the table lists every value and how many are inside the visible price range.
 
 Linked: NSE shares, the indices and MCX crude oil. Not linked (with the reason): option and futures charts (their
-candles depend on the contract), other timeframes, and any chart whose symbol was not read from the page. Without the
-app the picture is still read; dates and period levels say DATA INSUFFICIENT.
+candles depend on the contract), seconds and multi-day timeframes, and any chart whose symbol was not read from the
+page. Without the app the picture is still read; dates, period levels and drawings say DATA INSUFFICIENT.
+
+## Drawings and the guide (Phase 3)
+
+For a linked chart the app also draws, from Dhan's **completed** candles of the chart's own timeframe and the swings of
+the Technical Analysis tab's tested rules (`insights/drawings.py` gives every rule):
+
+| Layer | What | Breakout level and target |
+|---|---|---|
+| Zones | swing highs and lows within a third of an ATR of each other; above the price resistance, below it support; a zone closed through more than 3 times is left out | a close beyond its far edge; the next zone |
+| Trendlines | through two swing lows (rising, support) or highs (falling, resistance) with no close beyond the line between them; broken / retested / failed on closes, never wicks | the line's value on the next candle; the nearest zone beyond |
+| Channels | a trendline and its parallel through the farthest candle, touched by at least two swings | either side; the channel's height beyond it |
+| Pitchfork | Andrews' pitchfork on the last three swings | leaving the fork against its direction; the nearest zone |
+| Fibonacci | the last leg in the trend's direction: 23.6-78.6% retracements (OTE 61.8-78.6%), 127.2 and 161.8% extensions | a close beyond the leg's end; 127.2% |
+
+Each drawing has a name, start and end, boundaries, breakout level, direction, confirmation, invalidation, target,
+a quality score out of 100 (a rule score with its parts, not a probability) and the swings it was drawn from, with
+their times. On the captures page they are drawn on the picture with **SHOW/HIDE per layer**; a line keeps its slope
+per candle even when it starts to the left of the picture. Without matched candle times only zones and Fibonacci are
+drawn (by price), and the table says why the lines are not.
+
+The **Guide** (popup and captures page) says, in plain words: the structure (trend and the last break of structure),
+where the price is between the nearest resistance and support, the state of each line, where it sits in the last
+Fibonacci leg, and the nearest levels to **watch on the next closes** (what a close above or below each would break,
+and the next zone). It works the same on 1m, 3m, 5m, 15m or any other linked timeframe. It is not a buy or sell signal:
+these drawings are not back-tested yet; breakouts and retests are, in the next phase.
 
 ### Manual calibration
 
@@ -171,11 +198,12 @@ engine address in the extension's Settings too.
 ## Next phases (each waits for your approval)
 
 Done in drawing-engine Phase 2: the chart coordinate system (price and time to pixels, matching to Dhan's candles,
-manual calibration) and the period levels with SHOW/HIDE. Next: zones, trendlines and channels, Fibonacci,
-breakouts and retests on candle closes, then the institutional fundamental engine
-(see `docs/CONTINUATION_AUDIT.md`).
+manual calibration) and the period levels with SHOW/HIDE. Done in Phase 3: zones, trendlines, channels, pitchfork,
+Fibonacci and the guide, on any minute or hour timeframe. Next (Phase 4): chart patterns and harmonics, breakout and
+retest alerts on closes, back-tested after costs; then the overlay on the broker chart and the institutional
+fundamental engine (see `docs/CONTINUATION_AUDIT.md`).
 
-3 · indicators and the rest of the drawing engine (trendlines, channels, zones) ·
+3 · indicators ·
 4 · Smart Money engine · 5 · several timeframes · 6 · options and expiry · 7 · trade decision and risk ·
 8 · floating dashboard and alerts · 9 · back-test and trade journal (Dhan candles through the BharatSignal app for
 NSE shares, the four indices and MCX Crude Oil, results after costs) · 10 · reliability and security testing.

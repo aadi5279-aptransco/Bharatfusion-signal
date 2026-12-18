@@ -38,6 +38,10 @@
   .conf { font-weight:600; }
   label.small { font-size:12px; color:var(--muted); }
   .num { font-variant-numeric:tabular-nums; }
+  ul.guide { margin:4px 0 8px; padding-left:18px; font-size:13px; } ul.guide li { margin:2px 0; }
+  ul.guide li.up { color:#86efac; } ul.guide li.down { color:#fca5a5; }
+  tr.detail td { font-size:11px; color:var(--muted); padding-top:0; border-top:none; }
+  .layers button { margin:0 6px 6px 0; }
   .grp { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:6px; vertical-align:middle; }
   button.small { font-size:11px; padding:2px 8px; }
   .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:8px; }
@@ -47,7 +51,7 @@
 </head>
 <body>
 <header>
-  <h1>AI Chart Reader</h1><span class="tag" id="version">engine</span><span class="tag">Phase 2 · reads the picture · levels and candle times from the BharatSignal app · no signals</span>
+  <h1>AI Chart Reader</h1><span class="tag" id="version">engine</span><span class="tag">Phase 3 · reads the picture · candle times, levels, drawings and a guide from the BharatSignal app · no buy/sell signals</span>
   <span class="tag" id="checked">…</span><span class="spacer"></span>
   <label class="small"><input type="checkbox" id="showMarks" checked> draw what was read on the pictures</label>
   <button id="btnOff" class="danger">Engine Off</button>
@@ -77,6 +81,10 @@ let engineOff = false;
 const GROUP_COLOURS = { previous_week: '#f59e0b', previous_day: '#38bdf8', current_day: '#a78bfa', opening_range: '#f472b6',
   previous_month: '#34d399', previous_quarter: '#fb7185' };
 const hidden = new Set(JSON.parse(localStorage.getItem('hiddenLevelGroups') || '[]'));
+const LAYERS = { zones: 'Zones', trendlines: 'Trendlines', channels: 'Channels', pitchfork: 'Pitchfork', fibonacci: 'Fibonacci' };
+const LAYER_COLOURS = { trendlines: '#f59e0b', channels: '#22d3ee', pitchfork: '#c084fc', fibonacci: '#facc15' };
+const ZONE_COLOURS = { resistance: [248, 113, 113], support: [52, 211, 153], inside: [96, 165, 250] };
+const hiddenLayers = new Set(JSON.parse(localStorage.getItem('hiddenDrawingLayers') || '[]'));
 const calibrating = new Map();      // chart_key -> points clicked so far
 
 async function getJSON(url) { const r = await fetch(url, { cache: 'no-store' }); if (!r.ok) throw new Error(String(r.status)); return r.json(); }
@@ -137,7 +145,53 @@ function drawMarks(canvas, img, r) {
     for (const [x, y] of p.slice(1)) g.lineTo(x, y);
     g.stroke(); g.setLineDash([]);
   }
+  drawDrawings(g, r, k);
   drawLevels(g, r, k);
+}
+
+// Zones, trendlines, channels, pitchfork and Fibonacci from the BharatSignal app, placed through the matched candle
+// times (lines keep their slope per candle) and the price scale; cut to the price pane.
+function drawDrawings(g, r, k) {
+  const dr = r.drawings, pane = (r.layout || {}).price_pane;
+  if (!dr || dr.status !== 'READ' || !pane) return;
+  g.save(); g.beginPath(); g.rect(pane[0], pane[1], pane[2] - pane[0], pane[3] - pane[1]); g.clip();
+  g.font = `${Math.round(10 * k)}px Segoe UI, sans-serif`; g.textBaseline = 'middle';
+  const tag = (text, x, y, col, right) => {
+    const w = g.measureText(text).width + 6 * k, x0 = right ? x - w : x;
+    g.fillStyle = 'rgba(11,15,20,.75)'; g.fillRect(x0, y - 7 * k, w, 14 * k); g.fillStyle = col; g.fillText(text, x0 + 3 * k, y);
+  };
+  for (const d of dr.items || []) {
+    const dw = d.draw;
+    if (!dw || hiddenLayers.has(d.layer)) continue;
+    if (dw.shape === 'rect') {
+      const [R, G, B] = ZONE_COLOURS[d.role] || ZONE_COLOURS.inside;
+      g.fillStyle = `rgba(${R},${G},${B},.14)`; g.strokeStyle = `rgba(${R},${G},${B},.7)`; g.lineWidth = 1 * k;
+      const h = Math.max(2 * k, dw.y2 - dw.y1);
+      g.fillRect(dw.x1, dw.y1, dw.x2 - dw.x1, h); g.strokeRect(dw.x1, dw.y1, dw.x2 - dw.x1, h);
+      tag(`${d.role === 'resistance' ? 'R' : d.role === 'support' ? 'S' : 'Z'} ${fmt(d.boundaries.low)}–${fmt(d.boundaries.high)} · q${d.quality.score}`,
+        dw.x1 + 4 * k, dw.y1 + h / 2, `rgb(${R},${G},${B})`, false);
+    } else if (dw.shape === 'lines') {
+      const col = LAYER_COLOURS[d.layer] || '#e5e7eb';
+      g.strokeStyle = col; g.lineWidth = 1.6 * k;
+      for (const sg of dw.segments || []) {
+        g.setLineDash(d.status && d.status.startsWith('BROKEN') ? [6 * k, 4 * k] : sg.role && sg.role !== 'median' ? [3 * k, 3 * k] : []);
+        g.beginPath(); g.moveTo(sg.x1, sg.y1); g.lineTo(sg.x2, sg.y2); g.stroke();
+      }
+      g.setLineDash([]);
+      const s0 = (dw.segments || [])[0];
+      if (s0) tag(`${d.name.split(' (')[0]} ${fmt(s0.price_right)}`, s0.x2 - 70 * k, s0.y2 - 10 * k, col, true);
+    } else if (dw.shape === 'levels') {
+      const col = LAYER_COLOURS.fibonacci;
+      for (const row of dw.rows || []) {
+        if (!row.visible) continue;
+        const key = row.label === '61.8%' || row.label === '78.6%';
+        g.strokeStyle = key ? col : 'rgba(250,204,21,.55)'; g.lineWidth = (key ? 1.4 : 1) * k; g.setLineDash([2 * k, 3 * k]);
+        g.beginPath(); g.moveTo(dw.x1, row.y); g.lineTo(dw.x2, row.y); g.stroke(); g.setLineDash([]);
+        tag(`${row.label} ${fmt(row.price)}`, dw.x1 + 4 * k, row.y, col, false);
+      }
+    }
+  }
+  g.restore();
 }
 
 // Period levels from the BharatSignal app at their prices on this picture: a finished period's from the first candle
@@ -197,6 +251,57 @@ function levelsBlock(r, redraw) {
   }
   t.append(tb); box.append(t);
   box.append(el('div', 'note', `As of ${String(lv.as_of || '').slice(0, 16).replace('T', ' ')} · drawn with the ${lv.drawn_with} · opening range ${lv.opening_minutes} min. ${(lv.notes || []).join(' ')}`));
+  return box;
+}
+
+const levelText = v => v === null || v === undefined ? '—' : typeof v === 'object'
+  ? `▲ ${fmt(v.up && typeof v.up === 'object' ? v.up.price : v.up)} / ▼ ${fmt(v.down && typeof v.down === 'object' ? v.down.price : v.down)}`
+  : fmt(v);
+const targetText = t => !t ? 'none in the data' : t.price !== undefined ? `${fmt(t.price)} (${t.basis})` : levelText(t);
+
+// The guide and every drawing with its fields: status, breakout level, target, quality, and what it was drawn from.
+function drawingsBlock(r, redraw) {
+  const box = el('div'); const dr = r.drawings;
+  if (!dr) return box;
+  box.append(el('h4', '', 'Guide and drawings (BharatSignal app, Dhan candles, read-only)'));
+  if (dr.status !== 'READ') { box.append(el('div', 'note', `DATA INSUFFICIENT: ${dr.reason || ''}`)); return box; }
+  const g = dr.guide || {};
+  const ul = el('ul', 'guide');
+  for (const s of g.summary || []) ul.append(el('li', '', s));
+  box.append(ul);
+  box.append(el('div', 'small', 'Watch on the next closes'));
+  const wl = el('ul', 'guide');
+  for (const w of g.watch || []) wl.append(el('li', w.side === 'above' ? 'up' : 'down', `${w.side === 'above' ? '▲' : '▼'} ${w.text} (${w.distance_pct > 0 ? '+' : ''}${w.distance_pct}%)`));
+  if (!(g.watch || []).length) wl.append(el('li', 'muted', 'Nothing near the price.'));
+  box.append(wl);
+  const lay = el('div', 'layers');
+  for (const [id, name] of Object.entries(LAYERS)) {
+    const n = (dr.counts || {})[id] || 0;
+    const b = el('button', 'small', `${hiddenLayers.has(id) ? 'SHOW' : 'HIDE'} ${name} (${n})`);
+    b.disabled = !n;
+    b.addEventListener('click', () => {
+      hiddenLayers.has(id) ? hiddenLayers.delete(id) : hiddenLayers.add(id);
+      localStorage.setItem('hiddenDrawingLayers', JSON.stringify([...hiddenLayers]));
+      b.textContent = `${hiddenLayers.has(id) ? 'SHOW' : 'HIDE'} ${name} (${n})`; redraw();
+    });
+    lay.append(b);
+  }
+  box.append(lay);
+  const t = el('table'); const tb = el('tbody'); const hd = el('tr');
+  for (const h of ['drawing', 'status', 'breakout level', 'target', 'quality', 'on picture']) hd.append(el('th', '', h));
+  tb.append(hd);
+  for (const d of dr.items || []) {
+    const tr = el('tr');
+    tr.append(el('td', '', d.name), el('td', 'muted', d.status || ''), el('td', 'num', levelText(d.breakout_level)),
+      el('td', 'num', targetText(d.target)), el('td', 'num', `${d.quality.score}/100`),
+      el('td', d.visible ? 'ok' : 'muted', d.visible ? 'yes' : d.not_drawn ? 'not drawn' : 'off screen'));
+    tr.title = Object.entries(d.quality.parts || {}).map(([k2, v]) => `${k2} ${v}`).join(', ');
+    const dt = el('tr', 'detail'); const td = el('td');
+    td.colSpan = 6; td.textContent = `${d.observation} ${d.confirmation} ${d.invalidation}${d.median_note ? ` ${d.median_note}` : ''}${d.not_drawn ? ` ${d.not_drawn}` : ''}`;
+    dt.append(td); tb.append(tr, dt);
+  }
+  t.append(tb); box.append(t);
+  box.append(el('div', 'note', `${g.note || ''} Placed with ${dr.placed_with}. Swings k=${(dr.swings || {}).external_k}/${(dr.swings || {}).internal_k}, ATR ${fmt(dr.atr)}, last completed candle ${(dr.last_completed || {}).at || ''}.`));
   return box;
 }
 
@@ -311,7 +416,10 @@ async function buildCard(c) {
   img.src = `/api/frames/${shownId}/image?t=${encodeURIComponent(c.last_at)}`;
   card.append(calibrationBlock(c, img, canvas, pic, shownId, reading));
   card.append(readingBlock(reading));
-  if (reading && reading.status !== 'DATA INSUFFICIENT') card.append(levelsBlock(reading, () => drawMarks(canvas, img, reading)));
+  if (reading && reading.status !== 'DATA INSUFFICIENT') {
+    card.append(drawingsBlock(reading, () => drawMarks(canvas, img, reading)));
+    card.append(levelsBlock(reading, () => drawMarks(canvas, img, reading)));
+  }
   try {
     const f = await frameDetail(c.last_frame_id);
     card.append(el('h4', '', 'Read from the page text'));

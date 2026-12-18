@@ -8,7 +8,7 @@
 <body class="popup">
 <header>
   <strong>AI Chart Reader</strong>
-  <span class="pill muted">Phase 2 · reads the picture</span>
+  <span class="pill muted">Phase 3 · reads and guides</span>
 </header>
 
 <section id="engine" class="row between"><span><span class="dot"></span><span id="engineText">Checking the engine…</span></span>
@@ -47,6 +47,14 @@
   <div class="kv"><span>Candle times</span><b id="rTimes">—</b></div>
   <div class="kv"><span>Period levels</span><b id="rLevels">—</b></div>
   <p id="rChecks" class="small"></p>
+</section>
+
+<section class="card hidden" id="guideCard">
+  <div class="row between"><b>Guide</b><span id="guideTf" class="pill muted">—</span></div>
+  <ul id="guideList" class="small guide"></ul>
+  <div class="small"><b>Watch on the next closes</b></div>
+  <ul id="watchList" class="small guide"></ul>
+  <p id="guideNote" class="small muted"></p>
 </section>
 
 <section class="grid">

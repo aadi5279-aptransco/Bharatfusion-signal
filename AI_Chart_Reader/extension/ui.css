@@ -41,3 +41,8 @@ td, th { text-align:left; padding:5px 6px; border-bottom:1px solid var(--line); 
 .small-btn { padding: 3px 10px; font-size: 12px; }
 .pill.good { background: #14532d; color: #bbf7d0; }
 .pill.warnpill { background: #713f12; color: #fde68a; }
+
+ul.guide { margin: 4px 0 6px; padding-left: 16px; }
+ul.guide li { margin: 2px 0; }
+ul.guide li.up { color: #22c55e; }
+ul.guide li.down { color: #f87171; }

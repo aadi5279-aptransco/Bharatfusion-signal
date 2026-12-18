@@ -124,7 +124,35 @@ function levelsText(lv) {
   return rows.length ? rows.map(x => `${x.key} ${fmt(x.value)}${x.visible ? '' : '*'}`).join(' · ') : null;
 }
 
+// The guide from the BharatSignal app's drawings: structure, where the price is, and the levels whose close would
+// break something. Text only, built with textContent.
+function renderGuide(r, engineOk) {
+  const card = $('guideCard');
+  const g = r && r.guide;
+  card.classList.toggle('hidden', !engineOk || !g);
+  if (!engineOk || !g) return;
+  const list = $('guideList'), watch = $('watchList');
+  list.replaceChildren(); watch.replaceChildren();
+  if (g.status !== 'READ') {
+    $('guideTf').textContent = 'DATA INSUFFICIENT';
+    const li = document.createElement('li'); li.textContent = g.reason || 'No drawings.'; list.append(li);
+    $('guideNote').textContent = '';
+    return;
+  }
+  const counts = Object.entries(g.counts || {}).map(([k, v]) => `${v} ${k}`).join(', ');
+  $('guideTf').textContent = `${g.tf} · ${g.drawn} drawn`;
+  $('guideTf').title = counts;
+  for (const s of g.summary || []) { const li = document.createElement('li'); li.textContent = s; list.append(li); }
+  for (const w of g.watch || []) {
+    const li = document.createElement('li'); li.className = w.side === 'above' ? 'up' : 'down';
+    li.textContent = `${w.side === 'above' ? '▲' : '▼'} ${w.text}`; watch.append(li);
+  }
+  if (!(g.watch || []).length) { const li = document.createElement('li'); li.textContent = 'Nothing near the price.'; watch.append(li); }
+  $('guideNote').textContent = g.note || '';
+}
+
 function renderReading(r, engineOk, sent) {
+  renderGuide(r, engineOk);
   const card = $('readingCard');
   card.classList.toggle('hidden', !engineOk);
   if (!engineOk) return;

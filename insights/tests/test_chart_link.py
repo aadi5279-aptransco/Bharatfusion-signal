@@ -51,8 +51,9 @@ class ChartLinkTests(unittest.TestCase):
         for bad in ('NIFTY 24500 CE', 'NIFTY26DEC24500PE', 'NIFTY-Dec2026-FUT', ''):
             with self.assertRaises(ValueError, msg=bad):
                 link.levels(bad, 15, now=NOW)
-        with self.assertRaises(ValueError):
-            link.candles('NIFTY', '2m', now=NOW)
+        for bad_tf in ('30s', '13h', '2D'):
+            with self.assertRaises(ValueError, msg=bad_tf):
+                link.candles('NIFTY', bad_tf, now=NOW)
 
     def test_names_ending_in_ce_are_shares_not_options(self):
         link = self.link()
@@ -61,7 +62,7 @@ class ChartLinkTests(unittest.TestCase):
 
     def test_candles_on_every_timeframe(self):
         link = self.link()
-        for tf in ('1m', '3m', '5m', '15m', '30m', '1h', '4h', '1D', '1W', '1Mo'):
+        for tf in ('1m', '2m', '3m', '5m', '10m', '15m', '30m', '45m', '75m', '1h', '2h', '4h', '1D', '1W', '1Mo'):
             r = link.candles('NIFTY', tf, 50, now=NOW)
             self.assertTrue(r['ok'], tf)
             self.assertLessEqual(r['count'], 50)
@@ -73,6 +74,23 @@ class ChartLinkTests(unittest.TestCase):
         self.assertEqual(pd.Timestamp(w['candles'][-1]['t'], unit='s', tz='UTC').tz_convert(IST).date().isoformat(), '2026-12-14')
         self.assertFalse(link.candles('NIFTY', '1D', 50, now=NOW)['last_forming'])
         self.assertEqual(link.candles('NIFTY', '5m', 50, now=NOW)['volume'], 'own')
+        ten = link.candles('NIFTY', '10m', 400, now=NOW)['candles']
+        five = link.candles('NIFTY', '5m', 400, now=NOW)['candles']
+        first10 = [c for c in five if ten[-3]['t'] <= c['t'] < ten[-3]['t']+600]
+        self.assertEqual(len(first10), 2)                                 # a 10m candle is two 5m candles
+        self.assertEqual(ten[-3]['h'], max(c['h'] for c in first10))
+        self.assertEqual(ten[-3]['o'], first10[0]['o'])
+
+    def test_drawings_and_guide(self):
+        link = self.link()
+        r = link.drawings('NIFTY', '5m', now=NOW)
+        self.assertTrue(r['ok'])
+        self.assertEqual((r['status'], r['tf'], r['kind']), ('READ', '5m', 'index'))
+        self.assertIn('summary', r['guide'])
+        self.assertEqual(r['last_completed']['back'], 0)
+        self.assertTrue(link.drawings('NIFTY', '10m', now=NOW)['ok'])
+        with self.assertRaises(ValueError):
+            link.drawings('NIFTY', '30s', now=NOW)
 
     def test_answers_are_cached(self):
         b = Real()
@@ -92,6 +110,12 @@ class ChartLinkTests(unittest.TestCase):
         self.assertEqual(r.status_code, 200)
         svc.chart_link.levels.assert_called_with('NIFTY', '30')
         self.assertEqual(client.get('/api/v1/chart-link/candles/NIFTY?tf=2m').status_code, 400)
+        svc.chart_link.drawings.return_value = dict(ok=True, status='READ', drawings=[], guide=None)
+        r = client.get('/api/v1/chart-link/drawings/NIFTY?tf=10m&count=300')
+        self.assertEqual(r.status_code, 200)
+        svc.chart_link.drawings.assert_called_with('NIFTY', '10m', '300')
+        self.assertEqual(client.get('/api/v1/chart-link/drawings/NIFTY', environ_base={'REMOTE_ADDR': '10.0.0.2'}).status_code, 403)
+        self.assertEqual(client.post('/api/v1/chart-link/drawings/NIFTY').status_code, 405)
         self.assertEqual(client.post('/api/v1/chart-link/levels/NIFTY').status_code, 405)
         r = client.get('/api/v1/chart-link/levels/NIFTY', environ_base={'REMOTE_ADDR': '192.168.1.5'})
         self.assertEqual(r.status_code, 403)
