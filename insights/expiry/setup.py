@@ -29,11 +29,16 @@ HOLD_DAYS = .1                                                 # Intraday: a ten
 NOT_PROVEN = ('Watch-only. The score is a checklist total, not a win probability. Back-tested on NIFTY weekly ATM options, '
               'price-action part only (Dhan keeps no history of futures OI or the full chain): Jan 2024 to Nov 2025, 621 trades, '
               '16.7% won, -7.9% of the premium per trade after costs; Dec 2025 to Dec 2026 (read once), 341 trades, 18.5% won, '
-              '-6.6%. Use the card as a checklist, not as a signal to trade blindly; the live record under Performance follows '
-              'every BUY card.')
+              '-6.6%. Since 18 Dec 2026 no option is bought on expiry day; on the same back-test (option candles saved now) '
+              'that took it from -7.1% to -5.0% per trade and from -5.8% to -3.4%, still a loss. Use the card as a checklist, '
+              'not as a signal to trade blindly; the live record under Performance follows every BUY card.')
 EXPIRY_DAY_NOTE = ('Expiry day: on past NIFTY expiry days these entries lost about 19% of the premium per trade (both test '
                    'periods) as time decay and gamma work against option buyers. The trap check removed about half of them '
-                   '(those averaged -22% and -19%); the rest still lost about 16% per trade.')
+                   '(those averaged -22% and -19%); the rest still lost about 16% per trade, so no new option buy is made today.')
+# Approved by the user on 18 Dec 2026 after the trap back-test (insights/expiry/trap_study.py): on the day an underlying
+# has an expiry, no new option buy at all, whichever expiry is picked.
+EXPIRY_DAY_GATE = ('Expiry day: no new option buys today, on any expiry. In the back-test, even with every trap filtered out, '
+                   'NIFTY options bought on expiry day lost about 16% of the premium per trade')
 
 
 def clamp(x, lo=0., hi=1.):
@@ -415,7 +420,9 @@ def decide(name, kind, P, fut, ch, radar, trap, div_rows, data, ctx):
     conflict_text = (f"Higher timeframe ({P['htf']:+d}) and execution timeframe ({P['exec']:+d}) point opposite ways"
                      if P.get('conflict') else None)
     days = ctx.get('days_left')
-    if days is not None and days < 1 and kind != 'commodity' and now.time() >= dtime(14, 30):
+    if ctx.get('expiry_day'):                       # the underlying has an expiry today
+        common.append(EXPIRY_DAY_GATE)
+    elif days is not None and days < 1 and kind != 'commodity' and now.time() >= dtime(14, 30):
         common.append('Expiry day after 14:30: gamma and time decay are extreme; no new option buys')
     if not ctx.get('live'):
         common.append('The market is closed: levels are for review, re-check after the open')
@@ -475,8 +482,8 @@ def decide(name, kind, P, fut, ch, radar, trap, div_rows, data, ctx):
                       gamma_iv=_giv_text(ch)),
         traps=trap_text,
         expiry_traps=dict(enforced=bool(ctx.get('expiry_day')), items=xt, shown_only=list(TR.SHOWN_ONLY),
-                          note=('Expiry day: a trap on the card\'s side turns it to NO TRADE.' if ctx.get('expiry_day') else
-                                'Shown for review; enforced on expiry day only.')),
+                          note=('Expiry day: no new option buys today; a trap on the card\'s side is listed with the reasons.'
+                                if ctx.get('expiry_day') else 'Shown for review; on expiry day no new option buy is made at all.')),
         invalidation=dict(underlying=inval_u, premium=lv['stop'] if lv else None,
                           conditions=_cancel(best, P, lv, ctx)),
         reasons=reasons if signal != 'NO TRADE' else (gates or [f"Score {sc} is below 75"])+reasons[:3],

@@ -217,7 +217,8 @@ function TrapStudy({t}){
     <div className="table-wrap"><table className="ta-table"><thead><tr><th>Rule</th><th>NIFTY earlier</th><th>NIFTY later</th><th>Shares earlier</th><th>Shares later</th></tr></thead>
       <tbody>{t.rows.map(r=><tr key={r.rule}><td>{r.rule}</td>{['nifty_earlier','nifty_later','shares_earlier','shares_later'].map(k=>
         <td key={k} className={r[k]?.n>=30?tone(-(r[k].diff||0)):'muted'} title={r[k]?.verdict||''}>{tcell(r[k])}</td>)}</tr>)}</tbody></table></div>
-    {['EARLIER','LATER'].map(k=>rp[k]?.without&&<p key={k} className="small">Study variant on {k==='EARLIER'?'the earlier period':'the later year (read once before)'}: expiry days {rp[k].expiry_days_without.trades} trades, {sg(rp[k].expiry_days_without.expectancy)}% per trade without the trap gate; {rp[k].expiry_days_with.trades} trades, {sg(rp[k].expiry_days_with.expectancy)}% with it. The {rp[k].removed.n} trades it removed averaged {sg(rp[k].removed.mean_pct)}%.</p>)}
+    {['EARLIER','LATER'].map(k=>rp[k]?.without&&<p key={k} className="small">Study variant on {k==='EARLIER'?'the earlier period':'the later year (read once before)'}: expiry days {rp[k].expiry_days_without.trades} trades, {sg(rp[k].expiry_days_without.expectancy)}% per trade without the trap gate; {rp[k].expiry_days_with.trades} trades, {sg(rp[k].expiry_days_with.expectancy)}% with it. The {rp[k].removed.n} trades it removed averaged {sg(rp[k].removed.mean_pct)}%.
+      {rp[k].no_expiry_day_buys&&<> With no option buys on expiry day (the rule now in force): {rp[k].no_expiry_day_buys.trades} trades, {sg(rp[k].no_expiry_day_buys.expectancy)}% per trade (all days {sg(rp[k].without.expectancy)}%), {rs(rp[k].no_expiry_day_buys.net_rupees_1lot)} on 1 lot.</>}</p>)}
     {(t.verdicts||[]).map((v,i)=><p key={i} className="small ta-tested-warn">{v}</p>)}
     {t.note&&<p className="small muted">{t.note}</p>}
   </>;

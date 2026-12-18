@@ -43,8 +43,10 @@ RESULTS (run on 18 December 2026, 41 minutes, saved in traps.json; shown under E
   be tested.
   Replay of the expiry study's choice (cut 60 with a trigger) on expiry days: EARLIER 88 trades at -19.59% per trade
   without the gate, 40 at -15.78% with it (the 53 removed averaged -21.81%, 1 won); LATER 53 at -18.51%, 25 at -16.69%
-  with it (31 removed, -18.8%, 2 won). The gate removes the worst entries, but buying options on expiry day still lost,
-  so the tool stays watch-only.
+  with it (31 removed, -18.8%, 2 won). The gate removes the worst entries, but buying options on expiry day still lost.
+  So, approved by the user on 18 Dec 2026, no new option is bought on expiry day at all (setup.EXPIRY_DAY_GATE): the
+  study's choice then made -5.01% per trade on EARLIER (532 trades, was -7.08%) and -3.44% on LATER (284, was -5.81%),
+  on the option candles saved now. Still a loss: the tool stays watch-only.
 
     python -m insights.expiry.trap_study
 """
@@ -272,12 +274,16 @@ def replay(name, rows):
     new = S.play(gated, v, STATE['ce_by'], STATE['pe_by'])
     kept = {t['t'] for t in new}
     gone = [t for t in base if t['t'] not in kept and t['expiry_day']]
+    # The rule approved on 18 Dec 2026: no new option buy at all on expiry day.
+    no_expiry = S.play([dict(c, gates=list(c['gates'])+['Expiry day']) if c['expiry_day'] else c for c in cands], v,
+                       STATE['ce_by'], STATE['pe_by'])
 
     def short(tr):
         s = S.stats(tr, period, v)
         return {k: s.get(k) for k in ('trades', 'win_rate', 'profit_factor', 'expectancy', 'net_rupees_1lot')}
     return dict(variant=v, shown_only=list(TR.SHOWN_ONLY), without=short(base), with_gate=short(new),
                 expiry_days_without=short([t for t in base if t['expiry_day']]), expiry_days_with=short([t for t in new if t['expiry_day']]),
+                no_expiry_day_buys=dict(short(no_expiry), max_dd=S.stats(no_expiry, period, v).get('max_dd')),
                 removed=dict(n=len(gone), mean_pct=round(float(np.mean([t['pct'] for t in gone])), 2) if gone else None,
                              won=sum(t['net'] > 0 for t in gone)))
 

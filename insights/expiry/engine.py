@@ -293,14 +293,14 @@ class ExpiryEngine:
             lot = self._lot(item, kind, leg.get('sid'), expiry, atm_row['strike'], 'CE', fixed_lot)
         ctx = dict(now=now, spot=spot and round(spot, 2), opt_spot=opt_under, basis=basis, expiry=expiry, years=years, lot=lot,
                    exchange=exchange, live=live, days_left=years*365, kind=kind, expiry_traps=xtraps,
-                   expiry_day=expiry == now.date().isoformat())
+                   expiry_day=bool(exps) and exps[0] == now.date().isoformat())     # the underlying expires today
         card = SU.decide(disp, kind, P, fut, ch, radar, trap, div_rows, data, ctx)
         if card.get('option', {}).get('strike') is not None and card['option'].get('strike') != (atm_row or {}).get('strike'):
             o = card['option']
             card['option']['lot'] = self._lot(item, kind, o.get('security_id'), expiry, o['strike'], o['type'], fixed_lot) or lot
         if not lot:
             notes.append('The lot size could not be read yet; rupees per lot use 1 unit until the contract list loads.')
-        if expiry == now.date().isoformat() and kind != 'commodity':
+        if ctx['expiry_day']:
             notes.append(SU.EXPIRY_DAY_NOTE)
         out = dict(ok=True, name=disp, kind=kind, exchange=exchange, expiry=expiry, expiries=exps[:8], built=now.isoformat(timespec='seconds'),
                    market='LIVE' if live else 'CLOSED', spot=ctx['spot'], option_underlying=opt_under and round(opt_under, 2),

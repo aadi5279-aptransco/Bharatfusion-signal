@@ -106,6 +106,7 @@ echo The Expiry tool is watch-only: its back-test on NIFTY options lost after co
 echo On expiry day the card checks for traps: fake breaks of last week's, yesterday's and the opening range's high/low, stop hunts at the OI walls,
 echo a collapsing straddle, a whipsaw, a new high/low on weaker volume and a volume spike that was not followed. A trap on the card's side means NO TRADE.
 echo Back-test: the check removed about half of past expiry-day entries ^(they averaged -22%% and -19%%^), but the rest still lost about 16%% per trade.
+echo So the Expiry tool now makes no new option buy on expiry day, on any expiry: the back-test went from -7.1%% to -5.0%% per trade, still a loss.
 echo An unfollowed volume spike did not help in the back-test, so it is shown but never blocks.
 echo Last week's high/low on the Expiry tool now come from last week ^(before, from the week before^), and weeks with a holiday end on their last session.
 echo The AI Chart Reader on this PC can read candle dates and period levels from this app while it runs ^(read-only, this PC only^).

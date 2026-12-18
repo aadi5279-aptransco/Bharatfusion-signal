@@ -321,6 +321,29 @@ class EngineTests(unittest.TestCase):
             self.assertEqual(c['signal'], 'NO TRADE')
             self.assertTrue(any('trap check could not run' in g for g in c['gates']))
 
+    def test_no_option_buy_on_expiry_day_on_any_expiry(self):
+        from unittest import mock
+        from insights.expiry import setup as SU
+
+        class ExpiryToday(Broker):
+            def expiry_list(self, item):
+                return ['2026-12-17', '2026-12-22', '2026-12-29']
+        with tempfile.TemporaryDirectory() as root, mock.patch('insights.expiry.engine.TR.find', return_value=[]):
+            eng = ExpiryEngine(service(root, ExpiryToday()), clock=lambda: NOW)
+            for pick in (None, '2026-12-22'):                                  # today's expiry, and next week's
+                r = eng.analyse('NIFTY', expiry=pick, now=NOW, refresh=True)
+                c = r['card']
+                self.assertEqual(r['expiry'], pick or '2026-12-17')
+                self.assertEqual(c['signal'], 'NO TRADE')
+                self.assertEqual(c['gates'][0], SU.EXPIRY_DAY_GATE)
+                self.assertFalse(c['actionable'])
+                self.assertTrue(c['expiry_traps']['enforced'])
+                self.assertIn(SU.EXPIRY_DAY_NOTE, r['notes'])
+        with tempfile.TemporaryDirectory() as root, mock.patch('insights.expiry.engine.TR.find', return_value=[]):
+            r = ExpiryEngine(service(root), clock=lambda: NOW).analyse('NIFTY', now=NOW)      # next expiry 22 Dec
+            self.assertNotIn(SU.EXPIRY_DAY_GATE, r['card']['gates'])
+            self.assertNotIn(SU.EXPIRY_DAY_NOTE, r['notes'])
+
     def test_closed_market_is_never_a_buy(self):
         with tempfile.TemporaryDirectory() as root:
             later = NOW.replace(hour=19)
