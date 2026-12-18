@@ -64,6 +64,30 @@ def _tested(study, layer, kind):
     return dict(works=bool(v.get('works')), why=v.get('why'), earlier=pick(v.get('earlier')), later=pick(v.get('later')))
 
 
+def higher(tf):
+    """The higher timeframes kept in step with a chart's own: the next two or three a trader reads above it."""
+    if tf == '1D':
+        return ['1W', '1Mo']
+    if tf == '1W':
+        return ['1Mo']
+    if tf == '1Mo':
+        return []
+    m = re.fullmatch(r'(\d+)(m|h)', str(tf or ''))
+    if not m:
+        return []
+    minutes = int(m[1])*(60 if m[2] == 'h' else 1)
+    if minutes < 5:
+        return ['5m', '15m', '1h']
+    if minutes < 15:
+        return ['15m', '1h', '1D']
+    if minutes < 45:
+        return ['1h', '1D']
+    return ['1D', '1W']
+
+
+MTF_LAYERS = ('zones', 'trendlines', 'channels', 'fibonacci')
+
+
 def tf_spec(tf):
     """How a timeframe is read: ('fetch', code) from Dhan, ('built', source code, minutes) from shorter Dhan candles
     counted from each session's open (as NSE charts draw them), ('daily',) or ('period', 'W' or 'M')."""
@@ -237,6 +261,55 @@ class ChartLink:
                         times='candle start, IST, seconds since 1970', as_of=now.isoformat(timespec='seconds'),
                         source='Dhan candles through BharatSignal (read-only)')
         return self._cached(('candles', _norm(symbol), tf, count, now.strftime('%Y%m%d')), TTL['candles'], build)
+
+    # ---------------------------------------------------------------------------------------------------- timeframes
+    def mtf(self, symbol, tf='5m', now=None):
+        """The chart's timeframe and the higher ones (higher()), built at the same moment from the same Dhan data: each
+        one's structure and nearest zones, and the higher ones' zones, lines and Fibonacci with their candle times so
+        they can be drawn on the chart's own candles. `alignment` says whether the trends agree."""
+        now = (now or self.clock()).astimezone(IST)
+        tf_spec(tf)
+
+        def build():
+            frames, trends, now_price = [], {}, None
+            for t in [tf]+higher(tf):
+                try:
+                    d = self.drawings(symbol, t, 400, now)
+                except ValueError as exc:
+                    frames.append(dict(tf=t, status='DATA INSUFFICIENT', reason=str(exc)))
+                    continue
+                if d.get('status') != 'READ':
+                    frames.append(dict(tf=t, status='DATA INSUFFICIENT', reason=d.get('reason') or d.get('error')))
+                    continue
+                st = d.get('structure') or {}
+                trends[t] = st.get('trend', 0)
+                if now_price is None:
+                    now_price = d.get('price')                  # every timeframe is judged against the chart's own price
+                zones = [z for z in d['drawings'] if z['type'] == 'zone']
+                p = now_price if now_price is not None else d.get('price')
+                res = min((z for z in zones if z['boundaries']['low'] > p), key=lambda z: z['boundaries']['low'], default=None)
+                sup = max((z for z in zones if z['boundaries']['high'] < p), key=lambda z: z['boundaries']['high'], default=None)
+                frame = dict(tf=t, status='READ', structure=st, price=d.get('price'), atr=d.get('atr'),
+                             summary=(d.get('guide') or {}).get('summary', [])[:2],
+                             resistance=res and res['boundaries'], support=sup and sup['boundaries'],
+                             alerts=[{k: a.get(k) for k in ('kind', 'dir', 'text', 'layer')} for a in (d.get('alerts') or [])[:3]],
+                             last_completed=d.get('last_completed'))
+                if t != tf:
+                    c = self.candles(symbol, t, 400, now)
+                    frame['times'] = [r['t'] for r in c.get('candles') or []]
+                    frame['drawings'] = [z for z in d['drawings'] if z['layer'] in MTF_LAYERS]
+                frames.append(frame)
+            word = {1: 'up', -1: 'down', 0: 'no trend'}
+            ups = sum(1 for v in trends.values() if v > 0)
+            downs = sum(1 for v in trends.values() if v < 0)
+            agree = bool(trends) and (ups == len(trends) or downs == len(trends))
+            text = ('Timeframes in step: ' + ', '.join(f'{k} {word.get(v, "no trend")}' for k, v in trends.items())
+                    + ('; all agree.' if agree else '; no clear trend on any.' if not ups and not downs else
+                       f'; mixed ({ups} up, {downs} down).')) if trends else 'No timeframe could be read.'
+            return dict(ok=True, symbol=symbol, tf=tf, frames=frames, as_of=now.isoformat(timespec='seconds'),
+                        alignment=dict(trends=trends, ups=ups, downs=downs, agree=agree, text=text),
+                        source='Dhan candles through BharatSignal (read-only); every timeframe built at the same moment')
+        return self._cached(('mtf', _norm(symbol), tf, now.strftime('%Y%m%d%H%M')), TTL['drawings'], build)
 
     # ---------------------------------------------------------------------------------------------------- drawings
     def drawings(self, symbol, tf='5m', count=400, now=None):

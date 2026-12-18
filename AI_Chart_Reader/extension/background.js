@@ -4,6 +4,7 @@
 // chart picture to the engine on this PC. It never clicks, types, reads cookies or touches orders.
 import { loadSettings } from './lib/settings.js';
 import { grayThumb, changedPct, classify, decide, toBase64, fromBase64 } from './lib/frame_diff.js';
+import { fresh, toPage, remember } from './lib/overlay.js';
 
 const VERSION = chrome.runtime.getManifest().version;
 const HEARTBEAT_MS = 15000;
@@ -99,6 +100,39 @@ function buildMeta(msg, x) {
     chart: { ...(msg.chart || {}), region: msg.region, viewport: msg.viewport, image: x.image || null },
     pointer_over_chart: !!msg.pointerOverChart, tab_visible: msg.visibility === 'visible',
   };
+}
+
+// ---------------------------------------------------------------- drawings over the chart (Phase 5)
+// The newest reading of this chart as shapes, turned into page pixels, but only while the screen still matches the
+// picture it was read from (a ticking candle is fine; a scroll, zoom or new candle is not: then nothing is drawn until
+// the new picture has been read).
+async function overlayFor(info, thumb, region, s) {
+  const key = info.parsed?.chart_key;
+  if (!s.showDrawings) return { off: true };
+  if (!key || !region) return null;
+  let p;
+  try { p = await engine(`/api/overlay?chart_key=${encodeURIComponent(key)}`, { timeout: 3000 }); } catch { return null; }
+  if (!p || p.status !== 'READY') return { stale: true, why: p?.reason || 'No drawings yet.' };
+  const saved = info.frameThumbs?.[String(p.frame_id)];
+  const f = fresh(saved ? fromBase64(saved) : null, thumb, s);
+  if (!f.fresh) return { stale: true, why: f.why, frameId: p.frame_id };
+  return toPage(p, region);
+}
+
+// After a picture is sent its reading takes a few seconds: ask again until it is there, then hand it to the page.
+async function followOverlay(tabId, frameId) {
+  for (let i = 0; i < 14; i++) {
+    await sleep(1500);
+    const info = await tabInfo(tabId);
+    if (!info.thumb || !info.region) return;
+    if (info.lastFrame?.id !== frameId) return;                 // a newer picture took over
+    const s = await loadSettings();
+    const o = await overlayFor(info, fromBase64(info.thumb), info.region, s);
+    if (o && !o.stale && o.frameId === frameId) {
+      try { await toContent(tabId, { type: 'cr:overlay', overlay: o }); } catch { /* page gone */ }
+      return;
+    }
+  }
 }
 
 // ---------------------------------------------------------------- toolbar badge
@@ -203,6 +237,7 @@ async function handleTick(msg, sender) {
   info.lastCaptureAt = now;
   info.change = { level, pct, why: verdict.why };
   info.image = { w, h };
+  info.region = msg.region;
 
   const result = { ...base, state: 'capturing', note: 'Watching the chart.', change: info.change, sent: false };
   if (verdict.send) {
@@ -219,6 +254,7 @@ async function handleTick(msg, sender) {
       info.engineError = null;
       info.parsed = saved.parsed;
       info.lastFrame = { id: saved.frame_id, archived: saved.archived, why: saved.why, at: saved.received_at };
+      info.frameThumbs = remember(info.frameThumbs, saved.frame_id, info.thumb);
       result.sent = true;
     } catch (e) {
       info.engineError = String(e.message || e);
@@ -228,7 +264,10 @@ async function handleTick(msg, sender) {
   } else if (!info.preview) {
     info.preview = await preview(canvas);
   }
-  return finish(tabId, info, result, s);
+  result.overlay = await overlayFor(info, thumb, msg.region, s);
+  const out = await finish(tabId, info, result, s);
+  if (result.sent && s.showDrawings) followOverlay(tabId, info.lastFrame.id).catch(() => {});
+  return out;
 }
 
 // ---------------------------------------------------------------- commands from the popup and shortcuts
@@ -258,10 +297,10 @@ async function start(tabId) {
   m[tabId] = { since: Date.now() };
   await setMonitored(m);
   const info = await tabInfo(tabId);
-  for (const k of ['thumb', 'signature', 'lastSentAt', 'preview', 'lastFrame']) delete info[k];
+  for (const k of ['thumb', 'signature', 'lastSentAt', 'preview', 'lastFrame', 'frameThumbs', 'region']) delete info[k];
   await saveTabInfo(tabId, info);
   const s = await loadSettings();
-  await toContent(tabId, { type: 'cr:monitor', on: true, captureSec: s.captureSec, showOutline: s.showOutline });
+  await toContent(tabId, { type: 'cr:monitor', on: true, captureSec: s.captureSec, showOutline: s.showOutline, showDrawings: s.showDrawings });
   const res = await toContent(tabId, { type: 'cr:tick-now', reason: 'start' });
   return { ok: true, result: res };
 }
@@ -334,7 +373,7 @@ async function popupStatus(tabId) {
   if (engineInfo.ok && key) {
     try { reading = (await engine(`/api/readings/latest?short=1&chart_key=${encodeURIComponent(key)}`, { timeout: 2500 })).reading; } catch { reading = null; }
   }
-  const { thumb, signature: _sig, ...shown } = info;
+  const { thumb, signature: _sig, frameThumbs: _ft, ...shown } = info;
   return {
     ok: true, tabId, monitoring: !!monitored[tabId], info: shown, page, engine: engineInfo, parsed, settings: s,
     reading,
@@ -354,7 +393,13 @@ const HANDLERS = {
     const on = !!(await getMonitored())[sender.tab.id];
     const s = await loadSettings();
     if (on) await setBadge(sender.tab.id, 'capturing');
-    return { monitoring: on, captureSec: s.captureSec, showOutline: s.showOutline };
+    return { monitoring: on, captureSec: s.captureSec, showOutline: s.showOutline, showDrawings: s.showDrawings };
+  },
+  'content:open-viewer': async (m, sender) => {
+    if (!fromContent(sender)) return { ok: false };
+    const s = await loadSettings();
+    await chrome.tabs.create({ url: `${s.serverUrl}/` });
+    return { ok: true };
   },
   'popup:status': (m, sender) => fromExtensionPage(sender) ? popupStatus(m.tabId) : { ok: false },
   'popup:start': (m, sender) => fromExtensionPage(sender) ? start(m.tabId) : { ok: false },
@@ -398,7 +443,7 @@ chrome.tabs.onUpdated.addListener(async (tabId, change) => {
   if (change.status !== 'complete' || !(await getMonitored())[tabId]) return;
   if (await contentReady(tabId)) {
     const s = await loadSettings();
-    try { await toContent(tabId, { type: 'cr:monitor', on: true, captureSec: s.captureSec, showOutline: s.showOutline }); } catch { /* page busy */ }
+    try { await toContent(tabId, { type: 'cr:monitor', on: true, captureSec: s.captureSec, showOutline: s.showOutline, showDrawings: s.showDrawings }); } catch { /* page busy */ }
   } else {
     const info = await tabInfo(tabId);
     info.state = 'needs-permission';

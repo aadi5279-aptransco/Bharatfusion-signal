@@ -92,6 +92,9 @@ echo If a chart's scale labels cannot be read, press "Calibrate price scale" on 
 echo Version 0.5.0: zones, trendlines, channels, a pitchfork, Fibonacci, chart patterns and harmonics with a Guide card
 echo ^(what to watch on the next closes^) and breakout, retest and failed-breakout alerts, for any minute or hour chart,
 echo 1D, 1W and 1Mo, with SHOW/HIDE per layer on the captures page. Each alert shows its back-test result after costs.
+echo Version 0.6.0 draws them on your broker's chart itself, with a small SHOW/HIDE bar above the chart and the higher
+echo timeframes in grey. They are hidden in every picture, never take a click, and disappear while the chart moves
+echo until the new picture is read. Turn this off in the extension's Settings if you only want the captures page.
 echo Press Reload on the AI Chart Reader card in chrome://extensions after this setup. No buy or sell signals.
 (<nul set /p="%CD%\extension")| clip
 echo.

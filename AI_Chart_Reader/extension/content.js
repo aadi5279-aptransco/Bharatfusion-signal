@@ -276,7 +276,7 @@
 
   // ---------------------------------------------------------------- overlay (never blocks the chart; hidden for captures)
 
-  let overlayHost = null, box = null, tag = null;
+  let overlayHost = null, box = null, tag = null, canvas = null, bar = null;
   let outlineOn = false, flashUntil = 0, lastRegion = null, lastState = null;
   function ensureOverlay() {
     if (overlayHost && overlayHost.isConnected) return;
@@ -288,10 +288,18 @@
     style.textContent = `.box{position:fixed;border:2px dashed #22c55e;border-radius:4px;pointer-events:none;box-sizing:border-box;display:none}
       .box.flash{border:3px solid #22c55e;box-shadow:0 0 0 9999px rgba(2,6,12,.35)}
       .box.paused{border-color:#64748b}.box.problem{border-color:#ef4444}
-      .tag{position:fixed;display:none;font:600 11px/18px "Segoe UI",system-ui,sans-serif;background:rgba(11,15,20,.92);color:#d7dee8;padding:0 7px;border-radius:4px;pointer-events:none;white-space:nowrap;max-width:60vw;overflow:hidden;text-overflow:ellipsis}`;
+      .tag{position:fixed;display:none;font:600 11px/18px "Segoe UI",system-ui,sans-serif;background:rgba(11,15,20,.92);color:#d7dee8;padding:0 7px;border-radius:4px;pointer-events:none;white-space:nowrap;max-width:60vw;overflow:hidden;text-overflow:ellipsis}
+      .draw{position:fixed;display:none;pointer-events:none}
+      .bar{position:fixed;display:none;pointer-events:auto;font:600 10px/18px "Segoe UI",system-ui,sans-serif;background:rgba(11,15,20,.9);border:1px solid #1f2a37;border-radius:6px;padding:1px 2px;white-space:nowrap;color:#d7dee8}
+      .bar button{font:inherit;color:#d7dee8;background:transparent;border:0;border-radius:4px;padding:0 5px;cursor:pointer}
+      .bar button:hover{background:#1f2a37}.bar button.off{color:#64748b;text-decoration:line-through}
+      .bar .state{color:#fcd34d;padding:0 5px}`;
     box = document.createElement('div'); box.className = 'box';
     tag = document.createElement('div'); tag.className = 'tag';
-    root.append(style, box, tag);
+    canvas = document.createElement('canvas'); canvas.className = 'draw';
+    bar = document.createElement('div'); bar.className = 'bar';
+    bar.setAttribute('data-ai-chart-reader', 'drawings-toolbar');
+    root.append(style, box, tag, canvas, bar);
     document.documentElement.appendChild(overlayHost);
   }
   function drawOverlay() {
@@ -300,14 +308,134 @@
     const r = lastRegion;
     const show = !!r && (outlineOn || flashing);
     box.style.display = tag.style.display = show ? 'block' : 'none';
-    if (!show) return;
+    if (!show) { paintDrawings(); return; }
     Object.assign(box.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px` });
     box.className = `box${flashing ? ' flash' : ''}${lastState === 'paused' ? ' paused' : ''}${['error', 'needs-permission'].includes(lastState) ? ' problem' : ''}`;
     tag.style.left = `${r.x + 6}px`;
     tag.style.top = `${r.y >= 22 ? r.y - 21 : r.y + 4}px`;
     tag.textContent = tagText;
+    paintDrawings();
   }
   let tagText = 'AI Chart Reader';
+
+  // ---------------------------------------------------------------- drawings over the chart (Phase 5)
+  // Shapes from the engine in page pixels of the chart area (background.js turns them so). They are drawn only while
+  // the chart on screen still matches the picture they were read from: a scroll, zoom or drag of the chart hides them
+  // until the next picture has been read. The canvas never takes a click; only the small toolbar does, and its clicks
+  // never reach the page.
+  const LAYER_NAMES = { levels: 'Levels', zones: 'Zones', trendlines: 'Lines', channels: 'Channels', pitchfork: 'Fork',
+    fibonacci: 'Fib', patterns: 'Patterns', harmonics: 'Harmonics', htf: 'Higher TF' };
+  let drawingsOn = true, drawingsShown = true, overlayData = null, stale = false, staleWhy = '';
+  const hiddenLayers = new Set();
+  chrome.storage.local.get('overlayLayers').then(({ overlayLayers = [] }) => {
+    for (const k of overlayLayers) hiddenLayers.add(k);
+    paintDrawings();
+  }).catch(() => {});
+  const saveLayers = () => chrome.storage.local.set({ overlayLayers: [...hiddenLayers] }).catch(() => {});
+
+  function applyOverlay(o) {
+    if (!o) return;
+    if (o.off) { drawingsOn = false; overlayData = null; stale = false; paintDrawings(); return; }
+    drawingsOn = true;
+    if (o.stale) { stale = true; staleWhy = o.why || 'updating'; } else { overlayData = o; stale = false; staleWhy = ''; }
+    paintDrawings();
+  }
+
+  function label(g, text, x, y, colour) {
+    const w = g.measureText(text).width + 6;
+    g.fillStyle = 'rgba(11,15,20,.78)'; g.fillRect(x, y - 7, w, 14);
+    g.fillStyle = colour; g.fillText(text, x + 3, y);
+  }
+
+  function paintDrawings() {
+    if (!canvas) return;
+    const r = lastRegion, o = overlayData;
+    const fits = !!(r && o && o.size && Math.abs(o.size.w - r.w) <= 2 && Math.abs(o.size.h - r.h) <= 2);
+    const show = drawingsOn && drawingsShown && fits && !stale && document.visibilityState === 'visible';
+    canvas.style.display = show ? 'block' : 'none';
+    paintBar(!!(r && drawingsOn && (o || stale)));
+    if (!show) return;
+    const dpr = devicePixelRatio || 1;
+    Object.assign(canvas.style, { left: `${r.x}px`, top: `${r.y}px`, width: `${r.w}px`, height: `${r.h}px` });
+    canvas.width = Math.max(1, Math.round(r.w * dpr)); canvas.height = Math.max(1, Math.round(r.h * dpr));
+    const g = canvas.getContext('2d');
+    g.setTransform(dpr, 0, 0, dpr, 0, 0);
+    g.clearRect(0, 0, r.w, r.h);
+    g.font = '10px "Segoe UI", system-ui, sans-serif'; g.textBaseline = 'middle';
+    for (const s of o.shapes) {
+      if (hiddenLayers.has(s.layer)) continue;
+      g.strokeStyle = s.color; g.lineWidth = s.layer === 'htf' ? 2 : 1.4; g.setLineDash(s.dash || []);
+      if (s.type === 'rect') {
+        g.fillStyle = s.fill; g.fillRect(s.x, s.y, s.w, s.h); g.strokeRect(s.x, s.y, s.w, s.h);
+        g.setLineDash([]);
+        if (s.label) label(g, s.label, s.x + 4, s.y + s.h / 2, s.color);
+      } else if (s.type === 'seg') {
+        g.beginPath(); g.moveTo(s.x1, s.y1); g.lineTo(s.x2, s.y2); g.stroke(); g.setLineDash([]);
+        if (s.label) label(g, s.label, Math.max(0, Math.min(s.x2, r.w) - g.measureText(s.label).width - 10), s.y2 - 8, s.color);
+      } else if (s.type === 'poly' && s.points.length > 1) {
+        g.beginPath(); g.moveTo(s.points[0].x, s.points[0].y);
+        for (const q of s.points.slice(1)) g.lineTo(q.x, q.y);
+        g.stroke(); g.setLineDash([]);
+        for (const q of s.points) if (q.label) label(g, q.label, q.x - 5, q.y - 10, s.color);
+        const e = s.points[s.points.length - 1];
+        if (s.label) label(g, s.label, Math.max(0, Math.min(e.x, r.w) - g.measureText(s.label).width - 10), e.y - 8, s.color);
+      }
+    }
+  }
+
+  function button(text, title, off, onPress) {
+    const b = document.createElement('button');
+    b.type = 'button'; b.textContent = text; b.title = title;
+    if (off) b.className = 'off';
+    b.addEventListener('pointerdown', e => { e.stopPropagation(); }, true);
+    b.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); onPress(); });
+    return b;
+  }
+
+  function paintBar(on) {
+    if (!bar) return;
+    bar.style.display = on ? 'block' : 'none';
+    if (!on) return;
+    const r = lastRegion, o = overlayData;
+    bar.replaceChildren();
+    if (stale) { const st = document.createElement('span'); st.className = 'state'; st.textContent = 'updating…'; bar.append(st); }
+    for (const [id, name] of Object.entries(LAYER_NAMES)) {
+      const n = (o?.counts || {})[id] || 0;
+      if (!n) continue;
+      bar.append(button(`${name} ${n}`, `${hiddenLayers.has(id) ? 'Show' : 'Hide'} ${name}`, hiddenLayers.has(id), () => {
+        if (hiddenLayers.has(id)) hiddenLayers.delete(id); else hiddenLayers.add(id);
+        saveLayers(); paintDrawings();
+      }));
+    }
+    bar.append(button('⚙', 'Open the captures page: calibration, the full guide and every drawing', false,
+      () => { chrome.runtime.sendMessage({ type: 'content:open-viewer' }).catch(() => {}); }));
+    // The on/off switch is always last, at the chart's right edge.
+    bar.append(button(drawingsShown ? 'AI ◉' : 'AI ○', drawingsShown ? 'Hide all drawings' : 'Show the drawings', !drawingsShown,
+      () => { drawingsShown = !drawingsShown; paintDrawings(); }));
+    bar.title = [stale ? `Hidden: ${staleWhy}.` : null, o?.alignment, ...(o?.guide || []), o?.tested].filter(Boolean).join('\n');
+    bar.style.left = 'auto';
+    bar.style.right = `${Math.max(0, innerWidth - (r.x + r.w)) + 4}px`;
+    bar.style.top = `${r.y >= 26 ? r.y - 24 : r.y + 4}px`;
+  }
+
+  // The user moving the chart (wheel, drag, keys, page scroll or resize) makes the drawings wrong until the next picture.
+  let downAt = null;
+  const ours = e => !!overlayHost && typeof e.composedPath === 'function' && e.composedPath().includes(overlayHost);
+  const insideChart = (x, y) => !!lastRegion && x >= lastRegion.x && y >= lastRegion.y && x <= lastRegion.x + lastRegion.w && y <= lastRegion.y + lastRegion.h;
+  function moved(why) {
+    if (!overlayData || stale) return;
+    stale = true; staleWhy = why;
+    paintDrawings();
+    if (monitoring) { clearTimeout(window.__aiCrMoved); window.__aiCrMoved = setTimeout(() => tick('meta'), 900); }
+  }
+  addEventListener('wheel', e => { if (!ours(e) && insideChart(e.clientX, e.clientY)) moved('the chart was scrolled or zoomed'); }, { passive: true, capture: true });
+  addEventListener('pointerdown', e => { downAt = !ours(e) && insideChart(e.clientX, e.clientY) ? { x: e.clientX, y: e.clientY } : null; }, { passive: true, capture: true });
+  addEventListener('pointerup', e => {
+    if (downAt && Math.abs(e.clientX - downAt.x) + Math.abs(e.clientY - downAt.y) > 4) moved('the chart was dragged');
+    downAt = null;
+  }, { passive: true, capture: true });
+  addEventListener('keydown', e => { if (/^(Arrow|Page|Home|End)|^[+\-=]$/.test(e.key) && !ours(e)) moved('the chart may have moved'); }, { passive: true, capture: true });
+  addEventListener('scroll', () => moved('the page scrolled'), { passive: true, capture: true });
   const setOverlayVisible = on => { if (overlayHost) overlayHost.style.visibility = on ? 'visible' : 'hidden'; };
   const repaint = () => Promise.race([
     new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))),
@@ -359,6 +487,7 @@
       finally { setOverlayVisible(true); }
       if (res && res.monitoring === false && reason !== 'manual') setMonitoring(false);
       lastState = res?.state || null;
+      if (res && 'overlay' in res) applyOverlay(res.overlay);
       tagText = res?.state === 'capturing' ? `AI Chart Reader · watching${scan.chart?.library ? ` · ${scan.chart.library}` : ''}`
         : `AI Chart Reader · ${res?.state || 'idle'}`;
       drawOverlay();
@@ -374,7 +503,10 @@
   document.addEventListener('visibilitychange', () => {
     if (monitoring) tick(document.visibilityState === 'visible' ? 'visible' : 'hidden');
   });
-  window.addEventListener('resize', () => { if (monitoring) { clearTimeout(window.__aiCrResize); window.__aiCrResize = setTimeout(() => tick('meta'), 800); } });
+  window.addEventListener('resize', () => {
+    moved('the window was resized');
+    if (monitoring) { clearTimeout(window.__aiCrResize); window.__aiCrResize = setTimeout(() => tick('meta'), 800); }
+  });
 
   // ---------------------------------------------------------------- drag to select the chart by hand
 
@@ -439,7 +571,12 @@
     switch (msg.type) {
       case 'cr:ping': sendResponse({ ok: true, top: true }); return false;
       case 'cr:describe': return reply(scanPage().then(s => ({ ...s, monitoring })));
-      case 'cr:monitor': setMonitoring(msg.on, msg.captureSec, msg.showOutline); lastSig = monitoring ? quickSignature() : ''; sendResponse({ ok: true }); return false;
+      case 'cr:monitor':
+        drawingsOn = msg.showDrawings !== false;
+        setMonitoring(msg.on, msg.captureSec, msg.showOutline); lastSig = monitoring ? quickSignature() : '';
+        if (!monitoring) { overlayData = null; stale = false; paintDrawings(); }
+        sendResponse({ ok: true }); return false;
+      case 'cr:overlay': applyOverlay(msg.overlay); sendResponse({ ok: true }); return false;
       case 'cr:tick-now': return reply(tick(msg.reason || 'manual'));
       case 'cr:highlight': return reply(flash());
       case 'cr:select-region':
@@ -457,6 +594,6 @@
   });
 
   chrome.runtime.sendMessage({ type: 'content:hello' }).then(r => {
-    if (r?.monitoring) { setMonitoring(true, r.captureSec, r.showOutline); lastSig = quickSignature(); tick('reload'); }
+    if (r?.monitoring) { drawingsOn = r.showDrawings !== false; setMonitoring(true, r.captureSec, r.showOutline); lastSig = quickSignature(); tick('reload'); }
   }).catch(() => { /* extension reloading */ });
 })();

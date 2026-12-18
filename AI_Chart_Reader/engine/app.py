@@ -170,6 +170,15 @@ def create_app(root=None, *, store=None, local_clients=LOCAL_CLIENTS, exit_token
             return _error('No reading for this chart yet.', 404)
         return {'ok': True, 'reading': app.state.store.summary(got) if short else got}
 
+    @app.get('/api/overlay')
+    def overlay(chart_key: str):
+        # What the extension draws over the broker's chart: the newest reading of this chart as shapes in picture pixels.
+        got = app.state.store.latest_reading(chart_key[:120])
+        if not got:
+            return {'ok': True, 'status': 'NOTHING TO DRAW', 'reason': 'No reading for this chart yet.', 'shapes': [], 'counts': {}}
+        from . import overlay as OV
+        return OV.payload(got)
+
     @app.get('/api/calibration')
     def get_calibration(chart_key: str):
         rec = app.state.store.calibration(chart_key[:120])

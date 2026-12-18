@@ -113,7 +113,8 @@ echo The AI Chart Reader on this PC can read candle dates and period levels from
 echo It also gets zones, trendlines, channels, a pitchfork, Fibonacci and a guide of what to watch, on any minute or hour
 echo timeframe ^(1m to 12h, built from Dhan's candles^), 1D, 1W and 1Mo, plus chart patterns and harmonics ^(Gartley, Bat,
 echo Butterfly, Crab, AB=CD^) and breakout, retest and failed-breakout alerts on candle closes. Each alert shows what
-echo that kind of alert did in the back-test after costs ^(insights\drawing_study.py^).
+echo that kind of alert did in the back-test after costs ^(insights\drawing_study.py^). It also builds the higher
+echo timeframes ^(for a 5m chart: 15m, 1h and 1D^) at the same moment and says whether their trends agree.
 echo The Scanner now reloads the F^&O shares' daily candles by itself once each trading day after 15:45.
 echo Paper trades are kept in %USERPROFILE%\.bharatsignal-insights\technical\paper_options.json and survive this setup.
 echo.

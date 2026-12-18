@@ -143,6 +143,9 @@ function renderGuide(r, engineOk) {
   $('guideTf').textContent = `${g.tf} · ${g.drawn} drawn`;
   $('guideTf').title = counts;
   for (const s of g.summary || []) { const li = document.createElement('li'); li.textContent = s; list.append(li); }
+  if (r.mtf && r.mtf.text) {
+    const li = document.createElement('li'); li.className = r.mtf.agree ? 'up' : ''; li.textContent = r.mtf.text; list.append(li);
+  }
   for (const w of g.watch || []) {
     const li = document.createElement('li'); li.className = w.side === 'above' ? 'up' : 'down';
     li.textContent = `${w.side === 'above' ? '▲' : '▼'} ${w.text}`; watch.append(li);

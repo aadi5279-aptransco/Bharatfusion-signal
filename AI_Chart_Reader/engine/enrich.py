@@ -11,6 +11,7 @@ drawings     zones, trendlines, channels, a pitchfork and Fibonacci from the app
 from __future__ import annotations
 
 import re
+from bisect import bisect_right
 from datetime import datetime
 
 from . import config
@@ -165,6 +166,107 @@ def place_drawings(got, cmap, placer, pane):
     return out
 
 
+HTF_FIB = ('0%', '38.2%', '50%', '61.8%', '78.6%', '100%')
+
+
+def place_htf(frame, cmap, pane, matched):
+    """A higher timeframe's zones, lines and Fibonacci on this chart. Zones and Fibonacci go by price. A line is measured
+    in the higher timeframe's candles, so each of this chart's candles is placed at the fraction of the higher candle it
+    falls in (a daily line moves once a day); its value there is drawn as a polyline through this chart's candles."""
+    x_left, top, x_right, bottom = pane
+    times = frame.get('times') or []
+    sec = tf_seconds(frame.get('tf')) or 60
+    daily = sec >= 86400
+    idx = {t: k for k, t in enumerate(times)}
+    k_last = idx.get((frame.get('last_completed') or {}).get('t'))
+    slots = cmap.slots if matched else []
+    first_t = slots[0]['t'] if slots else None
+
+    def kk(t):
+        j = bisect_right(times, t) - 1
+        if j < 0:
+            return None
+        return j if daily else j + min(max((t - times[j]) / sec, 0.0), 0.999)
+
+    def kp(pt):
+        k = idx.get(pt.get('t'))
+        if k is None and k_last is not None:
+            k = k_last - int(pt.get('back') or 0)
+        return k
+
+    def x_start(pt):
+        if not slots or pt.get('t') is None or pt['t'] <= first_t:
+            return x_left
+        hit = next((r for r in slots if r['t'] >= pt['t']), None)
+        return hit['x'] if hit else None
+
+    out = []
+    for d in frame.get('drawings') or []:
+        d = {**d, 'htf': frame.get('tf'), 'draw': None, 'visible': False}
+        kind = d.get('type')
+        if kind == 'zone':
+            b = d['boundaries']
+            y1, y2 = cmap.y(b['high']), cmap.y(b['low'])
+            x1 = x_start(d['start'])
+            if x1 is not None and y1 is not None and y2 is not None and y1 == y1 and y2 == y2:
+                d['draw'] = {'shape': 'rect', 'x1': round(x1, 1), 'x2': x_right, 'y1': round(y1, 1), 'y2': round(y2, 1)}
+                d['visible'] = bool(y2 >= top and y1 <= bottom)
+        elif kind == 'fibonacci':
+            rows = []
+            for lv in d.get('levels') or []:
+                if lv['label'] not in HTF_FIB:
+                    continue
+                y = cmap.y(lv['price'])
+                if y is not None and y == y:
+                    rows.append({'y': round(y, 1), 'label': lv['label'], 'price': lv['price'], 'kind': lv['kind'],
+                                 'visible': bool(top <= y <= bottom)})
+            d['draw'] = {'shape': 'levels', 'x1': x_left, 'x2': x_right, 'rows': rows}
+            d['visible'] = any(r['visible'] for r in rows)
+        elif kind in ('trendline', 'channel') and slots and times:
+            for line in d.get('boundaries') or []:
+                k1 = kp(line['p1'])
+                if k1 is None:
+                    continue
+                slope = float(line.get('slope') or 0)
+                step = max(1, len(slots) // 40)
+                pts = []
+                for r in slots[::step] + ([slots[-1]] if (len(slots) - 1) % step else []):
+                    k = kk(r['t'])
+                    if k is None or k < k1:
+                        continue                          # the line starts at its first point
+                    y = cmap.y(line['p1']['price'] + slope * (k - k1))
+                    if y is not None and y == y:
+                        pts.append({'x': r['x'], 'y': round(y, 1)})
+                if len(pts) >= 2:
+                    a, b = pts[-2], pts[-1]
+                    if b['x'] < x_right and b['x'] > a['x']:
+                        pts.append({'x': x_right, 'y': round(b['y'] + (b['y'] - a['y']) * (x_right - b['x']) / (b['x'] - a['x']), 1)})
+                    price_right = cmap.price(pts[-1]['y'])
+                    piece = dict(d, draw={'shape': 'poly', 'points': pts, 'price_right': round(price_right, 2) if price_right else None},
+                                 visible=any(top <= q['y'] <= bottom for q in pts))
+                    out.append(piece)
+            continue
+        out.append(d)
+    return out
+
+
+def _mtf(link, sym, tf, cmap, pane, matched):
+    if not hasattr(link, 'mtf'):
+        return {'status': 'DATA INSUFFICIENT', 'reason': 'This link cannot ask for other timeframes.', 'items': []}
+    got, err = link.mtf(sym, tf)
+    if not got or not got.get('ok'):
+        return {'status': 'DATA INSUFFICIENT', 'reason': err or (got or {}).get('error') or 'No answer.', 'items': []}
+    items, frames = [], []
+    for f in got.get('frames') or []:
+        frames.append({k: f.get(k) for k in ('tf', 'status', 'reason', 'structure', 'summary', 'resistance', 'support',
+                                              'alerts', 'price')})
+        if f.get('status') == 'READ' and f.get('tf') != tf:
+            items += place_htf(f, cmap, pane, matched)
+    return {'status': 'READ', 'alignment': got.get('alignment'), 'frames': frames, 'items': items,
+            'placed_with': 'matched candle times' if matched else 'prices only: higher-timeframe lines need candle times',
+            'as_of': got.get('as_of')}
+
+
 def _levels(link, sym, opening, cmap, pane, app_times, matched):
     x_left, top, x_right, bottom = pane
     got, err = link.levels(sym, opening)
@@ -234,6 +336,7 @@ def link_reading(reading, parsed, link, *, opening=None):
                              'reason': state['reason'] + ' Period levels need the app (the picture shows no dates).'}
         reading['drawings'] = {'status': 'DATA INSUFFICIENT', 'items': [], 'guide': None,
                                'reason': state['reason'] + ' Drawings and the guide need the app (Dhan candles).'}
+        reading['mtf'] = {'status': 'DATA INSUFFICIENT', 'items': [], 'reason': state['reason']}
         return reading
 
     candles = reading.get('candles') or {}
@@ -273,4 +376,5 @@ def link_reading(reading, parsed, link, *, opening=None):
     app_times = [c['t'] for c in app_rows]
     reading['levels'] = _levels(link, sym, opening, cmap, pane, app_times, matched)
     reading['drawings'] = _drawings(link, sym, tf, cmap, app_rows, pane, matched)
+    reading['mtf'] = _mtf(link, sym, tf, cmap, pane, matched)
     return reading

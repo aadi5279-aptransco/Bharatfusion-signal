@@ -196,6 +196,28 @@ so every alert is shown as watch-only. Before costs they made a little (+0.01% t
 trip costs. Higher quality scores did not do better, and about a third of breakouts failed within eight candles. The
 drawings are useful as levels to watch; they are not a trading system.
 
+## On your broker's chart (Phase 5)
+
+While a chart is watched, everything the captures page draws is also drawn **on the broker's chart itself**: period
+levels, zones, trendlines, channels, pitchfork, Fibonacci, patterns, harmonics and the higher timeframes (grey). A small
+bar above the chart's top-right corner shows each layer with its count: click a layer to hide or show it (remembered),
+**⚙** opens the captures page (calibration, the full guide, every drawing), **AI ◉** hides or shows all of it.
+
+- The drawing layer never takes a click: clicks go to the chart as before. Only the small bar takes clicks, and they
+  never reach the page. Nothing is ever clicked or typed on the broker page.
+- It is hidden at the moment of every picture, so the pictures stay exactly the broker's chart.
+- Drawings are shown only while the chart on screen still matches the picture they were read from. A scroll, a zoom, a
+  drag, a page scroll or a new candle hides them at once ("updating…" on the bar); they come back a few seconds later,
+  when the new picture has been read. A ticking last candle does not hide them.
+- Settings → "Draw the levels, zones, lines and patterns on the chart" turns it off.
+
+**Timeframes kept in step**: the app builds the chart's timeframe and the higher ones at the same moment from the same
+Dhan data (1-3m: 5m, 15m, 1h · 5-10m: 15m, 1h, 1D · 15-30m: 1h, 1D · 45m-4h: 1D, 1W · 1D: 1W, 1Mo). The Guide says
+whether their trends agree ("Timeframes in step: 5m up, 15m up, 1h down, 1D up; mixed"). The captures page lists each
+one's structure, nearest resistance and support (judged against the same current price) and latest alert. Their zones,
+lines and key Fibonacci levels are drawn on this chart: a higher timeframe's line is placed at the fraction of its own
+candle that each of this chart's candles falls in, so a 1-hour line keeps its true slope on a 5-minute chart.
+
 ## How often it looks
 
 | Setting | Default | What happens |
@@ -242,9 +264,9 @@ engine address in the extension's Settings too.
 Done in drawing-engine Phase 2: the chart coordinate system (price and time to pixels, matching to Dhan's candles,
 manual calibration) and the period levels with SHOW/HIDE. Done in Phase 3: zones, trendlines, channels, pitchfork,
 Fibonacci and the guide, on any minute or hour timeframe. Done in Phase 4: chart patterns and harmonics, breakout,
-retest and failed-breakout alerts on closes, and their back-test after costs (none made money). Next (Phase 5): the
-overlay on the broker chart with SHOW/HIDE and several timeframes kept in step; then the institutional fundamental
-engine (see `docs/CONTINUATION_AUDIT.md`).
+retest and failed-breakout alerts on closes, and their back-test after costs (none made money). Done in Phase 5: the
+drawings on the broker's chart with SHOW/HIDE, and the higher timeframes kept in step. Next (Phases 6-8): the
+institutional fundamental engine (see `docs/CONTINUATION_AUDIT.md`).
 
 3 · indicators ·
 4 · Smart Money engine · 5 · several timeframes · 6 · options and expiry · 7 · trade decision and risk ·

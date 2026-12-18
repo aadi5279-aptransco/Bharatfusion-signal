@@ -20,8 +20,8 @@ from urllib.error import HTTPError, URLError
 
 DEFAULT_URL = 'http://127.0.0.1:8765'
 LOCAL = ('127.0.0.1', 'localhost', '::1')
-TTL = {'levels': 60.0, 'candles': 20.0, 'drawings': 20.0}
-WAIT = {'levels': 30.0, 'candles': 20.0, 'drawings': 30.0}     # the app reads Dhan first: its first answer can take 10-20 s
+TTL = {'levels': 60.0, 'candles': 20.0, 'drawings': 20.0, 'mtf': 20.0}
+WAIT = {'levels': 30.0, 'candles': 20.0, 'drawings': 30.0, 'mtf': 45.0}     # the app reads Dhan first: its first answer can take 10-20 s
 
 
 class AppLink:
@@ -90,6 +90,11 @@ class AppLink:
         """Zones, trendlines, channels, a pitchfork, Fibonacci and a guide, from Dhan's completed candles."""
         return self._get(f"/api/v1/chart-link/drawings/{urllib.parse.quote(str(symbol), safe='')}",
                          {'tf': tf, 'count': int(count)}, TTL['drawings'], WAIT['drawings'])
+
+    def mtf(self, symbol, tf):
+        """The chart's timeframe and the higher ones, built at the same moment (insights/chart_link.mtf)."""
+        return self._get(f"/api/v1/chart-link/mtf/{urllib.parse.quote(str(symbol), safe='')}", {'tf': tf},
+                         TTL['mtf'], WAIT['mtf'])
 
     def state(self):
         return {'enabled': self.enabled, 'url': self.url, 'why_off': self.why_off,

@@ -7,6 +7,7 @@ export const DEFAULTS = Object.freeze({
   minorPct: 0.2,     // Share of the small grey copy that must change to count as a small change.
   majorPct: 6,       // ... and as a big change (new candle shifts the chart, zoom, new instrument).
   showOutline: true, // Thin dashed outline around the chart being watched (hidden at the moment of each capture).
+  showDrawings: true, // Levels, zones, lines and patterns drawn over the chart (hidden at the moment of each capture).
 });
 
 const LIMITS = { captureSec: [3, 60], prelimSec: [5, 300], fullSec: [15, 900], minorPct: [0.05, 5], majorPct: [1, 50] };
@@ -24,6 +25,7 @@ export function cleanSettings(raw) {
   if (s.prelimSec < s.captureSec) s.prelimSec = s.captureSec;
   if (s.fullSec < s.prelimSec) s.fullSec = s.prelimSec;
   s.showOutline = s.showOutline !== false;
+  s.showDrawings = s.showDrawings !== false;
   return s;
 }
 

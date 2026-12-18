@@ -284,7 +284,11 @@ class Store:
                 'times': {k: (reading.get('chart_map') or {}).get(k) for k in ('status', 'reason', 'first_time', 'last_time')}
                 if reading.get('chart_map') else None,
                 'levels': Store._levels_short(reading.get('levels')),
-                'guide': Store._guide_short(reading.get('drawings'))}
+                'guide': Store._guide_short(reading.get('drawings')),
+                'mtf': {'status': (reading.get('mtf') or {}).get('status'),
+                        'text': ((reading.get('mtf') or {}).get('alignment') or {}).get('text'),
+                        'agree': ((reading.get('mtf') or {}).get('alignment') or {}).get('agree')}
+                if reading.get('mtf') else None}
 
     @staticmethod
     def _guide_short(drawings):

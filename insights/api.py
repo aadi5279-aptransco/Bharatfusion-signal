@@ -713,6 +713,14 @@ def create_app(service=None):
         except ValueError as exc:return jsonify(error=str(exc)),400
         except Exception:return jsonify(error='Dhan could not be read for this symbol just now; try again in a moment'),503
 
+    @app.get('/api/v1/chart-link/mtf/<symbol>')
+    def chart_link_mtf(symbol):
+        # Read-only: the chart's timeframe and the higher ones, built together, for the AI Chart Reader on this PC.
+        if request.remote_addr not in ('127.0.0.1','::1'):return jsonify(error='Local requests only'),403
+        try:return jsonify(service.chart_link.mtf(symbol,request.args.get('tf') or '5m'))
+        except ValueError as exc:return jsonify(error=str(exc)),400
+        except Exception:return jsonify(error='Dhan could not be read for this symbol just now; try again in a moment'),503
+
     @app.get('/api/v1/expiry/summary')
     def expiry_summary():
         return jsonify(service.expiry.summary())

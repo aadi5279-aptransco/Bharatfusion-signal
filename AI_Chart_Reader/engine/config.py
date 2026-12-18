@@ -5,8 +5,8 @@ import os
 from datetime import timedelta, timezone
 from pathlib import Path
 
-VERSION = '0.5.0'
-PHASE = 4
+VERSION = '0.6.0'
+PHASE = 5
 APP_NAME = 'AI Chart Reader'
 
 HOME = Path(__file__).resolve().parent.parent

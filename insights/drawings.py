@@ -618,9 +618,13 @@ def build(candles, tf, *, now_price=None, forming=False):
         counts[d['layer']] = counts.get(d['layer'], 0)+1
     from insights import drawing_alerts as AL
     alerts = AL.recent(drawings, x)
+    ev = s['events'][-1] if s['events'] else None
+    structure = dict(trend=int(s['trend']), internal=int(s['internal']),
+                     last=dict(kind=ev['kind'], dir=int(ev['dir']), level=_r(ev['level']), at=x.when(ev['t'])) if ev else None)
     return dict(ok=True, status='READ', version=VERSION, tf=tf, swings=dict(external_k=ke, internal_k=ki,
                 count=len(s['swings']), internal=len(s['internal_swings'])),
                 atr=_r(x.atr), last_completed=x.point(x.last, x.c[x.last]), price=_r(x.price), counts=counts,
+                structure=structure,
                 drawings=drawings, alerts=alerts, guide=_guide(x, s, drawings, forming, alerts),
                 notes=['Only completed candles are used: a forming candle never confirms or breaks a drawing.'])
 

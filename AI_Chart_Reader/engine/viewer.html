@@ -51,7 +51,7 @@
 </head>
 <body>
 <header>
-  <h1>AI Chart Reader</h1><span class="tag" id="version">engine</span><span class="tag">Phase 4 · reads the picture · candle times, levels, drawings, patterns, alerts and a guide from the BharatSignal app · no buy/sell signals</span>
+  <h1>AI Chart Reader</h1><span class="tag" id="version">engine</span><span class="tag">Phase 5 · reads the picture · draws on your chart · candle times, levels, drawings, patterns, alerts and other timeframes from the BharatSignal app · no buy/sell signals</span>
   <span class="tag" id="checked">…</span><span class="spacer"></span>
   <label class="small"><input type="checkbox" id="showMarks" checked> draw what was read on the pictures</label>
   <button id="btnOff" class="danger">Engine Off</button>
@@ -82,9 +82,9 @@ const GROUP_COLOURS = { previous_week: '#f59e0b', previous_day: '#38bdf8', curre
   previous_month: '#34d399', previous_quarter: '#fb7185' };
 const hidden = new Set(JSON.parse(localStorage.getItem('hiddenLevelGroups') || '[]'));
 const LAYERS = { zones: 'Zones', trendlines: 'Trendlines', channels: 'Channels', pitchfork: 'Pitchfork', fibonacci: 'Fibonacci',
-  patterns: 'Patterns', harmonics: 'Harmonics' };
+  patterns: 'Patterns', harmonics: 'Harmonics', htf: 'Higher timeframes' };
 const LAYER_COLOURS = { trendlines: '#f59e0b', channels: '#22d3ee', pitchfork: '#c084fc', fibonacci: '#facc15', patterns: '#e879f9',
-  harmonics: '#a3e635' };
+  harmonics: '#a3e635', htf: '#e5e7eb' };
 const ZONE_COLOURS = { resistance: [248, 113, 113], support: [52, 211, 153], inside: [96, 165, 250] };
 const hiddenLayers = new Set(JSON.parse(localStorage.getItem('hiddenDrawingLayers') || '[]'));
 const calibrating = new Map();      // chart_key -> points clicked so far
@@ -156,15 +156,17 @@ function drawMarks(canvas, img, r) {
 function drawDrawings(g, r, k) {
   const dr = r.drawings, pane = (r.layout || {}).price_pane;
   if (!dr || dr.status !== 'READ' || !pane) return;
+  const htf = ((r.mtf || {}).items || []).map(d => ({ ...d, layer: 'htf', name: `${d.htf} ${d.name}` }));
   g.save(); g.beginPath(); g.rect(pane[0], pane[1], pane[2] - pane[0], pane[3] - pane[1]); g.clip();
   g.font = `${Math.round(10 * k)}px Segoe UI, sans-serif`; g.textBaseline = 'middle';
   const tag = (text, x, y, col, right) => {
     const w = g.measureText(text).width + 6 * k, x0 = right ? x - w : x;
     g.fillStyle = 'rgba(11,15,20,.75)'; g.fillRect(x0, y - 7 * k, w, 14 * k); g.fillStyle = col; g.fillText(text, x0 + 3 * k, y);
   };
-  for (const d of dr.items || []) {
+  for (const d of [...htf, ...(dr.items || [])]) {
     const dw = d.draw;
     if (!dw || hiddenLayers.has(d.layer)) continue;
+    if (d.layer === 'htf') g.globalAlpha = 0.8;
     if (dw.shape === 'rect') {
       const [R, G, B] = ZONE_COLOURS[d.role] || ZONE_COLOURS.inside;
       g.fillStyle = `rgba(${R},${G},${B},.14)`; g.strokeStyle = `rgba(${R},${G},${B},.7)`; g.lineWidth = 1 * k;
@@ -182,6 +184,14 @@ function drawDrawings(g, r, k) {
       g.setLineDash([]);
       const s0 = (dw.segments || [])[0];
       if (s0) tag(`${d.name.split(' (')[0]} ${fmt(s0.price_right)}`, s0.x2 - 70 * k, s0.y2 - 10 * k, col, true);
+    } else if (dw.shape === 'poly') {
+      const pts = dw.points || [];
+      if (pts.length > 1) {
+        g.strokeStyle = LAYER_COLOURS.htf; g.lineWidth = 2 * k; g.setLineDash([8 * k, 4 * k]);
+        g.beginPath(); g.moveTo(pts[0].x, pts[0].y); for (const q of pts.slice(1)) g.lineTo(q.x, q.y); g.stroke(); g.setLineDash([]);
+        const e = pts[pts.length - 1];
+        tag(`${d.name.split(' (')[0]} ${fmt(dw.price_right)}`, e.x - 70 * k, e.y - 10 * k, LAYER_COLOURS.htf, true);
+      }
     } else if (dw.shape === 'harmonic') {
       const col = LAYER_COLOURS.harmonics;
       if (dw.prz) {
@@ -204,9 +214,10 @@ function drawDrawings(g, r, k) {
         const key = row.label === '61.8%' || row.label === '78.6%';
         g.strokeStyle = key ? col : 'rgba(250,204,21,.55)'; g.lineWidth = (key ? 1.4 : 1) * k; g.setLineDash([2 * k, 3 * k]);
         g.beginPath(); g.moveTo(dw.x1, row.y); g.lineTo(dw.x2, row.y); g.stroke(); g.setLineDash([]);
-        tag(`${row.label} ${fmt(row.price)}`, dw.x1 + 4 * k, row.y, col, false);
+        tag(`${d.layer === 'htf' ? d.htf + ' ' : ''}${row.label} ${fmt(row.price)}`, dw.x1 + 4 * k, row.y, col, false);
       }
     }
+    g.globalAlpha = 1;
   }
   g.restore();
 }
@@ -310,9 +321,29 @@ function drawingsBlock(r, redraw) {
     box.append(al);
   }
   if (g.tested) box.append(el('div', 'note warn', g.tested));
+  const mt = r.mtf;
+  if (mt && mt.status === 'READ') {
+    box.append(el('div', 'small', (mt.alignment || {}).text || 'Timeframes'));
+    const tt = el('table'); const tb2 = el('tbody'); const h2 = el('tr');
+    for (const h of ['timeframe', 'structure', 'resistance', 'support', 'latest alert']) h2.append(el('th', '', h));
+    tb2.append(h2);
+    for (const f of mt.frames || []) {
+      const tr = el('tr');
+      if (f.status !== 'READ') { tr.append(el('td', '', f.tf), el('td', 'no', `DATA INSUFFICIENT: ${f.reason || ''}`), el('td'), el('td'), el('td')); tb2.append(tr); continue; }
+      const st = f.structure || {}; const ev = st.last;
+      tr.append(el('td', '', f.tf), el('td', st.trend > 0 ? 'ok' : st.trend < 0 ? 'no' : 'muted',
+        `${st.trend > 0 ? 'up-trend' : st.trend < 0 ? 'down-trend' : 'no clear trend'}${ev ? ` · ${ev.kind} ${ev.dir > 0 ? 'up' : 'down'} ${fmt(ev.level)} (${ev.at})` : ''}`),
+        el('td', 'num', f.resistance ? `${fmt(f.resistance.low)}–${fmt(f.resistance.high)}` : '—'),
+        el('td', 'num', f.support ? `${fmt(f.support.low)}–${fmt(f.support.high)}` : '—'),
+        el('td', 'muted', ((f.alerts || [])[0] || {}).text || '—'));
+      tb2.append(tr);
+    }
+    tt.append(tb2); box.append(tt);
+    box.append(el('div', 'note', `Higher-timeframe zones, lines and Fibonacci are drawn on this chart in grey (layer "Higher timeframes"), placed with ${mt.placed_with}.`));
+  } else if (mt && mt.reason) box.append(el('div', 'note', `Other timeframes: ${mt.reason}`));
   const lay = el('div', 'layers');
   for (const [id, name] of Object.entries(LAYERS)) {
-    const n = (dr.counts || {})[id] || 0;
+    const n = id === 'htf' ? ((r.mtf || {}).items || []).filter(d => d.visible).length : (dr.counts || {})[id] || 0;
     const b = el('button', 'small', `${hiddenLayers.has(id) ? 'SHOW' : 'HIDE'} ${name} (${n})`);
     b.disabled = !n;
     b.addEventListener('click', () => {

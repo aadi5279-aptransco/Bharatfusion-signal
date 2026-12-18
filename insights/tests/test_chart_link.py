@@ -92,6 +92,30 @@ class ChartLinkTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             link.drawings('NIFTY', '30s', now=NOW)
 
+    def test_timeframes_kept_in_step(self):
+        from insights.chart_link import higher
+        self.assertEqual(higher('5m'), ['15m', '1h', '1D'])
+        self.assertEqual(higher('2m'), ['5m', '15m', '1h'])
+        self.assertEqual(higher('15m'), ['1h', '1D'])
+        self.assertEqual(higher('1h'), ['1D', '1W'])
+        self.assertEqual(higher('1D'), ['1W', '1Mo'])
+        self.assertEqual(higher('1Mo'), [])
+        r = self.link().mtf('NIFTY', '5m', now=NOW)
+        self.assertTrue(r['ok'])
+        self.assertEqual([f['tf'] for f in r['frames']], ['5m', '15m', '1h', '1D'])
+        own, *up = r['frames']
+        self.assertNotIn('drawings', own)                                  # the chart's own drawings come separately
+        for f in up:
+            if f['status'] == 'READ':
+                self.assertTrue(f['times'])
+                self.assertTrue(all(d['layer'] in ('zones', 'trendlines', 'channels', 'fibonacci') for d in f['drawings']))
+            else:
+                self.assertIn('needed', f['reason'])                         # too few candles: says so, no guess
+        self.assertEqual(set(r['alignment']['trends']), {f['tf'] for f in r['frames'] if f['status'] == 'READ'})
+        self.assertIn('Timeframes in step', r['alignment']['text'])
+        with self.assertRaises(ValueError):
+            self.link().mtf('NIFTY', '30s', now=NOW)
+
     def test_back_test_verdicts_are_attached(self):
         from unittest import mock
         from insights import chart_link as CL
@@ -137,6 +161,10 @@ class ChartLinkTests(unittest.TestCase):
         svc.chart_link.drawings.assert_called_with('NIFTY', '10m', '300')
         self.assertEqual(client.get('/api/v1/chart-link/drawings/NIFTY', environ_base={'REMOTE_ADDR': '10.0.0.2'}).status_code, 403)
         self.assertEqual(client.post('/api/v1/chart-link/drawings/NIFTY').status_code, 405)
+        svc.chart_link.mtf.return_value = dict(ok=True, frames=[], alignment={})
+        self.assertEqual(client.get('/api/v1/chart-link/mtf/NIFTY?tf=5m').status_code, 200)
+        svc.chart_link.mtf.assert_called_with('NIFTY', '5m')
+        self.assertEqual(client.get('/api/v1/chart-link/mtf/NIFTY', environ_base={'REMOTE_ADDR': '10.0.0.2'}).status_code, 403)
         self.assertEqual(client.post('/api/v1/chart-link/levels/NIFTY').status_code, 405)
         r = client.get('/api/v1/chart-link/levels/NIFTY', environ_base={'REMOTE_ADDR': '192.168.1.5'})
         self.assertEqual(r.status_code, 403)

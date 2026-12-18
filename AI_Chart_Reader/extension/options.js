@@ -9,6 +9,7 @@ async function fill() {
   const s = await loadSettings();
   for (const k of FIELDS) $(k).value = s[k];
   $('showOutline').checked = s.showOutline;
+  $('showDrawings').checked = s.showDrawings;
   const has = await chrome.permissions.contains(ALL);
   $('permState').textContent = has ? 'Allowed: monitoring keeps working after reloads.' : 'Not allowed: press the extension icon once on a tab before monitoring it.';
   $('grant').classList.toggle('hidden', has);
@@ -30,6 +31,7 @@ async function fill() {
 $('save').addEventListener('click', async () => {
   const partial = Object.fromEntries(FIELDS.map(k => [k, k === 'serverUrl' ? $(k).value : Number($(k).value)]));
   partial.showOutline = $('showOutline').checked;
+  partial.showDrawings = $('showDrawings').checked;
   const s = await saveSettings(partial);
   $('saved').textContent = s.serverUrl !== partial.serverUrl.trim().replace(/\/+$/, '')
     ? 'Saved. The engine address must be on this PC, so the default was kept.' : 'Saved. Monitoring picks this up at its next start.';

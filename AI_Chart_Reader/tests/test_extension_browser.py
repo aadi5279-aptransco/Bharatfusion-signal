@@ -88,7 +88,7 @@ def free_port():
 class Browser:
     """One browser with the extension loaded, plus a local engine on a free port."""
 
-    def __init__(self, grant_all_sites=True, off_switch=False, env=None):
+    def __init__(self, grant_all_sites=True, off_switch=False, env=None, link=None):
         from playwright.sync_api import sync_playwright
         import uvicorn
         from engine.app import create_app
@@ -102,7 +102,8 @@ class Browser:
             m['host_permissions'] = m['host_permissions'] + ['<all_urls>']
             (ext / 'manifest.json').write_text(json.dumps(m), encoding='utf-8')
         self.port = free_port()
-        self.app = create_app(tmp / 'data', on_exit=(lambda: setattr(self.server, 'should_exit', True)) if off_switch else None)
+        self.app = create_app(tmp / 'data', on_exit=(lambda: setattr(self.server, 'should_exit', True)) if off_switch else None,
+                              link=link)
         self.store = self.app.state.store
         self.server = uvicorn.Server(uvicorn.Config(self.app, host='127.0.0.1', port=self.port, log_level='warning'))
         self.thread = threading.Thread(target=self.server.run, daemon=True)
@@ -466,3 +467,106 @@ class WithoutClickPermissionTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+@unittest.skipUnless(os.getenv('CHART_READER_BROWSER_TEST') == '1', 'browser run: use RUN_FULL_TEST.bat')
+class DrawingsOnTheChartTests(unittest.TestCase):
+    """Phase 5: the drawings over the broker's chart, in a real browser with the extension. The engine reads the truth
+    chart and gets its candles, levels, drawings and other timeframes from a stand-in for the BharatSignal app."""
+
+    URL = 'https://in.tradingview.com/chart/truth/'
+
+    @classmethod
+    def setUpClass(cls):
+        try:
+            import playwright  # noqa: F401
+        except ImportError:
+            raise unittest.SkipTest('Playwright is not installed (RUN_FULL_TEST.bat installs it).')
+        if not find_browser():
+            raise unittest.SkipTest('Neither Edge nor Chrome was found on this PC.')
+        from test_coords import FakeLink, app_rows, drawings_body, levels_body, mtf_body
+        candles = random_candles(160, seed=77)                       # the candles the truth page paints
+        rows = app_rows(candles)
+        cls.b = Browser(link=FakeLink(rows, levels_body(candles), drawings=drawings_body(rows), mtf=mtf_body(rows)))
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.b.close()
+
+    def region(self):
+        return self.b.page.evaluate("""() => { const r = document.querySelector('.chart-markup-table').getBoundingClientRect();
+                                             return {x: r.left, y: r.top, w: r.width, h: r.height}; }""")
+
+    def differs(self, frame_id, margin=6):
+        """Pixels of the chart area on screen that differ from the picture the engine received (the drawings)."""
+        r = self.region()
+        shot = read_png(self.b.page.screenshot(clip={'x': r['x'], 'y': r['y'], 'width': r['w'], 'height': r['h']}))
+        data, _ = self.b.store.image(frame_id)
+        pic = read_png(data)
+        w, h = min(shot[0], pic[0]), min(shot[1], pic[1])
+        n = 0
+        for y in range(margin, h - margin, 2):                       # the dashed outline sits on the border: left out
+            a, b = shot[2][y], pic[2][y]
+            for x in range(margin, w - margin, 2):
+                if max(abs(a[x][i] - b[x][i]) for i in range(3)) > 40:
+                    n += 1
+        return n
+
+    def wait_drawn(self, frame_id, timeout=25):
+        end = time.time() + timeout
+        while time.time() < end:
+            n = self.differs(frame_id)
+            if n > 300:
+                return n
+            time.sleep(0.5)
+        return self.differs(frame_id)
+
+    def test_drawings_on_the_chart(self):
+        b = self.b
+        b.open(self.URL)
+        pop = b.popup()
+        pop.click('#btnToggle')
+        frames = b.wait_frames(1)
+        self.assertTrue(frames, 'no picture reached the engine')
+        self.assertTrue(b.app.state.worker.wait_idle(60))
+        first = frames[0]
+        r = b.store.latest_reading(first['chart_key'])
+        self.assertEqual(r['chart_map']['status'], 'MATCHED', r['chart_map'].get('reason'))
+        self.assertEqual(r['drawings']['status'], 'READ')
+        self.assertEqual(r['mtf']['status'], 'READ')
+        try:
+            # 1. The drawings appear over the chart (the page screenshot now differs from the clean picture).
+            n = self.wait_drawn(first['id'])
+            self.assertGreater(n, 300, 'no drawings appeared over the chart')
+            # 2. A picture taken while they are on screen is still exactly the clean chart.
+            count = len(b.frames())
+            b.message(pop, {'type': 'popup:capture', 'tabId': b.tab})
+            again = b.wait_frames(count + 1)[0]
+            self.assertEqual(b.store.frame(again['id'])['sha256'], b.store.frame(first['id'])['sha256'],
+                             'the drawings got into a picture')
+            # 3. A click on a drawing reaches the chart underneath: the layer never takes a click.
+            b.page.evaluate("window.__clicks = 0; document.getElementById('c').addEventListener('click', () => window.__clicks++)")
+            reg = self.region()
+            zone = next(d for d in r['drawings']['items'] if d['type'] == 'zone')
+            ratio = reg['w'] / r['size'][0]
+            zx = reg['x'] + (zone['draw']['x1'] + 40) * ratio
+            zy = reg['y'] + (zone['draw']['y1'] + zone['draw']['y2']) / 2 * ratio
+            b.page.mouse.click(zx, zy)
+            self.assertEqual(b.page.evaluate('window.__clicks'), 1)
+            # 4. The toolbar's switch (last button, at the chart's right edge) hides and shows them.
+            bx, by = reg['x'] + reg['w'] - 4 - 16, (reg['y'] - 24 + 10) if reg['y'] >= 26 else reg['y'] + 14
+            b.page.mouse.click(bx, by)
+            b.page.wait_for_timeout(300)
+            self.assertLess(self.differs(first['id']), 60, 'the switch did not hide the drawings')
+            self.assertEqual(b.page.evaluate('window.__clicks'), 1)        # the toolbar click did not reach the page
+            b.page.mouse.click(bx, by)
+            self.assertGreater(self.wait_drawn(first['id'], 5), 300)
+            # 5. Moving the chart (the mouse wheel) hides them at once; they return once the new picture is read.
+            b.page.mouse.move(zx, zy)
+            b.page.mouse.wheel(0, -120)
+            b.page.wait_for_timeout(150)
+            self.assertLess(self.differs(first['id']), 60, 'stale drawings stayed after the chart was scrolled')
+            self.assertGreater(self.wait_drawn(first['id'], 30), 300, 'the drawings did not come back')
+        finally:
+            b.message(pop, {'type': 'popup:stop', 'tabId': b.tab})
+            pop.close()

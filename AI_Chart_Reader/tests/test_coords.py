@@ -42,9 +42,10 @@ class FakeLink:
     """Answers like the BharatSignal app's /api/v1/chart-link routes."""
     enabled, url = True, 'http://127.0.0.1:8765'
 
-    def __init__(self, candles, levels=None, down=False, drawings=None):
+    def __init__(self, candles, levels=None, down=False, drawings=None, mtf=None):
         self.rows, self.levels_body, self.down, self.asked = candles, levels, down, []
         self.drawings_body = drawings
+        self.mtf_body = mtf
 
     def candles(self, symbol, tf, count=300):
         self.asked.append(('candles', symbol, tf, count))
@@ -61,6 +62,43 @@ class FakeLink:
         if self.drawings_body is None:
             return None, 'The BharatSignal app gave no drawings.'
         return self.drawings_body, None
+
+
+    def mtf(self, symbol, tf):
+        self.asked.append(('mtf', symbol, tf))
+        return (self.mtf_body, None) if self.mtf_body else (None, 'no other timeframes')
+
+
+def hours():
+    """One-hour candle start times (IST seconds) on the three days of times(): 09:15, 10:15 ... 15:15."""
+    out = []
+    for d in DAYS:
+        y, m, dd = map(int, d.split('-'))
+        out += [int((datetime(y, m, dd, 9, 15, tzinfo=config.IST) + timedelta(hours=h)).timestamp()) for h in range(7)]
+    return out
+
+
+def mtf_body(rows, slope=5.0):
+    hs = hours()
+    base = rows[60]['l']
+    hp = lambda k, price: dict(t=hs[k], at='', back=len(hs) - 1 - k, price=round(price, 2))
+    q = dict(score=60, parts={}, note='')
+    line = dict(p1=hp(2, base), p2=hp(9, base + 7 * slope), slope=slope)
+    frame = dict(tf='1h', status='READ', structure=dict(trend=1, last=None), summary=['Structure on 1h: up-trend.'],
+                 resistance=dict(low=rows[-5]['h'], high=rows[-5]['h'] + 2), support=None, alerts=[],
+                 last_completed=hp(len(hs) - 1, rows[-1]['c']), times=hs,
+                 drawings=[dict(type='trendline', layer='trendlines', name='Rising trendline (support)', status='INTACT',
+                                start=line['p1'], end=line['p2'], boundaries=[line], quality=q, observation='o'),
+                           dict(type='zone', layer='zones', name='Resistance zone', role='resistance', quality=q,
+                                start=hp(1, rows[-5]['h']), end=hp(20, rows[-5]['h']),
+                                boundaries=dict(low=rows[-5]['h'], high=rows[-5]['h'] + 2)),
+                           dict(type='fibonacci', layer='fibonacci', name='Fibonacci: last leg up', quality=q, start=hp(3, base),
+                                end=hp(15, base + 50), boundaries=dict(low=base, high=base + 50),
+                                levels=[dict(label='61.8%', price=rows[100]['c'], kind='retracement'),
+                                        dict(label='23.6%', price=rows[90]['c'], kind='retracement')])])
+    own = dict(tf='5m', status='READ', structure=dict(trend=-1, last=None), summary=[], alerts=[])
+    return dict(ok=True, tf='5m', frames=[own, frame], as_of='2026-12-16T15:30:00+05:30',
+                alignment=dict(trends={'5m': -1, '1h': 1}, agree=False, text='Timeframes in step: 5m down, 1h up; mixed (1 up, 1 down).'))
 
 
 def pt(rows, k, price):
@@ -322,6 +360,65 @@ class DrawingPlacementTests(unittest.TestCase):
         self.assertEqual(g['watch'][0]['side'], 'above')
         self.assertGreaterEqual(g['drawn'], 2)
         self.assertEqual(g['alerts'][0]['works'], False)
+
+
+class HigherTimeframeAndOverlayTests(unittest.TestCase):
+    """Phase 5: a 1-hour line drawn on the 5-minute picture, and the overlay shapes the extension draws."""
+    @classmethod
+    def setUpClass(cls):
+        cls.candles = random_candles(160, seed=21)
+        cls.data, cls.truth = render(cls.candles)
+        cls.rows = app_rows(cls.candles)
+        cls.r = read_picture(cls.data)
+        link_reading(cls.r, PARSED, FakeLink(cls.rows, levels_body(cls.candles), drawings=drawings_body(cls.rows),
+                                             mtf=mtf_body(cls.rows)))
+
+    def test_a_one_hour_line_follows_its_hours(self):
+        mt = self.r['mtf']
+        self.assertEqual(mt['status'], 'READ')
+        self.assertIn('mixed', mt['alignment']['text'])
+        line = next(d for d in mt['items'] if d['type'] == 'trendline')
+        hs, f = hours(), self.truth['f']
+        by_x = {round(c['x'], 1): c['time'] for c in self.r['candles']['items'] if c.get('time')}
+        checked = 0
+        for q in line['draw']['points'][:-1]:                              # the last point is the extension to the edge
+            t = by_x[round(q['x'], 1)]
+            j = max(k for k, h in enumerate(hs) if h <= t)
+            k = j + (t - hs[j]) / 3600
+            self.assertAlmostEqual(q['y'], f(self.rows[60]['l'] + 5.0 * (k - 2)), delta=1.5)
+            checked += 1
+        self.assertGreater(checked, 10)
+        zone = next(d for d in mt['items'] if d['type'] == 'zone')
+        self.assertAlmostEqual(zone['draw']['y2'], f(zone['boundaries']['low']), delta=1.5)
+        fib = next(d for d in mt['items'] if d['type'] == 'fibonacci')
+        self.assertEqual([x['label'] for x in fib['draw']['rows']], ['61.8%'])  # higher timeframe: key levels only
+
+    def test_overlay_shapes(self):
+        from engine import overlay as OV
+        o = OV.payload(self.r)
+        self.assertEqual(o['status'], 'READY')
+        self.assertEqual((o['size']['w'], o['size']['h']), tuple(self.r['size']))
+        layers = {sh['layer'] for sh in o['shapes']}
+        self.assertTrue({'levels', 'zones', 'trendlines', 'fibonacci', 'harmonics', 'htf'} <= layers, layers)
+        self.assertEqual(sum(o['counts'].values()), len(o['shapes']))
+        for sh in o['shapes']:
+            self.assertIn(sh['type'], ('rect', 'seg', 'poly'))
+            if sh['type'] != 'poly':
+                self.assertTrue(all(isinstance(sh[k], (int, float)) for k in ('x1', 'y1', 'x2', 'y2')))
+        htf = [sh for sh in o['shapes'] if sh['layer'] == 'htf']
+        self.assertTrue(any(sh['type'] == 'poly' for sh in htf))
+        self.assertTrue(all(sh['label'] is None or sh['label'].startswith('1h ') for sh in htf))
+        self.assertIn('Timeframes in step', o['alignment'])
+        self.assertEqual(OV.payload({'status': 'DATA INSUFFICIENT', 'reason': 'blank'})['shapes'], [])
+
+    def test_overlay_route_and_summary(self):
+        from engine.store import Store
+        self.assertIn('mixed', Store.summary(self.r)['mtf']['text'])
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        client = TestClient(create_app(tmp.name, worker=False), base_url='http://127.0.0.1:8777', client=('127.0.0.1', 50000))
+        got = client.get('/api/overlay?chart_key=NIFTY|5m').json()
+        self.assertEqual((got['status'], got['shapes']), ('NOTHING TO DRAW', []))
 
 
 class CalibrationTests(unittest.TestCase):
