@@ -5,7 +5,7 @@ import os
 from datetime import timedelta, timezone
 from pathlib import Path
 
-VERSION = '0.2.0'
+VERSION = '0.3.0'
 PHASE = 2
 APP_NAME = 'AI Chart Reader'
 
@@ -24,3 +24,5 @@ ARCHIVE_EVERY_S = 60        # A chart that keeps ticking is saved to history at 
 MAX_IMAGE_BYTES = 8_000_000
 MAX_META_BYTES = 64_000
 MAX_JSON_BYTES = 70_000
+
+OPENING_MINUTES = int(os.getenv('CHART_READER_OPENING', '15')) if os.getenv('CHART_READER_OPENING', '15') in ('5', '15', '30', '60') else 15

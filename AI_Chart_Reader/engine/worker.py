@@ -12,9 +12,10 @@ def _default_reader():
 
 
 class ReadingWorker:
-    def __init__(self, store, read=None):
+    def __init__(self, store, read=None, link=None):
         self.store = store
         self.read = read or _default_reader()
+        self.link = link                             # engine/link.AppLink, or None: no dates, no period levels
         self.cv = threading.Condition()
         self.pending = OrderedDict()
         self.busy = None
@@ -43,10 +44,18 @@ class ReadingWorker:
                 key, (frame_id, data, parsed, meta) = self.pending.popitem(last=False)
                 self.busy = key
             try:
-                reading = self.read(data, parsed, meta)
+                cal = self.store.calibration(key) if hasattr(self.store, 'calibration') else None
+                reading = self.read(data, parsed, dict(meta or {}, _calibration=cal) if cal else meta)
             except Exception as exc:                 # one bad picture must not stop the reader
                 reading = {'status': 'DATA INSUFFICIENT', 'confidence': 0,
                            'reason': f'Reading failed: {type(exc).__name__}: {exc}'[:300]}
+            if self.link is not None and reading.get('status') != 'DATA INSUFFICIENT':
+                try:
+                    from .enrich import link_reading
+                    link_reading(reading, parsed, self.link)
+                except Exception as exc:             # the picture reading stands without the app
+                    reading.setdefault('warnings', []).append(
+                        f'Linking to the BharatSignal app failed ({type(exc).__name__}); no dates or period levels.')
             try:
                 self.store.save_reading(frame_id, key, reading)
             except Exception as exc:

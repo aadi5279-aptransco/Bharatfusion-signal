@@ -38,10 +38,14 @@ def main():
         if server is not None:
             server.should_exit = True
 
-    app = create_app(store=store, exit_token=token, on_exit=stop)
+    from .link import AppLink
+    link = AppLink()
+    app = create_app(store=store, exit_token=token, on_exit=stop, link=link)
     server = uvicorn.Server(uvicorn.Config(app, host=config.HOST, port=config.PORT, log_level='warning', access_log=False))
     print(f'{config.APP_NAME} engine {config.VERSION} (Phase {config.PHASE}) on http://{config.HOST}:{config.PORT}/')
     print(f'Chart pictures are kept in {store.root} for {store.keep_days} days.')
+    print(f'Candle dates and period levels: ' + (f'from the BharatSignal app at {link.url} when it is running.' if link.enabled
+                                                else link.why_off))
     print('No broker login, no account data and no orders. Close this window, or press Engine Off in the extension, '
           'to stop the engine.')
     try:

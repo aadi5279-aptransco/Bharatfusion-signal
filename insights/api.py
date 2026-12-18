@@ -690,6 +690,21 @@ def create_app(service=None):
         except ValueError as exc:return jsonify(error=str(exc)),400
         except Exception:return jsonify(error='Dhan could not be read for this underlying just now; try again in a moment'),503
 
+    @app.get('/api/v1/chart-link/levels/<symbol>')
+    def chart_link_levels(symbol):
+        # Read-only, for the AI Chart Reader on this PC: Dhan candles by symbol turned into period levels. No account data.
+        if request.remote_addr not in ('127.0.0.1','::1'):return jsonify(error='Local requests only'),403
+        try:return jsonify(service.chart_link.levels(symbol,request.args.get('opening') or 15))
+        except ValueError as exc:return jsonify(error=str(exc)),400
+        except Exception:return jsonify(error='Dhan could not be read for this symbol just now; try again in a moment'),503
+
+    @app.get('/api/v1/chart-link/candles/<symbol>')
+    def chart_link_candles(symbol):
+        if request.remote_addr not in ('127.0.0.1','::1'):return jsonify(error='Local requests only'),403
+        try:return jsonify(service.chart_link.candles(symbol,request.args.get('tf') or '5m',request.args.get('count') or 300))
+        except ValueError as exc:return jsonify(error=str(exc)),400
+        except Exception:return jsonify(error='Dhan could not be read for this symbol just now; try again in a moment'),503
+
     @app.get('/api/v1/expiry/summary')
     def expiry_summary():
         return jsonify(service.expiry.summary())

@@ -231,6 +231,24 @@ class PartsTests(unittest.TestCase):
         self.assertGreater(years_left('2026-12-17', 15*60+30, NOW.replace(hour=15, minute=29)), 0)
 
 
+class SessionLevelTests(unittest.TestCase):
+    def test_previous_week_is_the_last_complete_week(self):
+        # Wednesday 16 Dec 2026: last week is 7-11 Dec. The tool once took the week before it (30 Nov - 4 Dec).
+        from insights.expiry import price as PR
+        from insights.technical import data as DA
+        days = pd.bdate_range('2026-11-23', '2026-12-15', tz=IST)
+        daily = pd.DataFrame({'open': 100.0, 'high': [100.0+i for i in range(len(days))],
+                              'low': [90.0-i for i in range(len(days))], 'close': 100.0, 'volume': 1.0}, index=days)
+        now = pd.Timestamp('2026-12-16 11:00', tz=IST)
+        weekly, _ = DA.periods(daily, 'W', now)
+        five = pd.DataFrame({'open': 1.0, 'high': 1.0, 'low': 1.0, 'close': 1.0, 'volume': 1.0},
+                            index=pd.date_range('2026-12-15 09:15', periods=10, freq='5min', tz=IST).append(
+                                pd.date_range('2026-12-16 09:15', periods=10, freq='5min', tz=IST)))
+        lv = PR.session_levels({'daily': daily, 'weekly': weekly, '5m': five}, now, 555)
+        week = daily[(daily.index >= '2026-12-07') & (daily.index < '2026-12-12')]
+        self.assertEqual((lv['PWH'], lv['PWL']), (float(week.high.max()), float(week.low.min())))
+
+
 class RadarTests(unittest.TestCase):
     def test_one_oi_change_never_confirms(self):
         from insights.expiry.price import analysed
@@ -269,6 +287,39 @@ class EngineTests(unittest.TestCase):
             self.assertEqual(len(svc.broker.reads), n)
             s = eng.summary()
             self.assertTrue(next(t for t in s['tiles'] if t['name'] == 'NIFTY')['available'])
+
+    def test_expiry_day_trap_blocks_the_trade(self):
+        from unittest import mock
+        trap = [dict(rule='Premium collapse', side=0, text='The ATM straddle has lost 30% since 09:45', at='11:00')]
+
+        class ExpiryToday(Broker):
+            def expiry_list(self, item):
+                return ['2026-12-17', '2026-12-22', '2026-12-29']
+        with tempfile.TemporaryDirectory() as root, mock.patch('insights.expiry.engine.TR.find', return_value=trap):
+            r = ExpiryEngine(service(root, ExpiryToday()), clock=lambda: NOW).analyse('NIFTY', now=NOW)
+            c = r['card']
+            self.assertEqual(r['expiry'], '2026-12-17')
+            self.assertTrue(c['expiry_traps']['enforced'])
+            self.assertEqual(c['signal'], 'NO TRADE')
+            self.assertIn('Expiry-day trap: The ATM straddle has lost 30% since 09:45', c['gates'])
+        with tempfile.TemporaryDirectory() as root, mock.patch('insights.expiry.engine.TR.find', return_value=trap):
+            c = ExpiryEngine(service(root), clock=lambda: NOW).analyse('NIFTY', now=NOW)['card']
+            self.assertFalse(c['expiry_traps']['enforced'])                     # 22 Dec expiry: shown, not enforced
+            self.assertEqual(c['expiry_traps']['items'], trap)
+            self.assertFalse([g for g in c['gates'] if g.startswith('Expiry-day trap')])
+
+    def test_a_failing_trap_check_is_shown_and_blocks_on_expiry_day(self):
+        from unittest import mock
+
+        class ExpiryToday(Broker):
+            def expiry_list(self, item):
+                return ['2026-12-17', '2026-12-22']
+        with tempfile.TemporaryDirectory() as root, mock.patch('insights.expiry.engine.TR.find', side_effect=KeyError('close')), \
+                self.assertLogs('insights.expiry.engine', 'ERROR'):
+            c = ExpiryEngine(service(root, ExpiryToday()), clock=lambda: NOW).analyse('NIFTY', now=NOW)['card']
+            self.assertEqual([t['rule'] for t in c['expiry_traps']['items']], ['Trap check unavailable'])
+            self.assertEqual(c['signal'], 'NO TRADE')
+            self.assertTrue(any('trap check could not run' in g for g in c['gates']))
 
     def test_closed_market_is_never_a_buy(self):
         with tempfile.TemporaryDirectory() as root:

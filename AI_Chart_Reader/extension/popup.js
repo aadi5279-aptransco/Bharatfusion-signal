@@ -108,6 +108,22 @@ async function render() {
 
 const fmt = v => (v === null || v === undefined ? '—' : Number(v).toLocaleString('en-IN', { maximumFractionDigits: 4 }));
 
+const clock = t => new Date(t * 1000).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata', day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
+
+function timesText(r) {
+  if (!r.link) return null;
+  if (r.link.status !== 'LINKED') return `not linked: ${r.link.reason || ''}`;
+  const t = r.times || {};
+  return t.status === 'MATCHED' ? `${clock(t.first_time)} to ${clock(t.last_time)}` : `not matched: ${t.reason || ''}`;
+}
+
+function levelsText(lv) {
+  if (!lv) return null;
+  if (lv.status !== 'READ') return `DATA INSUFFICIENT: ${lv.reason || ''}`;
+  const rows = (lv.rows || []).filter(x => x.key);
+  return rows.length ? rows.map(x => `${x.key} ${fmt(x.value)}${x.visible ? '' : '*'}`).join(' · ') : null;
+}
+
 function renderReading(r, engineOk, sent) {
   const card = $('readingCard');
   card.classList.toggle('hidden', !engineOk);
@@ -115,7 +131,7 @@ function renderReading(r, engineOk, sent) {
   const conf = $('readConf');
   if (!r) {
     conf.textContent = 'not read yet';
-    for (const id of ['rPrice', 'rScale', 'rCandles', 'rLast', 'rLines']) setField(id, '—', null);
+    for (const id of ['rPrice', 'rScale', 'rCandles', 'rLast', 'rLines', 'rTimes', 'rLevels']) setField(id, '—', null);
     $('rChecks').textContent = sent ? 'The engine is reading the newest picture: this takes a few seconds.'
       : 'Start monitoring or press Capture now: the engine reads each new picture.';
     return;
@@ -124,7 +140,9 @@ function renderReading(r, engineOk, sent) {
   conf.className = `pill ${r.confidence >= 80 ? 'good' : r.confidence >= 50 ? 'muted' : 'warnpill'}`;
   setField('rPrice', r.current_price ?? null, r.current_price !== null && r.current_price !== undefined ? r.current_source : null);
   setField('rScale', r.scale ? `${r.scale}, ${fmt(r.price_per_px)} per pixel` : null,
-    r.scale ? `${r.scale_labels} labels, fit ±${r.scale_fit_px} px` : null, '');
+    r.scale ? (r.scale_basis === 'user-calibrated' ? 'your two-point calibration' : `${r.scale_labels} labels, fit ±${r.scale_fit_px} px`) : null, '');
+  setField('rTimes', timesText(r), r.link && r.link.status === 'LINKED' ? `${r.link.symbol} ${r.link.timeframe} candles from the BharatSignal app` : null, '');
+  setField('rLevels', levelsText(r.levels), r.levels && r.levels.status === 'READ' ? 'BharatSignal app (Dhan); * = off screen' : null, '');
   setField('rCandles', r.candles ? `${r.candles} found` : null, r.precision ? `each price ± ${fmt(r.precision)} (one pixel)` : null, '');
   const l = r.last_candle;
   setField('rLast', l ? `${l.dir === 'up' ? '▲' : '▼'} O ${fmt(l.o)} H ${fmt(l.h)} L ${fmt(l.l)} C ${fmt(l.c)}` : null,

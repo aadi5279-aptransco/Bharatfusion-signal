@@ -20,6 +20,7 @@ from pathlib import Path
 import pandas as pd
 
 from insights.config import IST
+from insights.expiry import traps as TR
 from insights.expiry import chain as CH, diverge as DIV, futures as FU, price as PR, radar as RD, setup as SU
 from insights.expiry.store import Store
 from insights.technical import data as DA, options as OPT
@@ -266,6 +267,18 @@ class ExpiryEngine:
         radar = RD.scan(P, fut, ch, V) if P.get('available') else []
         first_info = dict(straddle=snap_first['straddle'], spot=snap_first['spot'], time=datetime.fromtimestamp(snap_first['ts'], IST).strftime('%H:%M')) if snap_first else None
         trap = RD.traps(P, fut, ch, flows, first_info) if P.get('available') else {}
+        xtraps = []
+        if P.get('available'):
+            try:                                         # the trap check must never stop the rest of the analysis
+                w_ = ch.get('walls') or {}
+                vol5 = (V or {}).get('5m', {}).get('f') if kind == 'index' else P['frames']['A']['5m']['f']
+                xtraps = TR.find(P['frames']['A']['5m']['f'], now, levels=P.get('levels'), vol=vol5,
+                                 walls=dict(call=(w_.get('resistance') or {}).get('strike'), put=(w_.get('support') or {}).get('strike')),
+                                 straddle=(ch.get('atm') or {}).get('straddle'), first=first_info, open_=open_m)
+            except Exception:
+                log.exception('expiry-day trap check failed for %s', disp)
+                xtraps = [dict(rule='Trap check unavailable', side=0, at=None,
+                               text='the trap check could not run on this data, so expiry-day traps were not checked')]
         fresh_candles = True
         if live and P.get('available'):
             age = (now-datetime.fromisoformat(P['asof'])).total_seconds()
@@ -279,7 +292,8 @@ class ExpiryEngine:
             leg = atm_row['ce']
             lot = self._lot(item, kind, leg.get('sid'), expiry, atm_row['strike'], 'CE', fixed_lot)
         ctx = dict(now=now, spot=spot and round(spot, 2), opt_spot=opt_under, basis=basis, expiry=expiry, years=years, lot=lot,
-                   exchange=exchange, live=live, days_left=years*365, kind=kind)
+                   exchange=exchange, live=live, days_left=years*365, kind=kind, expiry_traps=xtraps,
+                   expiry_day=expiry == now.date().isoformat())
         card = SU.decide(disp, kind, P, fut, ch, radar, trap, div_rows, data, ctx)
         if card.get('option', {}).get('strike') is not None and card['option'].get('strike') != (atm_row or {}).get('strike'):
             o = card['option']
@@ -396,6 +410,10 @@ class ExpiryEngine:
             out['backtest'] = json.loads(p.read_text('utf-8')) if p.exists() else None
             q = Path(self.service.root)/'expiry'/'study'/'later.json'
             out['backtest_later'] = json.loads(q.read_text('utf-8')) if q.exists() else None
+            t = Path(self.service.root)/'expiry'/'study'/'traps.json'
+            if t.exists():
+                from insights.expiry import trap_study as TS
+                out['traps'] = TS.summary(json.loads(t.read_text('utf-8')))
         except (OSError, ValueError):
             out['backtest'] = None
         return out

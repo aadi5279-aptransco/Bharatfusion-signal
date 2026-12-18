@@ -50,6 +50,7 @@ function Card({d,busy,paper}){
         <div className="xp-bar"><i style={{width:(c.score||0)+'%'}} className={c.score>=75?'up':c.score>=65?'warn':'flat'}/></div>
         {c.scores&&<span className="small muted">CE {c.scores.CE} · PE {c.scores.PE}</span>}</div></header>
     {c.gates?.length>0&&<div className="xp-gates">{c.gates.map((g,i)=><p key={i} className="small">⛔ {g}</p>)}</div>}
+    <ExpiryTraps x={c.expiry_traps}/>
     <div className="xp-grid">
       <section><h5>UNDERLYING</h5>
         <KV k="Spot" v={n2(u.spot)}/><KV k="Futures" v={n2(u.futures)}/><KV k="Trend" v={u.trend}/><KV k="Structure" v={u.structure}/><KV k="Liquidity" v={u.liquidity}/></section>
@@ -181,6 +182,18 @@ const Radar=({rows})=>rows?.length?<div className="xp-radar">{rows.map((r,i)=><d
   <ul className="small xp-list">{r.evidence.map((e,j)=><li key={j}>{e}</li>)}</ul>{r.why&&<p className="small muted">{r.why}</p>}</div>)}</div>
   :<p className="small muted">No pattern is forming now. The radar checks 13 patterns every refresh; CONFIRMED needs price, volume or OI together, never one candle or one OI change.</p>;
 
+const SIDE={1:'traps a CE buy','-1':'traps a PE buy',0:'traps both sides'};
+function ExpiryTraps({x}){
+  if(!x)return null;
+  const items=x.items||[];
+  return <div className={'xp-traps'+(x.enforced&&items.length?' xp-gates':'')}>
+    <h5>EXPIRY-DAY TRAP CHECK</h5>
+    {items.length?<ul className="small xp-list">{items.map((t,i)=><li key={i}><b>{t.rule}</b> ({SIDE[t.side]}{t.at?`, ${t.at}`:''}{(x.shown_only||[]).includes(t.rule)?', shown only: it did not help in the back-test':''}): {t.text}</li>)}</ul>
+      :<p className="small muted">No trap found now: no fake break of last week's or yesterday's high/low or the opening range, no stop hunt at the OI walls, no premium collapse, no whipsaw, no weaker-volume new high/low and no unfollowed volume spike.</p>}
+    <p className="small muted">{x.note} The rules and their back-test are in Help → Expiry tool.</p>
+  </div>;
+}
+
 function Traps({t}){
   const parts=[['buyers','Trapped buyers'],['sellers','Trapped sellers'],['sweeps','Liquidity sweeps'],['false_breakout_risk','False-breakout risk'],['options','Option traps']];
   const any=parts.some(([k])=>t?.[k]?.length);
@@ -191,6 +204,24 @@ function Traps({t}){
 const Div=({rows})=>rows?.length?<div className="table-wrap"><table className="ta-table"><thead><tr><th>Indicator</th><th>TF</th><th>Price</th><th>Volume / indicator</th><th>Type</th><th>Confirmation</th><th>Implication</th></tr></thead>
   <tbody>{rows.map((r,i)=><tr key={i}><td>{r.indicator}</td><td>{r.timeframe}</td><td className="small">{r.price}</td><td className="small">{r.volume}</td><td className={tone(r.bias)}>{r.type}</td><td className="small">{r.status}</td><td className="small">{r.implication}</td></tr>)}</tbody></table></div>
   :<p className="small muted">No divergence on the checked timeframes.</p>;
+
+const tcell=c=>!c||!c.n?'—':`${c.n} · ${sg(c.diff)}`;
+function TrapStudy({t}){
+  const b=t.base||{},rp=t.replay||{};
+  return <>
+    <h5>EXPIRY-DAY TRAPS: BACK-TEST</h5>
+    <p className="small muted">Every 15 minutes on past expiry days: what happened in the next 60 minutes when a rule blocked a side, against all moments.
+      NIFTY: the ATM option's change in % of the premium (all moments {sg(b.EARLIER?.nifty_all)}% earlier, {sg(b.LATER?.nifty_all)}% later). F&amp;O shares
+      on monthly expiry days: price move in the side's direction, basis points (all {sg(b.EARLIER?.shares_all)} / {sg(b.LATER?.shares_all)}).
+      Cells: blocked moments · difference from all. Below zero = the rule kept you out of worse moments. A two-sided rule blocks both directions, so a share column reads 0 by construction; the NIFTY option columns judge it.</p>
+    <div className="table-wrap"><table className="ta-table"><thead><tr><th>Rule</th><th>NIFTY earlier</th><th>NIFTY later</th><th>Shares earlier</th><th>Shares later</th></tr></thead>
+      <tbody>{t.rows.map(r=><tr key={r.rule}><td>{r.rule}</td>{['nifty_earlier','nifty_later','shares_earlier','shares_later'].map(k=>
+        <td key={k} className={r[k]?.n>=30?tone(-(r[k].diff||0)):'muted'} title={r[k]?.verdict||''}>{tcell(r[k])}</td>)}</tr>)}</tbody></table></div>
+    {['EARLIER','LATER'].map(k=>rp[k]?.without&&<p key={k} className="small">Study variant on {k==='EARLIER'?'the earlier period':'the later year (read once before)'}: expiry days {rp[k].expiry_days_without.trades} trades, {sg(rp[k].expiry_days_without.expectancy)}% per trade without the trap gate; {rp[k].expiry_days_with.trades} trades, {sg(rp[k].expiry_days_with.expectancy)}% with it. The {rp[k].removed.n} trades it removed averaged {sg(rp[k].removed.mean_pct)}%.</p>)}
+    {(t.verdicts||[]).map((v,i)=><p key={i} className="small ta-tested-warn">{v}</p>)}
+    {t.note&&<p className="small muted">{t.note}</p>}
+  </>;
+}
 
 function Perf(){
   const [p,setP]=useState(null),[err,setErr]=useState('');
@@ -208,6 +239,7 @@ function Perf(){
       {p.backtest_later&&<p className="small">Later year {p.backtest_later.period} (read once, after the choice): {p.backtest_later.trades} trades, win {p.backtest_later.win_rate}%, PF {p.backtest_later.profit_factor}, expectancy {sg(p.backtest_later.expectancy)}% per trade, {rs(p.backtest_later.net_rupees_1lot)} on 1 lot.</p>}
       <p className="small ta-tested-warn">{bt.note}</p></>
       :<p className="small ta-tested-warn">No back-test result saved yet.</p>}
+    {p.traps&&<TrapStudy t={p.traps}/>}
     <h5>LIVE RECORD OF THIS TOOL'S BUY SIGNALS</h5>
     <div className="xp-grid xp-mini"><KV k="Issued" v={p.issued}/><KV k="Closed" v={p.closed}/><KV k="Win rate" v={p.win_rate!=null?p.win_rate+'%':'—'}/><KV k="Profit factor" v={p.profit_factor??'—'}/><KV k="Expectancy" v={p.expectancy!=null?sg(p.expectancy)+'%':'—'}/></div>
     {p.rows?.length>0&&<div className="table-wrap"><table className="ta-table"><thead><tr><th>Day</th><th>Underlying</th><th>Option</th><th>Score</th><th>Entry</th><th>Stop</th><th>Result</th></tr></thead>

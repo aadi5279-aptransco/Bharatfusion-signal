@@ -90,12 +90,42 @@ hidden, and a legend that disagrees caps the confidence at 60%.
 
 Anything that cannot be read says **DATA INSUFFICIENT** with the reason (blank picture, page without a chart, fewer
 than two readable price labels, no candles). Candle prices are as exact as one pixel of the chart: zoom in for
-finer prices. The right-most candle may still be forming. Times of single candles are not read yet (only the
-printed time labels).
+finer prices. The right-most candle may still be forming. A picture shows no date for each candle: candle times come
+from the BharatSignal app (next section).
 
 Measured on charts with known prices (light, dark, Kite-style, log scale, small font, JPEG): mean error 0.25–0.5
 pixel for open/high/low/close on PNG pictures, about 1.8 pixels for wicks on JPEG; current price read exactly
 wherever a tag was shown.
+
+## Candle times and period levels (from the BharatSignal app)
+
+While the BharatSignal app runs on this PC, the engine asks it (read-only, by symbol, this PC only) for:
+
+- **the chart's candles** on the same timeframe (1m, 3m, 5m, 15m, 30m, 1h, 4h, 1D, 1W, 1Mo). The picture's candles
+  are slid along Dhan's until every high and low lands on the picture's pixels (at most 1.5 px off, at least 10
+  candles, and no second place nearly as good). Then each candle has its **start time (IST)** and Dhan's exact
+  open/high/low/close, and the price scale is refined from all of them. Two equally good places, or a chart that is
+  another symbol or session, give no times (with the reason) rather than a guess.
+- **period levels**: previous week (PWO/PWH/PWL/PWC and PWE = 50%), previous day, current day, opening range (15 min;
+  `CHART_READER_OPENING` = 5, 15, 30 or 60), previous month and previous quarter. A week, month or quarter counts only
+  once its last trading session has closed by the NSE calendar (a week whose Friday is a holiday ends on Thursday);
+  MCX crude oil trades every weekday. A period the data does not fully cover is DATA INSUFFICIENT.
+
+On the captures page the levels are drawn at their prices: a finished period's from the first candle after it (last
+week's high across this week; before today's open, from the period itself), labelled at the right. Each group has
+SHOW/HIDE; the table lists every value and how many are inside the visible price range.
+
+Linked: NSE shares, the indices and MCX crude oil. Not linked (with the reason): option and futures charts (their
+candles depend on the contract), other timeframes, and any chart whose symbol was not read from the page. Without the
+app the picture is still read; dates and period levels say DATA INSUFFICIENT.
+
+### Manual calibration
+
+If a chart's price labels cannot be read, press **Calibrate price scale** under its picture on the captures page,
+click a price label on the scale and type its price, then a second one far from the first. The engine reads the
+picture again with that scale. It is used only when the labels cannot be read, and only while the scale strip looks
+the same (same picture size, not scrolled or zoomed up or down): otherwise it says so and asks you to calibrate again.
+**Clear calibration** removes it.
 
 ## How often it looks
 
@@ -133,12 +163,19 @@ prices, and presses Engine Off and Engine On in the popup. It installs Playwrigh
 | `RUN_FULL_TEST.bat` | All checks including the real-browser run. |
 
 Settings for the engine (optional environment variables): `CHART_READER_PORT` (8777), `CHART_READER_DATA`
-(the `data` folder), `CHART_READER_KEEP_DAYS` (7), `CHART_READER_MAX_MB` (1500). If you change the port, change the
+(the `data` folder), `CHART_READER_KEEP_DAYS` (7), `CHART_READER_MAX_MB` (1500), `CHART_READER_APP_URL`
+(`http://127.0.0.1:8765`, the BharatSignal app; addresses on this PC only), `CHART_READER_APP_LINK` (`0` turns the
+link off), `CHART_READER_OPENING` (15). If you change the port, change the
 engine address in the extension's Settings too.
 
 ## Next phases (each waits for your approval)
 
-3 · indicators and the drawing engine (trendlines, channels, previous week/day levels, zones) ·
+Done in drawing-engine Phase 2: the chart coordinate system (price and time to pixels, matching to Dhan's candles,
+manual calibration) and the period levels with SHOW/HIDE. Next: zones, trendlines and channels, Fibonacci,
+breakouts and retests on candle closes, then the institutional fundamental engine
+(see `docs/CONTINUATION_AUDIT.md`).
+
+3 · indicators and the rest of the drawing engine (trendlines, channels, zones) ·
 4 · Smart Money engine · 5 · several timeframes · 6 · options and expiry · 7 · trade decision and risk ·
 8 · floating dashboard and alerts · 9 · back-test and trade journal (Dhan candles through the BharatSignal app for
 NSE shares, the four indices and MCX Crude Oil, results after costs) · 10 · reliability and security testing.

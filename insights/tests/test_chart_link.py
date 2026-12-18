@@ -1,0 +1,101 @@
+"""Read-only levels and candles for the AI Chart Reader (insights/chart_link.py and its two routes)."""
+import tempfile
+import unittest
+from datetime import datetime
+from unittest.mock import Mock
+
+import numpy as np
+import pandas as pd
+
+from insights.chart_link import ChartLink
+from insights.config import IST
+from insights.tests.test_expiry import Broker, service
+
+NOW = datetime(2026, 12, 17, 11, 2, tzinfo=IST)            # Thursday, market open
+
+
+class Real(Broker):
+    """Daily candles of real calendar sessions (with the NSE holidays) and five-minute candles of today."""
+    def daily(self, item, now, days, oi=False):
+        from insights.exchange_calendar import session_kind
+        days_ = [d for d in pd.bdate_range('2026-06-01', '2026-12-16') if session_kind(d.date(), ()) != 'CLOSED']
+        idx = pd.DatetimeIndex(days_).tz_localize(IST)
+        i = np.arange(len(idx), dtype=float)
+        c = 25000+10*i
+        return pd.DataFrame(dict(open=c-5, high=c+40, low=c-40, close=c, volume=0.), index=idx)
+
+
+class ChartLinkTests(unittest.TestCase):
+    def link(self, broker=None):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        return ChartLink(service(self.tmp.name, broker or Real()), clock=lambda: NOW)
+
+    def test_levels_for_nifty(self):
+        r = self.link().levels('NIFTY', 15, now=NOW)
+        self.assertTrue(r['ok'])
+        self.assertEqual((r['kind'], r['exchange']), ('index', 'NSE'))
+        g = {x['id']: x for x in r['groups']}
+        pw = g['previous_week']
+        self.assertEqual(pw['status'], 'READ')
+        self.assertEqual((pw['first'], pw['last']), ('2026-12-07', '2026-12-11'))
+        self.assertEqual({x['key'] for x in pw['levels']}, {'PWO', 'PWH', 'PWL', 'PWC', 'PWE'})
+        self.assertEqual(g['previous_day']['last'], '2026-12-16')
+        self.assertIn('ORH', r['flat'])
+        self.assertEqual(r['opening_minutes'], 15)
+
+    def test_wrong_opening_and_names(self):
+        link = self.link()
+        with self.assertRaises(ValueError):
+            link.levels('NIFTY', 10, now=NOW)
+        for bad in ('NIFTY 24500 CE', 'NIFTY26DEC24500PE', 'NIFTY-Dec2026-FUT', ''):
+            with self.assertRaises(ValueError, msg=bad):
+                link.levels(bad, 15, now=NOW)
+        with self.assertRaises(ValueError):
+            link.candles('NIFTY', '2m', now=NOW)
+
+    def test_names_ending_in_ce_are_shares_not_options(self):
+        link = self.link()
+        link.service._lookup = lambda n: dict(segment='NSE_EQ', id='2885', kind='stock', symbol='RELIANCE') if n.upper() == 'RELIANCE' else None
+        self.assertTrue(link.levels('RELIANCE', 15, now=NOW)['ok'])
+
+    def test_candles_on_every_timeframe(self):
+        link = self.link()
+        for tf in ('1m', '3m', '5m', '15m', '30m', '1h', '4h', '1D', '1W', '1Mo'):
+            r = link.candles('NIFTY', tf, 50, now=NOW)
+            self.assertTrue(r['ok'], tf)
+            self.assertLessEqual(r['count'], 50)
+            ts = [c['t'] for c in r['candles']]
+            self.assertEqual(ts, sorted(ts), tf)
+            self.assertTrue(all(c['l'] <= min(c['o'], c['c']) and c['h'] >= max(c['o'], c['c']) for c in r['candles']), tf)
+        w = link.candles('NIFTY', '1W', 50, now=NOW)
+        self.assertTrue(w['last_forming'])                                   # the week of 14 Dec is still running
+        self.assertEqual(pd.Timestamp(w['candles'][-1]['t'], unit='s', tz='UTC').tz_convert(IST).date().isoformat(), '2026-12-14')
+        self.assertFalse(link.candles('NIFTY', '1D', 50, now=NOW)['last_forming'])
+        self.assertEqual(link.candles('NIFTY', '5m', 50, now=NOW)['volume'], 'own')
+
+    def test_answers_are_cached(self):
+        b = Real()
+        link = self.link(b)
+        link.candles('NIFTY', '5m', 100, now=NOW)
+        n = len(b.reads)
+        link.candles('NIFTY', '5m', 100, now=NOW)
+        self.assertEqual(len(b.reads), n)
+
+    def test_routes_are_read_only_and_local(self):
+        from insights.api import create_app
+        svc = Mock()
+        svc.chart_link.levels.return_value = dict(ok=True, groups=[])
+        svc.chart_link.candles.side_effect = ValueError('tf must be one of 1m')
+        client = create_app(svc).test_client()
+        r = client.get('/api/v1/chart-link/levels/NIFTY?opening=30')
+        self.assertEqual(r.status_code, 200)
+        svc.chart_link.levels.assert_called_with('NIFTY', '30')
+        self.assertEqual(client.get('/api/v1/chart-link/candles/NIFTY?tf=2m').status_code, 400)
+        self.assertEqual(client.post('/api/v1/chart-link/levels/NIFTY').status_code, 405)
+        r = client.get('/api/v1/chart-link/levels/NIFTY', environ_base={'REMOTE_ADDR': '192.168.1.5'})
+        self.assertEqual(r.status_code, 403)
+
+
+if __name__ == '__main__':
+    unittest.main()

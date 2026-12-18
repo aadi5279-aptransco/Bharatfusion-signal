@@ -146,68 +146,90 @@ def read_picture(data, parsed=None, meta=None):
             texts = ocr.merge(texts, ocr.read_texts(bgr[:, x0:x1], offset=(x0, 0), upscale=2.0))
         looks.append('both edges at 2x')
         axis = best_axis(texts)
+    manual = None
     if axis is None:
-        return insufficient('No price scale found: fewer than two price labels could be read on the chart edge.',
-                            texts_read=len(texts), looks=looks, ms=round((time.perf_counter() - t_start) * 1000))
-    col, (scale, inliers, outliers, rms) = axis
-    right = col['right']
+        from ..coords import calibration_for
+        cal_map, cal_edge, cal_side, cal_why = calibration_for(meta.get('_calibration'), rgb)
+        if cal_map is None:
+            return insufficient('No price scale found: fewer than two price labels could be read on the chart edge. '
+                                'You can calibrate this chart by hand on the captures page (two prices on the scale).'
+                                + (' ' + cal_why if meta.get('_calibration') else ''),
+                                texts_read=len(texts), looks=looks, ms=round((time.perf_counter() - t_start) * 1000))
+        manual = dict(map=cal_map, edge=cal_edge, side=cal_side, record=meta['_calibration'])
+    if manual:
+        scale, right = manual['map'], manual['side'] == 'right'
+        inliers, outliers, rms, labels, tags, refined = [], [], 0.0, [], [], 0
+        col = {'x0': manual['edge'], 'x1': W - 1} if right else {'x0': 0, 'x1': manual['edge']}
+        px0, px1 = (0, manual['edge']) if right else (manual['edge'], W)
+        times = _time_row(texts, H, 0)
+        py1 = max(10, int(min(t['y0'] for t in times)) - 3) if times else H
+        plot_bg = background(rgb[0:py1, px0:px1])
+        ys = [p['y'] for p in manual['record']['points']]
+        seps = _separators(rgb, plot_bg, px0, px1, 0, py1, ys)
+        below = [r for r in seps if r > max(ys)]
+        above = [r for r in seps if r < min(ys)]
+        pt, pb = (above[-1] + 1 if above else 0), (below[0] if below else py1)
+    else:
+        col, (scale, inliers, outliers, rms) = axis
+        right = col['right']
 
-    # Coloured boxes on the scale are price tags (last price, indicator values), not tick labels.
-    strip = rgb[:, max(0, int(col['x0']) - 2):min(W, int(col['x1']) + 3)]
-    axis_bg = background(strip, 1)
-    tags, labels = [], []
-    for t in texts:
-        if t['x1'] < col['x0'] - 4 or t['x0'] > col['x1'] + 4:
-            continue
-        ring = _beside_colour(rgb, t)
-        if ring and np.linalg.norm(np.array(ring) - np.array(axis_bg)) > 60:
-            got = ocr.axis_number(t['text'])
-            tags.append({**t, 'colour': ring, 'value': got[0] if got else None, 'decimals': got[1] if got else 0})
-    tag_ids = {id(t) for t in tags}
-    labels = [t for t in col['items'] if not any(abs(t['cy'] - g['cy']) < 2 and abs(t['cx'] - g['cx']) < 4 for g in tags)]
+    if not manual:
+        # Coloured boxes on the scale are price tags (last price, indicator values), not tick labels.
+        strip = rgb[:, max(0, int(col['x0']) - 2):min(W, int(col['x1']) + 3)]
+        axis_bg = background(strip, 1)
+        tags, labels = [], []
+        for t in texts:
+            if t['x1'] < col['x0'] - 4 or t['x0'] > col['x1'] + 4:
+                continue
+            ring = _beside_colour(rgb, t)
+            if ring and np.linalg.norm(np.array(ring) - np.array(axis_bg)) > 60:
+                got = ocr.axis_number(t['text'])
+                tags.append({**t, 'colour': ring, 'value': got[0] if got else None, 'decimals': got[1] if got else 0})
+        tag_ids = {id(t) for t in tags}
+        labels = [t for t in col['items'] if not any(abs(t['cy'] - g['cy']) < 2 and abs(t['cx'] - g['cx']) < 4 for g in tags)]
 
-    # Plot area: left of the scale (or right of a left scale), above the time labels.
-    edge = min([int(col['x0'])] + [_tag_left(rgb, g, g['colour']) for g in tags]) if right else \
-        max([int(math.ceil(col['x1']))] + [int(g['x1']) for g in tags])
-    px0, px1 = (0, max(10, edge - 3)) if right else (min(W - 10, edge + 3), W)
-    times = _time_row(texts, H, max(t['cy'] for t in labels) if labels else 0)
-    py1 = max(10, int(min(t['y0'] for t in times)) - 3) if times else H
-    plot_bg = background(rgb[0:py1, px0:px1])
+        # Plot area: left of the scale (or right of a left scale), above the time labels.
+        edge = min([int(col['x0'])] + [_tag_left(rgb, g, g['colour']) for g in tags]) if right else \
+            max([int(math.ceil(col['x1']))] + [int(g['x1']) for g in tags])
+        px0, px1 = (0, max(10, edge - 3)) if right else (min(W - 10, edge + 3), W)
+        times = _time_row(texts, H, max(t['cy'] for t in labels) if labels else 0)
+        py1 = max(10, int(min(t['y0'] for t in times)) - 3) if times else H
+        plot_bg = background(rgb[0:py1, px0:px1])
 
-    # Refit on the exact grid rows when the chart has grid lines.
-    refined = 0
-    for t in labels:
-        t['ink_y'] = _ink_centre(rgb, t, axis_bg)
-        g = _grid_row(rgb, plot_bg, t['ink_y'], px0, px1)
-        t['y'] = g if g is not None else t['ink_y']
-        refined += g is not None
-    if refined < 0.6 * len(labels):
+        # Refit on the exact grid rows when the chart has grid lines.
+        refined = 0
         for t in labels:
-            t['y'] = t['ink_y']
-    elif refined < len(labels):                       # put labels without a grid row on the same footing
-        shift = float(np.median([t['y'] - t['ink_y'] for t in labels if t['y'] != t['ink_y']]))
-        for t in labels:
-            if t['y'] == t['ink_y']:
-                t['y'] = t['ink_y'] + shift
-    got = fit(labels) if len(labels) >= 2 else None
-    if got is None:
-        return insufficient('The price labels found do not agree on one price scale.', ms=round((time.perf_counter() - t_start) * 1000))
-    scale, inliers, outliers, rms = got
+            t['ink_y'] = _ink_centre(rgb, t, axis_bg)
+            g = _grid_row(rgb, plot_bg, t['ink_y'], px0, px1)
+            t['y'] = g if g is not None else t['ink_y']
+            refined += g is not None
+        if refined < 0.6 * len(labels):
+            for t in labels:
+                t['y'] = t['ink_y']
+        elif refined < len(labels):                       # put labels without a grid row on the same footing
+            shift = float(np.median([t['y'] - t['ink_y'] for t in labels if t['y'] != t['ink_y']]))
+            for t in labels:
+                if t['y'] == t['ink_y']:
+                    t['y'] = t['ink_y'] + shift
+        got = fit(labels) if len(labels) >= 2 else None
+        if got is None:
+            return insufficient('The price labels found do not agree on one price scale.', ms=round((time.perf_counter() - t_start) * 1000))
+        scale, inliers, outliers, rms = got
 
-    ys = [t['y'] for t in inliers]
-    ticks = [t['y'] for t in labels]                  # where labels are, or would be (a tag can hide one)
-    vals = sorted(t['value'] for t in inliers)
-    step = min((b - a for a, b in zip(vals, vals[1:]) if b > a), default=None)
-    if step and scale.kind == 'linear':
-        for k in range(1, 60):
-            for v in (vals[0] - k * step, vals[-1] + k * step, *(a + step for a in vals)):
-                y = scale.y(v)
-                if 0 <= y <= py1:
-                    ticks.append(y)
-    seps = _separators(rgb, plot_bg, px0, px1, 0, py1, ticks)
-    below = [r for r in seps if r > max(ys)]
-    above = [r for r in seps if r < min(ys)]
-    pt, pb = (above[-1] + 1 if above else 0), (below[0] if below else py1)
+        ys = [t['y'] for t in inliers]
+        ticks = [t['y'] for t in labels]                  # where labels are, or would be (a tag can hide one)
+        vals = sorted(t['value'] for t in inliers)
+        step = min((b - a for a, b in zip(vals, vals[1:]) if b > a), default=None)
+        if step and scale.kind == 'linear':
+            for k in range(1, 60):
+                for v in (vals[0] - k * step, vals[-1] + k * step, *(a + step for a in vals)):
+                    y = scale.y(v)
+                    if 0 <= y <= py1:
+                        ticks.append(y)
+        seps = _separators(rgb, plot_bg, px0, px1, 0, py1, ticks)
+        below = [r for r in seps if r > max(ys)]
+        above = [r for r in seps if r < min(ys)]
+        pt, pb = (above[-1] + 1 if above else 0), (below[0] if below else py1)
 
     ok = np.ones((pb - pt, px1 - px0), bool)
     for t in texts:                                   # legend and other writing inside the chart is not price data
@@ -319,14 +341,18 @@ def read_picture(data, parsed=None, meta=None):
                 checks.append({'what': f"Line {ln.get('name') or ln['colour']} vs its legend value", 'ok': gap <= 3,
                                'detail': f'{gap:.1f} px apart'})
     steps_ok = regular_steps([t['value'] for t in inliers])
-    checks.append({'what': 'Price labels step evenly', 'ok': steps_ok if scale.kind == 'linear' else None,
-                   'detail': 'linear scale' if scale.kind == 'linear' else 'log scale: steps are not even by design'})
+    if not manual:
+        checks.append({'what': 'Price labels step evenly', 'ok': steps_ok if scale.kind == 'linear' else None,
+                       'detail': 'linear scale' if scale.kind == 'linear' else 'log scale: steps are not even by design'})
 
     # ------------------------------------------------------------ confidence
     n = len(inliers)
-    s_conf = {2: 0.45, 3: 0.8, 4: 0.92}.get(n, 1.0 if n >= 5 else 0.0)
-    s_conf *= 1.0 if rms <= 0.8 else 0.9 if rms <= 1.5 else 0.75
-    s_conf *= sum(t['conf'] for t in inliers) / n
+    if manual:
+        s_conf = 0.7                                   # two points you set: right only while the scale does not move
+    else:
+        s_conf = {2: 0.45, 3: 0.8, 4: 0.92}.get(n, 1.0 if n >= 5 else 0.0)
+        s_conf *= 1.0 if rms <= 0.8 else 0.9 if rms <= 1.5 else 0.75
+        s_conf *= sum(t['conf'] for t in inliers) / n
     if steps_ok is False and scale.kind == 'linear':
         s_conf *= 0.8
     count = candles.get('count', 0)
@@ -340,6 +366,9 @@ def read_picture(data, parsed=None, meta=None):
     confidence = round(100 * (0.45 * s_conf + 0.35 * c_conf + 0.20 * k_conf))
     status = 'READ' if count and s_conf >= 0.5 else 'PARTIAL'
     warnings = [candles['warning']] if candles.get('warning') else []
+    if manual and manual['record'].get('blank_edge'):
+        warnings.append('The price scale strip shows no writing, so a scroll or zoom cannot be noticed: calibrate again '
+                        'after moving the chart up or down or zooming.')
     if any(c['ok'] is False and ('chart legend' in c['what'] or c['what'].startswith('Price tag vs legend'))
            for c in checks):
         confidence = min(confidence, 60)             # the page itself disagrees with the picture: do not sound sure
@@ -371,7 +400,9 @@ def read_picture(data, parsed=None, meta=None):
         'engine': ocr.ENGINE_NAME, 'looks': looks, 'size': [W, H],
         'layout': {'plot': [px0, 0, px1, py1], 'price_pane': [px0, pt, px1, pb], 'axis_side': 'right' if right else 'left',
                    'axis_x': [round(col['x0']), round(col['x1'])], 'time_axis_y': py1 if times else None},
-        'price_scale': {'status': 'READ', 'basis': 'calculated', 'source': f'OCR of {n} price labels on the {"right" if right else "left"} scale',
+        'price_scale': {'status': 'READ', 'basis': 'user-calibrated' if manual else 'calculated',
+                        'source': (f"manual calibration: two prices you set at {time.strftime('%d %b %H:%M', time.localtime(manual['record'].get('saved', 0)))}"
+                                   if manual else f'OCR of {n} price labels on the {"right" if right else "left"} scale'),
                         'scale': scale.kind, 'price_per_px': round(precision, 6),
                         'top_price': rp(scale.price(pt)), 'bottom_price': rp(scale.price(pb)),
                         'fit_error_px': round(rms, 2), 'grid_refined': refined >= 0.6 * len(labels),

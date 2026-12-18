@@ -114,6 +114,8 @@ class InsightsService:
         self.technical=TechnicalTab(self,_holiday_set)
         from insights.expiry.engine import ExpiryEngine
         self.expiry=ExpiryEngine(self,_holiday_set)     # Expiry tool on Index Options and F&O Stocks (insights/expiry).
+        from insights.chart_link import ChartLink
+        self.chart_link=ChartLink(self,_holiday_set)    # Read-only levels and candles for the AI Chart Reader.
         from insights.sector_flow import SectorFlow
         from insights.technical import data as _ta_data
         self.sector_flow=SectorFlow(self,getattr(self.smart_money,'footprints',None),lambda now:_ta_data.market_open(now,_holiday_set(),dict(segment='IDX_I')))

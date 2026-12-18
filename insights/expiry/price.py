@@ -292,9 +292,9 @@ def session_levels(raw, now, open_minute):
         y = d[d.index.date < now.date()]
         if len(y):
             out['PDH'], out['PDL'], out['PDC'] = float(y.high.iloc[-1]), float(y.low.iloc[-1]), float(y.close.iloc[-1])
-    w = raw.get('weekly')
-    if w is not None and len(w) >= 2:
-        out['PWH'], out['PWL'] = float(w.high.iloc[-2]), float(w.low.iloc[-2])
+    w = raw.get('weekly')                             # complete weeks only (technical/data.periods): the last is last week
+    if w is not None and len(w) >= 1:
+        out['PWH'], out['PWL'] = float(w.high.iloc[-1]), float(w.low.iloc[-1])
     return out
 
 

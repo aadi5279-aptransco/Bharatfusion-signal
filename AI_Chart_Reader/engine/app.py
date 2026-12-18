@@ -26,8 +26,11 @@ def _error(message, status):
     return JSONResponse({'ok': False, 'error': message}, status_code=status)
 
 
+OWN_PAGE_POSTS = ('/api/stop', '/api/calibration', '/api/calibration/clear')
+
+
 def create_app(root=None, *, store=None, local_clients=LOCAL_CLIENTS, exit_token=None, on_exit=None, worker=True,
-               **store_options):
+               link=None, **store_options):
     """worker: True starts the background picture reader, False reads nothing, or pass a ReadingWorker.
     on_exit: called by the Off switch (/api/stop) and by the setup script (/api/exit)."""
     @asynccontextmanager
@@ -39,7 +42,8 @@ def create_app(root=None, *, store=None, local_clients=LOCAL_CLIENTS, exit_token
     app = FastAPI(title=config.APP_NAME, version=config.VERSION, docs_url=None, redoc_url=None, openapi_url=None,
                   lifespan=lifespan)
     app.state.store = store or Store(root, **store_options)
-    app.state.worker = ReadingWorker(app.state.store) if worker is True else (worker or None)
+    app.state.link = link
+    app.state.worker = ReadingWorker(app.state.store, link=link) if worker is True else (worker or None)
 
     @app.middleware('http')
     async def guard(request: Request, call_next):
@@ -56,7 +60,7 @@ def create_app(root=None, *, store=None, local_clients=LOCAL_CLIENTS, exit_token
             if request.headers.get('x-chart-reader') != '1':
                 return _error('Only the AI Chart Reader extension may send to this engine.', 403)
             origin = request.headers.get('origin')
-            own_page = origin == f"http://{request.headers.get('host', '')}" and request.url.path == '/api/stop'
+            own_page = origin == f"http://{request.headers.get('host', '')}" and request.url.path in OWN_PAGE_POSTS
             if origin and not origin.startswith(EXTENSION_ORIGINS) and not own_page:
                 return _error('Web pages may not send to this engine.', 403)
             length = request.headers.get('content-length')
@@ -165,6 +169,52 @@ def create_app(root=None, *, store=None, local_clients=LOCAL_CLIENTS, exit_token
         if not got:
             return _error('No reading for this chart yet.', 404)
         return {'ok': True, 'reading': app.state.store.summary(got) if short else got}
+
+    @app.get('/api/calibration')
+    def get_calibration(chart_key: str):
+        rec = app.state.store.calibration(chart_key[:120])
+        return {'ok': True, 'calibration': {k: v for k, v in rec.items() if k != 'signature'} if rec else None,
+                'link': app.state.link.state() if app.state.link is not None else {'enabled': False}}
+
+    @app.post('/api/calibration')
+    async def set_calibration(request: Request):
+        # Two prices you read off the chart's scale, for a chart whose labels OCR cannot read. Saved for this chart
+        # only, and used only while the price scale strip looks the same (not scrolled or zoomed).
+        body = await _json(request)
+        if body is None or not isinstance(body.get('chart_key'), str):
+            return _error('Send chart_key, frame_id and two points as JSON.', 400)
+        key = body['chart_key'][:120]
+        try:
+            frame_id = int(body.get('frame_id'))
+        except (TypeError, ValueError):
+            return _error('frame_id must be a number.', 400)
+        got = app.state.store.image(frame_id)
+        frame = app.state.store.frame(frame_id)
+        if got is None or frame is None or frame.get('chart_key') != key:
+            return _error('That picture of this chart is not kept any more: capture again and calibrate on the newest one.', 404)
+        import cv2
+        import numpy as np
+        from .coords import calibration_record
+        bgr = cv2.imdecode(np.frombuffer(got[0], np.uint8), cv2.IMREAD_COLOR)
+        if bgr is None:
+            return _error('The picture could not be opened.', 400)
+        try:
+            rec = calibration_record(body.get('points'), cv2.cvtColor(bgr, cv2.COLOR_BGR2RGB), kind=body.get('kind', 'linear'),
+                                     side=body.get('side', 'right'), frame_id=frame_id)
+        except ValueError as exc:
+            return _error(str(exc), 400)
+        await run_in_threadpool(app.state.store.save_calibration, key, rec)
+        if app.state.worker is not None:          # read the same picture again with the new scale
+            app.state.worker.submit(frame_id, key, got[0], frame.get('parsed') or {}, {})
+        return {'ok': True, 'calibration': {k: v for k, v in rec.items() if k != 'signature'},
+                'note': 'Saved. It is used when the scale labels cannot be read, while the scale is not scrolled or zoomed.'}
+
+    @app.post('/api/calibration/clear')
+    async def clear_calibration(request: Request):
+        body = await _json(request)
+        if body is None or not isinstance(body.get('chart_key'), str):
+            return _error('Send chart_key as JSON.', 400)
+        return {'ok': True, 'cleared': await run_in_threadpool(app.state.store.clear_calibration, body['chart_key'][:120])}
 
     @app.post('/api/stop')
     def stop_engine():

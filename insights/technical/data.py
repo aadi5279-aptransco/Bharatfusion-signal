@@ -68,31 +68,17 @@ def bucket(f, minutes, now, open_=OPEN, close=CLOSE):
     return g
 
 
-def periods(daily, how, now, close=CLOSE):
-    """(completed weekly or monthly candles, the one still forming or None)."""
+def periods(daily, how, now, close=CLOSE, holidays=None, commodity=False):
+    """(completed weekly or monthly candles, the one still forming or None). A period is complete when its last trading
+    session by the exchange calendar has closed and is in the data (insights/levels.py), so a week whose Friday is a
+    holiday is complete at Thursday's close."""
+    from insights import levels as LV
     if daily is None or daily.empty:
         return daily, None
-    naive = daily.index.tz_localize(None) if daily.index.tz is not None else daily.index
-    key = naive.to_period('W-SUN' if how == 'W' else 'M')
-    d = daily.copy()
-    d.index = key
-    g = d.groupby(level=0).agg(open=('open', 'first'), high=('high', 'max'), low=('low', 'min'), close=('close', 'last'), volume=('volume', 'sum'))
-    last = g.index[-1]
-    if how == 'W':
-        done_at = last.start_time+pd.Timedelta(days=4, minutes=close)
-    else:
-        day = last.end_time.normalize()
-        while day.weekday() > 4:
-            day -= pd.Timedelta(days=1)
-        done_at = day+pd.Timedelta(minutes=close)
-    g.index = pd.DatetimeIndex([p.start_time for p in g.index]).tz_localize(IST)
-    now_naive = pd.Timestamp(now).tz_convert(IST).tz_localize(None)
-    forming = None
-    if now_naive < done_at:
-        x = g.iloc[-1]
-        forming = dict(start=g.index[-1].date().isoformat(), open=float(x.open), high=float(x.high), low=float(x.low), close=float(x.close))
-        g = g.iloc[:-1]
-    return g, forming
+    g, forming = LV.split(daily, how, now, holidays=holidays, close=close, commodity=commodity)
+    if forming:
+        forming = {k: forming[k] for k in ('start', 'open', 'high', 'low', 'close')}
+    return g[['open', 'high', 'low', 'close', 'volume']], forming
 
 
 def market_open(now, holidays=None, item=None):
@@ -175,7 +161,7 @@ def frames(broker, item, now):
     forming = {}
     for name, how in (('weekly', 'W'), ('monthly', 'M')):
         if out.get('daily') is not None and len(out['daily']):
-            out[name], forming[name] = periods(out['daily'], how, now, close)
+            out[name], forming[name] = periods(out['daily'], how, now, close, commodity=commodity)
         else:
             out[name] = None
             why[name] = 'built from daily candles, which are unavailable'

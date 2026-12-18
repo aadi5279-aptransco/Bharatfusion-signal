@@ -85,6 +85,10 @@ echo     4. Pin "AI Chart Reader" to the toolbar with the puzzle-piece button.
 echo     After an update, press the round Reload arrow on the AI Chart Reader card instead.
 echo     Updating from version 0.1.0: press Remove on the old AI Chart Reader card first, then Load unpacked again
 echo     ^(once only: the Engine On switch needs the extension's new fixed ID^).
+echo.
+echo Candle dates and period levels ^(last week, yesterday, today, opening range, last month, last quarter^)
+echo come from the BharatSignal app on this PC while it runs: start it as usual. Without it the picture is still read.
+echo If a chart's scale labels cannot be read, press "Calibrate price scale" on the captures page and click two labels.
 (<nul set /p="%CD%\extension")| clip
 echo.
 echo SETUP COMPLETE.

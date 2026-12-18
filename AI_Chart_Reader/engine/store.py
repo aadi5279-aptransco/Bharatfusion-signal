@@ -38,6 +38,8 @@ CREATE TABLE IF NOT EXISTS charts(
 CREATE TABLE IF NOT EXISTS readings(
   frame_id INTEGER PRIMARY KEY, chart_key TEXT, read_at TEXT, status TEXT, confidence INTEGER, ms INTEGER, body TEXT);
 CREATE INDEX IF NOT EXISTS readings_chart ON readings(chart_key, frame_id);
+CREATE TABLE IF NOT EXISTS calibrations(
+  chart_key TEXT PRIMARY KEY, saved_at TEXT, body TEXT);
 CREATE TABLE IF NOT EXISTS sources(
   source_id TEXT PRIMARY KEY, first_seen TEXT, last_seen TEXT, state TEXT, note TEXT, host TEXT, chart_key TEXT,
   interval_s REAL, last_frame_at TEXT, frames INTEGER DEFAULT 0);
@@ -224,6 +226,22 @@ class Store:
                        '(SELECT id FROM frames WHERE archived=0)', (chart_key, int(frame_id)))
         return stamp
 
+    # ------------------------------------------------------------ manual calibration (two prices you set)
+
+    def calibration(self, chart_key):
+        with self._db() as db:
+            row = db.execute('SELECT body FROM calibrations WHERE chart_key=?', (str(chart_key)[:120],)).fetchone()
+        return json.loads(row['body']) if row else None
+
+    def save_calibration(self, chart_key, record):
+        with self._db() as db:
+            db.execute('INSERT OR REPLACE INTO calibrations(chart_key,saved_at,body) VALUES(?,?,?)',
+                       (str(chart_key)[:120], self.clock().isoformat(timespec='seconds'), json.dumps(record)))
+
+    def clear_calibration(self, chart_key):
+        with self._db() as db:
+            return db.execute('DELETE FROM calibrations WHERE chart_key=?', (str(chart_key)[:120],)).rowcount > 0
+
     def reading(self, frame_id):
         with self._db() as db:
             row = db.execute('SELECT body FROM readings WHERE frame_id=?', (int(frame_id),)).fetchone()
@@ -259,7 +277,29 @@ class Store:
                 'failed': [f"{c.get('what')} ({c.get('detail')})" for c in reading.get('cross_checks') or []
                            if c.get('ok') is False],
                 'checks_passed': sum(1 for c in reading.get('cross_checks') or [] if c.get('ok') is True),
-                'warnings': list(reading.get('warnings') or [])}
+                'warnings': list(reading.get('warnings') or []),
+                'scale_basis': scale.get('basis'),
+                'link': {k: (reading.get('chart_link') or {}).get(k) for k in ('status', 'symbol', 'timeframe', 'reason')}
+                if reading.get('chart_link') else None,
+                'times': {k: (reading.get('chart_map') or {}).get(k) for k in ('status', 'reason', 'first_time', 'last_time')}
+                if reading.get('chart_map') else None,
+                'levels': Store._levels_short(reading.get('levels'))}
+
+    @staticmethod
+    def _levels_short(levels):
+        if not levels:
+            return None
+        if levels.get('status') != 'READ':
+            return {'status': levels.get('status'), 'reason': levels.get('reason'), 'rows': []}
+        rows = []
+        for g in levels.get('groups') or []:
+            if g.get('status') != 'READ':
+                rows.append({'group': g.get('label'), 'missing': g.get('reason')})
+                continue
+            for lv in g.get('levels') or []:
+                rows.append({'group': g.get('label'), 'key': lv.get('key'), 'value': lv.get('value'),
+                             'visible': lv.get('visible')})
+        return {'status': 'READ', 'rows': rows, 'drawn_with': levels.get('drawn_with')}
 
     # ------------------------------------------------------------ reading back
 

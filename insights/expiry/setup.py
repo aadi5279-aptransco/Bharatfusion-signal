@@ -15,6 +15,7 @@ from __future__ import annotations
 import math
 from datetime import datetime, time as dtime
 
+from insights.expiry import traps as TR
 from insights.expiry import diverge as DIV, futures as FU
 from insights.technical.option_math import MIN_TICK, round_cost
 from insights.option_math import price as bs_price
@@ -31,7 +32,8 @@ NOT_PROVEN = ('Watch-only. The score is a checklist total, not a win probability
               '-6.6%. Use the card as a checklist, not as a signal to trade blindly; the live record under Performance follows '
               'every BUY card.')
 EXPIRY_DAY_NOTE = ('Expiry day: on past NIFTY expiry days these entries lost about 19% of the premium per trade (both test '
-                   'periods) as time decay and gamma work against option buyers.')
+                   'periods) as time decay and gamma work against option buyers. The trap check removed about half of them '
+                   '(those averaged -22% and -19%); the rest still lost about 16% per trade.')
 
 
 def clamp(x, lo=0., hi=1.):
@@ -430,6 +432,10 @@ def decide(name, kind, P, fut, ch, radar, trap, div_rows, data, ctx):
             common.append(conflict_text)
         else:
             b['comp']['htf'][1].append('timeframes disagree, allowed because a reversal is confirmed')
+    xt = ctx.get('expiry_traps') or []
+    blocked = TR.against(xt, best)
+    if ctx.get('expiry_day') and blocked:            # expiry day: a trap on this side means no new option buy
+        common.extend(f"Expiry-day trap: {t['text']}" for t in blocked[:3])
     gates = common+b['gates']
     sc = b['score']
     signal = f"BUY {b['opt']}" if sc >= 75 and not gates and b['levels'] else 'NO TRADE'
@@ -468,6 +474,9 @@ def decide(name, kind, P, fut, ch, radar, trap, div_rows, data, ctx):
                       volume=_vol_text(div_rows), divergence=_div_text(div_rows, best), smc=_smc_text(P, best),
                       gamma_iv=_giv_text(ch)),
         traps=trap_text,
+        expiry_traps=dict(enforced=bool(ctx.get('expiry_day')), items=xt, shown_only=list(TR.SHOWN_ONLY),
+                          note=('Expiry day: a trap on the card\'s side turns it to NO TRADE.' if ctx.get('expiry_day') else
+                                'Shown for review; enforced on expiry day only.')),
         invalidation=dict(underlying=inval_u, premium=lv['stop'] if lv else None,
                           conditions=_cancel(best, P, lv, ctx)),
         reasons=reasons if signal != 'NO TRADE' else (gates or [f"Score {sc} is below 75"])+reasons[:3],

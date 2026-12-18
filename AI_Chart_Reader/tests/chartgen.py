@@ -79,7 +79,7 @@ def ema(values, n):
 
 def render(candles, *, theme='light', width=900, height=500, axis_w=72, time_h=28, pitch=12, body=7, log=False,
            volume='overlay', ema_n=20, ema2_n=None, tag=True, legend=True, grid=True, price_line=True, font_size=12,
-           style='comma', decimals=None, sub_pane=False, legend_green=True, fmt='png'):
+           style='comma', decimals=None, sub_pane=False, legend_green=True, fmt='png', labels=True):
     """Returns (picture bytes, truth). volume: 'overlay' (TradingView style), 'pane' (own pane at the bottom) or None."""
     t = THEMES[theme]
     plot_w, plot_h = width - axis_w, height - time_h
@@ -117,7 +117,7 @@ def render(candles, *, theme='light', width=900, height=500, axis_w=72, time_h=2
     if grid:
         for v, y in ticks:
             d.line([(0, math.floor(y)), (plot_w - 1, math.floor(y))], fill=t['grid'])
-    for v, y in ticks:
+    for v, y in ticks if labels else ():
         d.text((plot_w + 8, y), label(v, style, decimals), fill=t['text'], font=fnt, anchor='lm')
     x_right = plot_w - 3 * pitch
     xs = [x_right - (len(shown) - 1 - i) * pitch for i in range(len(shown))]
