@@ -154,6 +154,48 @@ picture again with that scale. It is used only when the labels cannot be read, a
 the same (same picture size, not scrolled or zoomed up or down): otherwise it says so and asks you to calibrate again.
 **Clear calibration** removes it.
 
+## Patterns, harmonics and alerts (Phase 4)
+
+Two more layers, with the same fields as every drawing:
+
+- **Chart patterns** from the shared pattern rules that every tab of the app uses (`patterns/`, confirmed pivots and
+  earlier candles only): double and triple tops and bottoms, head and shoulders, rectangles, triangles, wedges, flags,
+  pennants, cup and handle, rounding bottom, VCP and Darvas box. Breakout level = the pattern's line, invalidation = its
+  stop, target = the measured move.
+- **Harmonics** on the swings: Gartley, Bat, Butterfly, Crab and AB=CD with the published ratio ranges. The reversal zone
+  (PRZ) is where the D level from XA and the CD projection overlap; the drawing says whether price is waiting for it,
+  inside it, has held (closed back out on the reversal side) or failed. Targets: 38.2% and 61.8% of A to D.
+
+**Alerts**, judged on closes, never wicks, for every drawing's breakout level (a sloped line at its value on each
+candle):
+
+| Alert | When |
+|---|---|
+| BREAKOUT (harmonics: REVERSAL) | a close more than 0.1 ATR beyond the level, after a close that was not |
+| RETEST | within 8 candles, a candle reaches back to within 0.25 ATR of the level and still closes on the breakout side |
+| FAILED | within 8 candles, a close 0.1 ATR back on the old side: a fake breakout |
+
+The Guide lists the alerts of the last 16 candles, each with what that kind of alert did in the back-test.
+
+### Back-test of the alerts (after costs)
+
+`insights/drawing_study.py`, rules and yardstick written down before the run: 120 F&O shares, the five indices and
+MCX crude oil, 15-minute candles built from Dhan's five-minute ones, Jan 2024 to Dec 2026. Every four candles the
+drawings are rebuilt from earlier candles only (the live code), and each alert is traded at the next candle's open:
+stop half an ATR beyond the level, the drawing's own target (or 2R), out by 15:00, costs of 0.04% (indices), 0.10%
+(shares) and 0.05% (crude) per round trip. An alert kind had to make money on Jan 2024 to Nov 2025 with 100+ trades
+and a profit factor of 1.1; Dec 2025 to Dec 2026 was read once, after that, as a check.
+
+| | Trades | Won | Net per trade | Profit factor |
+|---|---|---|---|---|
+| Jan 2024 to Nov 2025 | 682,734 | 36.8% | -0.076% | 0.75 |
+| Dec 2025 to Dec 2026 | 364,019 | 36.4% | -0.081% | 0.72 |
+
+**No alert kind made money after costs** (profit factors 0.70 to 0.81 on the first period, 0.66 to 0.88 on the second),
+so every alert is shown as watch-only. Before costs they made a little (+0.01% to +0.04% per trade), less than a round
+trip costs. Higher quality scores did not do better, and about a third of breakouts failed within eight candles. The
+drawings are useful as levels to watch; they are not a trading system.
+
 ## How often it looks
 
 | Setting | Default | What happens |
@@ -199,9 +241,10 @@ engine address in the extension's Settings too.
 
 Done in drawing-engine Phase 2: the chart coordinate system (price and time to pixels, matching to Dhan's candles,
 manual calibration) and the period levels with SHOW/HIDE. Done in Phase 3: zones, trendlines, channels, pitchfork,
-Fibonacci and the guide, on any minute or hour timeframe. Next (Phase 4): chart patterns and harmonics, breakout and
-retest alerts on closes, back-tested after costs; then the overlay on the broker chart and the institutional
-fundamental engine (see `docs/CONTINUATION_AUDIT.md`).
+Fibonacci and the guide, on any minute or hour timeframe. Done in Phase 4: chart patterns and harmonics, breakout,
+retest and failed-breakout alerts on closes, and their back-test after costs (none made money). Next (Phase 5): the
+overlay on the broker chart with SHOW/HIDE and several timeframes kept in step; then the institutional fundamental
+engine (see `docs/CONTINUATION_AUDIT.md`).
 
 3 · indicators ·
 4 · Smart Money engine · 5 · several timeframes · 6 · options and expiry · 7 · trade decision and risk ·

@@ -89,9 +89,10 @@ echo.
 echo Candle dates and period levels ^(last week, yesterday, today, opening range, last month, last quarter^)
 echo come from the BharatSignal app on this PC while it runs: start it as usual. Without it the picture is still read.
 echo If a chart's scale labels cannot be read, press "Calibrate price scale" on the captures page and click two labels.
-echo Version 0.4.0 adds zones, trendlines, channels, a pitchfork, Fibonacci and a Guide card ^(what to watch on the next
-echo closes^) for any minute or hour chart, 1D, 1W and 1Mo, with SHOW/HIDE per layer on the captures page. Press Reload
-echo on the AI Chart Reader card in chrome://extensions after this setup. No buy or sell signals: not back-tested yet.
+echo Version 0.5.0: zones, trendlines, channels, a pitchfork, Fibonacci, chart patterns and harmonics with a Guide card
+echo ^(what to watch on the next closes^) and breakout, retest and failed-breakout alerts, for any minute or hour chart,
+echo 1D, 1W and 1Mo, with SHOW/HIDE per layer on the captures page. Each alert shows its back-test result after costs.
+echo Press Reload on the AI Chart Reader card in chrome://extensions after this setup. No buy or sell signals.
 (<nul set /p="%CD%\extension")| clip
 echo.
 echo SETUP COMPLETE.

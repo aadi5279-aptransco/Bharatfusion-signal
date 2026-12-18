@@ -17,7 +17,7 @@ from . import config
 from .coords import ChartMap, Map, app_symbol, app_timeframe, match
 
 FINISHED = ('previous_week', 'previous_day', 'previous_month', 'previous_quarter')
-LAYERS = ('zones', 'trendlines', 'channels', 'pitchfork', 'fibonacci')
+LAYERS = ('zones', 'trendlines', 'channels', 'pitchfork', 'fibonacci', 'patterns', 'harmonics')
 DRAW_COUNT = 400
 
 
@@ -138,6 +138,23 @@ def place_drawings(got, cmap, placer, pane):
                                  'visible': bool(top <= y <= bottom)})
             d['draw'] = {'shape': 'levels', 'x1': round(x1, 1), 'x2': x_right, 'rows': rows}
             d['visible'] = any(r['visible'] for r in rows)
+        elif kind == 'harmonic':
+            z = (d.get('boundaries') or {}).get('prz') or {}
+            pts = (d.get('boundaries') or {}).get('points') or []
+            y1, y2 = cmap.y(z.get('high')), cmap.y(z.get('low'))
+            xc = placer.x_or(pts[-1], x_left) if pts else x_left
+            rect = ({'x1': round(xc, 1), 'x2': x_right, 'y1': round(y1, 1), 'y2': round(y2, 1)}
+                    if y1 is not None and y2 is not None and y1 == y1 and y2 == y2 else None)
+            poly = []
+            if placer.ok:
+                for p in pts:
+                    xp, yp = placer.x(p), cmap.y(p['price'])
+                    if xp is not None and yp is not None and yp == yp:
+                        poly.append({'x': round(xp, 1), 'y': round(yp, 1), 'label': p.get('label')})
+            d['draw'] = {'shape': 'harmonic', 'points': poly, 'prz': rect}
+            d['visible'] = bool(rect and rect['y2'] >= top and rect['y1'] <= bottom) or any(top <= q['y'] <= bottom for q in poly)
+            if not placer.ok:
+                d['not_drawn'] = 'Only the reversal zone is drawn: the swing points need candle times.'
         elif not placer.ok:
             d['not_drawn'] = 'Sloped lines need candle times: the picture was not matched to the app\'s candles.'
         else:
@@ -189,6 +206,7 @@ def _drawings(link, sym, tf, cmap, app_rows, pane, matched):
     return {'status': 'READ', 'tf': got.get('tf'), 'as_of': got.get('as_of'), 'source': got.get('source'),
             'counts': got.get('counts'), 'atr': got.get('atr'), 'swings': got.get('swings'),
             'last_completed': got.get('last_completed'), 'guide': got.get('guide'), 'items': items,
+            'alerts': got.get('alerts') or [],
             'placed_with': ('matched candle times and the matched scale' if placer.ok else
                             'prices only (the picture was not matched to the app\'s candles): zones and Fibonacci are '
                             'drawn across the chart, sloped lines are not drawn'),

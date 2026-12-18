@@ -92,6 +92,27 @@ class ChartLinkTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             link.drawings('NIFTY', '30s', now=NOW)
 
+    def test_back_test_verdicts_are_attached(self):
+        from unittest import mock
+        from insights import chart_link as CL
+        study = dict(tf='15m', instruments=129, verdicts={
+            'zones BREAKOUT': dict(works=False, why='lost after costs on the earlier period',
+                                   earlier=dict(n=900, win=40., avg_net=-.05, avg_r=-.1, pf=.8), later=dict(n=400)),
+            'trendlines RETEST': dict(works=True, why='works on the earlier period',
+                                      earlier=dict(n=300, win=55., avg_net=.03, avg_r=.1, pf=1.2), later=dict(n=100))})
+        with mock.patch.object(CL, '_study', return_value=study):
+            r = self.link().drawings('NIFTY', '5m', now=NOW)
+        for d in r['drawings']:
+            self.assertIn('tested', d)
+            if d['layer'] == 'zones':
+                self.assertFalse(d['tested']['BREAKOUT']['works'])
+                self.assertEqual(d['tested']['BREAKOUT']['earlier']['n'], 900)
+                self.assertIsNone(d['tested']['RETEST'])                  # not in the study: not tested
+        self.assertIn('worked on the earlier period: trendlines RETEST', r['guide']['tested'])
+        with mock.patch.object(CL, '_study', return_value={}):
+            r2 = ChartLink(self.link().service, clock=lambda: NOW).drawings('NIFTY', '15m', now=NOW)
+        self.assertEqual(r2['guide']['tested'], 'Alerts not back-tested yet.')
+
     def test_answers_are_cached(self):
         b = Real()
         link = self.link(b)

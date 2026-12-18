@@ -298,7 +298,9 @@ class Store:
                 'drawn': sum(1 for d in drawings.get('items') or [] if d.get('visible')),
                 'summary': (g.get('summary') or [])[:3], 'watch': [{k: w.get(k) for k in ('side', 'level', 'text')}
                                                                   for w in (g.get('watch') or [])[:4]],
-                'note': g.get('note'), 'placed_with': drawings.get('placed_with')}
+                'alerts': [{'text': a.get('text'), 'kind': a.get('kind'), 'dir': a.get('dir'),
+                            'works': (a.get('tested') or {}).get('works')} for a in (drawings.get('alerts') or [])[:3]],
+                'tested': g.get('tested'), 'note': g.get('note'), 'placed_with': drawings.get('placed_with')}
 
     @staticmethod
     def _levels_short(levels):

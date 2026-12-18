@@ -27,7 +27,8 @@ Fibonacci   The last external leg in the direction of the trend (smc structure):
             leg, stretched to any later extreme (as smc.dealing_range). Retracements 23.6, 38.2, 50, 61.8 and 78.6%,
             extensions 127.2 and 161.8%. OTE is 61.8-78.6%.
 Quality     A rule score out of 100, shown with its parts (touches, length, recency, how cleanly price respected it). It is
-            not a probability. These drawings have not been back-tested; breakouts and retests are, in Phase 4.
+            not a probability. Breakouts and retests of these drawings were back-tested in Phase 4
+            (insights/drawing_study.py): none made money after costs, and higher scores did not do better.
 
 Each drawing has the fields of the spec: name, start and end, boundaries, breakout level, direction, confirmation,
 invalidation, target and quality, plus the observation (the swings) it was drawn from. Points are given in chart terms:
@@ -122,7 +123,7 @@ class _Chart:
 def _quality(**parts):
     parts = {k: int(round(v)) for k, v in parts.items()}
     return dict(score=int(min(100, sum(parts.values()))), parts=parts,
-                note='A rule score out of 100, not a probability; not back-tested yet.')
+                note='A rule score out of 100, not a probability; higher scores did not do better in the back-test.')
 
 
 # ---------------------------------------------------------------------------------------------------------- zones
@@ -198,6 +199,8 @@ def _zone_drawing(x, z, all_zones):
                 start=x.point(z['first'], (z['lo']+z['hi'])/2), end=x.point(x.last, (z['lo']+z['hi'])/2),
                 boundaries=dict(low=lo, high=hi), breakout_level=brk, direction=direction, status='ACTIVE',
                 confirmation=conf, invalidation=inval, target=target,
+                triggers=[dict(dir=1, price=hi, slope=0., label=f'the zone top {_money(hi)}', target=(up_t or {}).get('price')),
+                          dict(dir=-1, price=lo, slope=0., label=f'the zone bottom {_money(lo)}', target=(dn_t or {}).get('price'))],
                 quality=_quality(touches=min(len(z['pts']), 4)*10, major_swing=20 if z['majors'] else 0,
                                  recency=20 if age <= 50 else 10 if age <= 150 else 0,
                                  respected=20 if z['breaks'] == 0 else 10 if z['breaks'] == 1 else 0),
@@ -309,6 +312,9 @@ def _line_drawing(x, c, kind, zone_drawings):
                 value_now=_r(line[x.last]), next_value=_r(nxt), breakout_level=_r(nxt), direction=direction,
                 status=status, confirmation=conf, invalidation=inval,
                 target=_target_beyond(nxt, direction, zone_drawings), quality=c['q'], observation=obs,
+                triggers=[dict(dir=direction, price=_r(line[x.last]), slope=round(float(slope), 4),
+                               label=f"the {name.split(' (')[0].lower()}",
+                               target=(_target_beyond(nxt, direction, zone_drawings) or {}).get('price'))],
                 touches=len(c['touch']), broken_at=x.point(brk, x.c[brk]) if brk is not None else None,
                 retest_at=x.point(retest_i, x.c[retest_i]) if retest_i is not None else None)
 
@@ -347,6 +353,10 @@ def _channel(x, c, kind, s):
                 invalidation='After a break, a close back inside the channel means the break failed.',
                 target=dict(up=dict(price=_r(up_n+height), basis='channel height above the top (measured move)'),
                             down=dict(price=_r(dn_n-height), basis='channel height below the bottom (measured move)')),
+                triggers=[dict(dir=1, price=_r(upper[x.last]), slope=round(float(slope), 4), label=f'the {name.lower()} top',
+                               target=_r(up_n+height)),
+                          dict(dir=-1, price=_r(lower[x.last]), slope=round(float(slope), 4), label=f'the {name.lower()} bottom',
+                               target=_r(dn_n-height))],
                 quality=_quality(touches=min(len(c['touch'])+len(touches), 6)*7, contained=30*inside,
                                  length=28*min(1., (end-A['i'])/80)),
                 observation=(f"The {'rising' if slope > 0 else 'falling'} trendline from {x.when(A['i'])} and a parallel "
@@ -411,6 +421,9 @@ def pitchfork(x, s, zone_drawings):
                 target=_target_beyond(nxt, direction, zone_drawings),
                 median_note=("Andrews' rule, not tested here: price often returns to the median line "
                              f"(now {_money(median[last])})."),
+                triggers=[dict(dir=direction, price=_r(exit_line[last]), slope=round(float(slope), 4),
+                               label=f"the pitchfork's {'lower' if up else 'upper'} line",
+                               target=(_target_beyond(nxt, direction, zone_drawings) or {}).get('price'))],
                 quality=_quality(median_touches=min(len(touches), 3)*15, contained=35*inside,
                                  span=20 if P2['i']-P0['i'] >= 20 else 10),
                 observation=(f"Swings {_money(P0['price'])} ({x.when(P0['i'])}), {_money(P1['price'])} "
@@ -464,6 +477,7 @@ def fibonacci(x, s):
                               f"(127.2% at {_money(ext1)}, 161.8% at {_money(start_p+sign*1.618*rng)})."),
                 invalidation=f"A close {'below' if up else 'above'} {_money(start_p)} (100%) ends this leg.",
                 target=dict(price=_r(ext1), basis='127.2% extension'),
+                triggers=[dict(dir=sign, price=_r(end_p), slope=0., label=f"the leg's end {_money(end_p)}", target=_r(ext1))],
                 quality=_quality(size=40*min(1., rng/x.atr/8), length=20 if abs(i1-i0) >= 10 else 10,
                                  with_trend=20 if with_trend else 0, depth=20 if .382 <= depth <= .786 else 0),
                 observation=(f"Leg {'up' if up else 'down'} from {_money(start_p)} ({x.when(i0)}) to {_money(end_p)} "
@@ -471,7 +485,16 @@ def fibonacci(x, s):
 
 
 # ---------------------------------------------------------------------------------------------------------- guide
-def _guide(x, s, drawings, forming):
+def _tp(t):
+    """A target's price, or the nearer of the two for a pattern that may break either way."""
+    if not t:
+        return None
+    if 'price' in t:
+        return t['price']
+    return (t.get('up') or {}).get('price')
+
+
+def _guide(x, s, drawings, forming, alerts=()):
     tf, p = x.tf, x.price
     out, watch = [], []
     trend = {1: 'up-trend', -1: 'down-trend'}.get(s['trend'], 'no clear trend yet')
@@ -505,10 +528,17 @@ def _guide(x, s, drawings, forming):
             out.append(f"{d['name']} {_money(d['value_now']['lower'])}-{_money(d['value_now']['upper'])}: "
                        f"{d['status'].lower()}.")
         elif d['type'] == 'pitchfork':
-            out.append(f"{d['name']}: price in the {d['status'].lower()}; median line {_money(d['value_now']['median'])}.")
+            where = {'ABOVE THE FORK': 'above the fork', 'BELOW THE FORK': 'below the fork'}.get(d['status'],
+                                                                                          f"in the {d['status'].lower()}")
+            out.append(f"{d['name']}: price {where}; median line {_money(d['value_now']['median'])}.")
         elif d['type'] == 'fibonacci':
             out.append(f"{d['name']}: price {d['retraced']:.0f}% back; OTE {_money(d['ote']['low'])}-"
                        f"{_money(d['ote']['high'])}.")
+        elif d['type'] == 'pattern':
+            out.append(f"{d['name']}: {d['status'].lower()}; target {_money(_tp(d['target']))}.")
+        elif d['type'] == 'harmonic':
+            z = d['boundaries']['prz']
+            out.append(f"{d['name']}: {d['status'].lower().replace('prz', 'PRZ')} {_money(z['low'])}-{_money(z['high'])}.")
 
     def add(level, text):
         if level is not None and np.isfinite(level) and level != p:
@@ -541,6 +571,12 @@ def _guide(x, s, drawings, forming):
             up = d['direction'] > 0
             add(d['breakout_level'], f"close {'above' if up else 'below'} {_money(d['breakout_level'])}: extends the "
                                      f"last leg; 127.2% at {_money(d['target']['price'])}")
+        elif d['type'] in ('pattern', 'harmonic') and d['status'] in ('FORMED', 'WAITING FOR THE PRZ', 'IN THE PRZ'):
+            for tr in d['triggers']:
+                nxt = tr['price']+tr['slope']
+                add(nxt, f"close {'above' if tr['dir'] > 0 else 'below'} {_money(nxt)}: "
+                         + ('confirms the ' if d['type'] == 'harmonic' else 'breaks the ') + d['name'].split(' (')[0]
+                         + (f"; target {_money(tr['target'])}" if tr.get('target') else ''))
     seen, kept = set(), []
     for side in ('above', 'below'):
         for w in sorted((w for w in watch if w['side'] == side), key=lambda w: abs(w['distance_pct'])):
@@ -552,7 +588,8 @@ def _guide(x, s, drawings, forming):
     return dict(price=_r(p), price_basis='the candle still forming' if forming else 'the last completed close',
                 summary=out, watch=kept,
                 note=(f'Observations from Dhan\'s completed {tf} candles, judged on closes. Not a buy or sell signal: '
-                      'these drawings are not back-tested yet (breakouts and retests are, in the next phase).'))
+                      'breakouts and retests of these drawings were back-tested on 129 instruments (15-minute candles, '
+                      'Jan 2024 to Dec 2026) and none made money after costs, so use them as levels to watch.'))
 
 
 # ---------------------------------------------------------------------------------------------------------- build
@@ -570,6 +607,8 @@ def build(candles, tf, *, now_price=None, forming=False):
     for extra in (pitchfork(x, s, zone_d), fibonacci(x, s)):
         if extra:
             drawings.append(extra)
+    from insights import drawing_patterns as DP
+    drawings += DP.chart_patterns(x, tf_minutes(tf), zone_d)+DP.harmonics(x, s, zone_d)
     for k, d in enumerate(drawings):
         d['id'] = f"{d['type']}-{k+1}"
         d['source'] = "Dhan candles through BharatSignal; swings by the Technical Analysis tab's rules"
@@ -577,10 +616,12 @@ def build(candles, tf, *, now_price=None, forming=False):
     counts = {}
     for d in drawings:
         counts[d['layer']] = counts.get(d['layer'], 0)+1
+    from insights import drawing_alerts as AL
+    alerts = AL.recent(drawings, x)
     return dict(ok=True, status='READ', version=VERSION, tf=tf, swings=dict(external_k=ke, internal_k=ki,
                 count=len(s['swings']), internal=len(s['internal_swings'])),
                 atr=_r(x.atr), last_completed=x.point(x.last, x.c[x.last]), price=_r(x.price), counts=counts,
-                drawings=drawings, guide=_guide(x, s, drawings, forming),
+                drawings=drawings, alerts=alerts, guide=_guide(x, s, drawings, forming, alerts),
                 notes=['Only completed candles are used: a forming candle never confirms or breaks a drawing.'])
 
 

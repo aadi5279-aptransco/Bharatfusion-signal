@@ -10,8 +10,10 @@ contract chosen on the broker's page).
 """
 from __future__ import annotations
 
+import json
 import re
 import threading
+from pathlib import Path
 import time
 from datetime import datetime
 
@@ -31,6 +33,35 @@ MAX_COUNT = 1000
 TTL = dict(levels=60., candles=20., drawings=20.)
 TF_HELP = ('tf must be minutes or hours (1m to 12h, such as 1m, 2m, 3m, 5m, 10m, 15m, 45m, 75m, 1h, 2h, 4h), 1D, 1W or 1Mo. '
            'Dhan has no seconds candles.')
+
+
+def _study():
+    """Verdicts of the drawing-alert back-test (insights/drawing_study.py), read from its result file; {} before it ran."""
+    from insights.config import ROOT
+    p = Path(ROOT)/'research'/'drawing_study'/'result.json'
+    try:
+        stamp = p.stat().st_mtime
+    except OSError:
+        return {}
+    if _STUDY.get('stamp') != stamp:
+        try:
+            r = json.loads(p.read_text('utf-8'))
+        except (OSError, ValueError):
+            return {}
+        _STUDY.update(stamp=stamp, verdicts=r.get('verdicts') or {}, tf=r.get('tf'), periods=r.get('periods'),
+                      instruments=r.get('instruments'))
+    return _STUDY
+
+
+_STUDY = {}
+
+
+def _tested(study, layer, kind):
+    v = (study.get('verdicts') or {}).get(f'{layer} {kind}')
+    if not v:
+        return None
+    pick = lambda s: {k: s.get(k) for k in ('n', 'win', 'avg_net', 'avg_r', 'pf')} if s else None
+    return dict(works=bool(v.get('works')), why=v.get('why'), earlier=pick(v.get('earlier')), later=pick(v.get('later')))
 
 
 def tf_spec(tf):
@@ -227,6 +258,19 @@ class ChartLink:
             forming = bool(got.get('last_forming'))
             done = rows[:-1] if forming else rows
             out = DR.build(DR.frame(done), tf, now_price=rows[-1]['c'] if rows else None, forming=forming)
+            study = _study()
+            kinds = {'harmonics': ('REVERSAL', 'RETEST')}
+            for d in out.get('drawings') or []:
+                d['tested'] = {k: _tested(study, d['layer'], k) for k in kinds.get(d['layer'], ('BREAKOUT', 'RETEST'))}
+            for a in out.get('alerts') or []:
+                a['tested'] = _tested(study, a['layer'], a['kind']) if a['kind'] != 'FAILED' else None
+            if out.get('guide'):
+                works = sorted(k for k, v in (study.get('verdicts') or {}).items() if v.get('works'))
+                out['guide']['tested'] = (
+                    'Alerts not back-tested yet.' if not study else
+                    f"Back-test ({study.get('tf')} candles, {study.get('instruments')} instruments, after costs, intraday): "
+                    + (('worked on the earlier period: ' + ', '.join(works) + '; the rest did not.') if works else
+                       'no alert kind made money after costs, so every alert is watch-only.'))
             return dict(out, **{k: got.get(k) for k in ('symbol', 'name', 'kind', 'exchange', 'security_id', 'volume')},
                         source='Dhan candles through BharatSignal (read-only); drawings by insights/drawings.py',
                         as_of=now.isoformat(timespec='seconds'))

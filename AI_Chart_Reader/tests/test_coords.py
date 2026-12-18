@@ -88,7 +88,14 @@ def drawings_body(rows, slope=0.5):
                          boundaries=[line(0, 40, rows[0]['l'])], breakout_level=0),
                     dict(base, type='fibonacci', layer='fibonacci', name='Fibonacci: last leg up', start=pt(rows, 110, rows[110]['l']),
                          end=pt(rows, 150, rows[150]['h']), boundaries=dict(low=rows[110]['l'], high=rows[150]['h']),
-                         levels=[dict(ratio=.618, label='61.8%', kind='retracement', price=rows[130]['c'])], breakout_level=0)])
+                         levels=[dict(ratio=.618, label='61.8%', kind='retracement', price=rows[130]['c'])], breakout_level=0),
+                    dict(base, type='harmonic', layer='harmonics', name='Bullish Gartley', start=pt(rows, 120, rows[120]['l']),
+                         end=pt(rows, 150, rows[150]['h']), breakout_level=0,
+                         boundaries=dict(points=[dict(pt(rows, k, rows[k]['c']), label=lab) for k, lab in
+                                                 ((120, 'X'), (130, 'A'), (140, 'B'), (150, 'C'))],
+                                         prz=dict(low=rows[145]['l'], high=rows[145]['h'])))],
+                alerts=[dict(kind='BREAKOUT', dir=1, layer='zones', text='BREAKOUT: closed above the zone top.',
+                             tested=dict(works=False, why='lost after costs on the earlier period'))])
 
 
 PARSED = {'instrument': {'status': 'READ', 'kind': 'index', 'symbol': 'NIFTY', 'underlying': 'NIFTY'},
@@ -261,7 +268,7 @@ class DrawingPlacementTests(unittest.TestCase):
         x_left, top, x_right, bottom = r['layout']['price_pane']
         by_t = {c['time']: c for c in r['candles']['items'] if c.get('time')}
         x_of = lambda k: by_t[self.rows[k]['t']]['x']
-        zone, near, far, fib = dr['items']
+        zone, near, far, fib, harm = dr['items']
         self.assertAlmostEqual(zone['draw']['y1'], f(zone['boundaries']['high']), delta=1.5)
         self.assertAlmostEqual(zone['draw']['y2'], f(zone['boundaries']['low']), delta=1.5)
         self.assertAlmostEqual(zone['draw']['x1'], x_of(120), delta=0.6)
@@ -280,6 +287,13 @@ class DrawingPlacementTests(unittest.TestCase):
         self.assertAlmostEqual(s2['y1'], f(self.rows[0]['l'] + 0.5 * (x_left - x0) / pitch), delta=1.5)
         row = fib['draw']['rows'][0]
         self.assertAlmostEqual(row['y'], f(row['price']), delta=1.5)
+        self.assertEqual([q['label'] for q in harm['draw']['points']], ['X', 'A', 'B', 'C'])
+        for q, k in zip(harm['draw']['points'], (120, 130, 140, 150)):
+            self.assertAlmostEqual(q['x'], x_of(k), delta=0.6)
+            self.assertAlmostEqual(q['y'], f(self.rows[k]['c']), delta=1.5)
+        self.assertAlmostEqual(harm['draw']['prz']['x1'], x_of(150), delta=0.6)        # the reversal zone from C on
+        self.assertAlmostEqual(harm['draw']['prz']['y2'], f(self.rows[145]['l']), delta=1.5)
+        self.assertEqual(dr['alerts'][0]['kind'], 'BREAKOUT')
         self.assertTrue(zone['visible'] and near['visible'])
 
     def test_not_matched_draws_only_by_price(self):
@@ -307,6 +321,7 @@ class DrawingPlacementTests(unittest.TestCase):
         self.assertEqual(g['summary'], ['Structure on 5m: up-trend.'])
         self.assertEqual(g['watch'][0]['side'], 'above')
         self.assertGreaterEqual(g['drawn'], 2)
+        self.assertEqual(g['alerts'][0]['works'], False)
 
 
 class CalibrationTests(unittest.TestCase):

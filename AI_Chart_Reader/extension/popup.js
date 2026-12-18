@@ -148,7 +148,12 @@ function renderGuide(r, engineOk) {
     li.textContent = `${w.side === 'above' ? '▲' : '▼'} ${w.text}`; watch.append(li);
   }
   if (!(g.watch || []).length) { const li = document.createElement('li'); li.textContent = 'Nothing near the price.'; watch.append(li); }
-  $('guideNote').textContent = g.note || '';
+  for (const a of g.alerts || []) {
+    const li = document.createElement('li'); li.className = a.kind === 'FAILED' ? '' : a.dir > 0 ? 'up' : 'down';
+    li.textContent = `${a.text}${a.works === false ? ' (this kind of alert did not work in the back-test)' : a.works ? ' (this kind worked in the back-test)' : ''}`;
+    list.append(li);
+  }
+  $('guideNote').textContent = [g.tested, g.note].filter(Boolean).join(' ');
 }
 
 function renderReading(r, engineOk, sent) {

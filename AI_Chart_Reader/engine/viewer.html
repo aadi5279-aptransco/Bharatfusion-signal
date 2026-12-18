@@ -51,7 +51,7 @@
 </head>
 <body>
 <header>
-  <h1>AI Chart Reader</h1><span class="tag" id="version">engine</span><span class="tag">Phase 3 · reads the picture · candle times, levels, drawings and a guide from the BharatSignal app · no buy/sell signals</span>
+  <h1>AI Chart Reader</h1><span class="tag" id="version">engine</span><span class="tag">Phase 4 · reads the picture · candle times, levels, drawings, patterns, alerts and a guide from the BharatSignal app · no buy/sell signals</span>
   <span class="tag" id="checked">…</span><span class="spacer"></span>
   <label class="small"><input type="checkbox" id="showMarks" checked> draw what was read on the pictures</label>
   <button id="btnOff" class="danger">Engine Off</button>
@@ -81,8 +81,10 @@ let engineOff = false;
 const GROUP_COLOURS = { previous_week: '#f59e0b', previous_day: '#38bdf8', current_day: '#a78bfa', opening_range: '#f472b6',
   previous_month: '#34d399', previous_quarter: '#fb7185' };
 const hidden = new Set(JSON.parse(localStorage.getItem('hiddenLevelGroups') || '[]'));
-const LAYERS = { zones: 'Zones', trendlines: 'Trendlines', channels: 'Channels', pitchfork: 'Pitchfork', fibonacci: 'Fibonacci' };
-const LAYER_COLOURS = { trendlines: '#f59e0b', channels: '#22d3ee', pitchfork: '#c084fc', fibonacci: '#facc15' };
+const LAYERS = { zones: 'Zones', trendlines: 'Trendlines', channels: 'Channels', pitchfork: 'Pitchfork', fibonacci: 'Fibonacci',
+  patterns: 'Patterns', harmonics: 'Harmonics' };
+const LAYER_COLOURS = { trendlines: '#f59e0b', channels: '#22d3ee', pitchfork: '#c084fc', fibonacci: '#facc15', patterns: '#e879f9',
+  harmonics: '#a3e635' };
 const ZONE_COLOURS = { resistance: [248, 113, 113], support: [52, 211, 153], inside: [96, 165, 250] };
 const hiddenLayers = new Set(JSON.parse(localStorage.getItem('hiddenDrawingLayers') || '[]'));
 const calibrating = new Map();      // chart_key -> points clicked so far
@@ -180,6 +182,21 @@ function drawDrawings(g, r, k) {
       g.setLineDash([]);
       const s0 = (dw.segments || [])[0];
       if (s0) tag(`${d.name.split(' (')[0]} ${fmt(s0.price_right)}`, s0.x2 - 70 * k, s0.y2 - 10 * k, col, true);
+    } else if (dw.shape === 'harmonic') {
+      const col = LAYER_COLOURS.harmonics;
+      if (dw.prz) {
+        g.fillStyle = 'rgba(163,230,53,.14)'; g.strokeStyle = 'rgba(163,230,53,.75)'; g.lineWidth = 1 * k;
+        const h = Math.max(2 * k, dw.prz.y2 - dw.prz.y1);
+        g.fillRect(dw.prz.x1, dw.prz.y1, dw.prz.x2 - dw.prz.x1, h); g.strokeRect(dw.prz.x1, dw.prz.y1, dw.prz.x2 - dw.prz.x1, h);
+        tag(`${d.name} PRZ · ${d.status.toLowerCase().replace('prz', 'PRZ')}`, dw.prz.x1 + 4 * k, dw.prz.y1 + h / 2, col, false);
+      }
+      const pts = dw.points || [];
+      if (pts.length > 1) {
+        g.strokeStyle = col; g.lineWidth = 1.4 * k; g.beginPath(); g.moveTo(pts[0].x, pts[0].y);
+        for (const q of pts.slice(1)) g.lineTo(q.x, q.y);
+        g.stroke();
+        for (const q of pts) tag(q.label || '', q.x - 5 * k, q.y + (q.y < (pts[0].y + pts[pts.length - 1].y) / 2 ? -10 : 10) * k, col, false);
+      }
     } else if (dw.shape === 'levels') {
       const col = LAYER_COLOURS.fibonacci;
       for (const row of dw.rows || []) {
@@ -258,6 +275,14 @@ const levelText = v => v === null || v === undefined ? '—' : typeof v === 'obj
   ? `▲ ${fmt(v.up && typeof v.up === 'object' ? v.up.price : v.up)} / ▼ ${fmt(v.down && typeof v.down === 'object' ? v.down.price : v.down)}`
   : fmt(v);
 const targetText = t => !t ? 'none in the data' : t.price !== undefined ? `${fmt(t.price)} (${t.basis})` : levelText(t);
+const testedText = t => {
+  if (!t) return 'not tested yet';
+  const parts = Object.entries(t).filter(([, v]) => v).map(([kind, v]) => {
+    const e = v.earlier || {};
+    return `${kind.toLowerCase()}: ${v.works ? 'worked' : 'did not work'}${e.n ? ` (${e.n} trades, ${e.avg_net > 0 ? '+' : ''}${e.avg_net}%/trade after costs)` : ''}`;
+  });
+  return parts.length ? parts.join('; ') : 'not tested yet';
+};
 
 // The guide and every drawing with its fields: status, breakout level, target, quality, and what it was drawn from.
 function drawingsBlock(r, redraw) {
@@ -274,6 +299,17 @@ function drawingsBlock(r, redraw) {
   for (const w of g.watch || []) wl.append(el('li', w.side === 'above' ? 'up' : 'down', `${w.side === 'above' ? '▲' : '▼'} ${w.text} (${w.distance_pct > 0 ? '+' : ''}${w.distance_pct}%)`));
   if (!(g.watch || []).length) wl.append(el('li', 'muted', 'Nothing near the price.'));
   box.append(wl);
+  if ((dr.alerts || []).length) {
+    box.append(el('div', 'small', 'Alerts in the last 16 candles (on closes)'));
+    const al = el('ul', 'guide');
+    for (const a of dr.alerts) {
+      const t = a.tested;
+      al.append(el('li', a.kind === 'FAILED' ? 'muted' : a.dir > 0 ? 'up' : 'down',
+        `${a.text}${t ? ` Back-test: ${t.works ? 'worked' : 'did not work'} (${t.why}).` : ''}`));
+    }
+    box.append(al);
+  }
+  if (g.tested) box.append(el('div', 'note warn', g.tested));
   const lay = el('div', 'layers');
   for (const [id, name] of Object.entries(LAYERS)) {
     const n = (dr.counts || {})[id] || 0;
@@ -288,16 +324,17 @@ function drawingsBlock(r, redraw) {
   }
   box.append(lay);
   const t = el('table'); const tb = el('tbody'); const hd = el('tr');
-  for (const h of ['drawing', 'status', 'breakout level', 'target', 'quality', 'on picture']) hd.append(el('th', '', h));
+  for (const h of ['drawing', 'status', 'breakout level', 'target', 'quality', 'on picture', 'back-test']) hd.append(el('th', '', h));
   tb.append(hd);
   for (const d of dr.items || []) {
     const tr = el('tr');
     tr.append(el('td', '', d.name), el('td', 'muted', d.status || ''), el('td', 'num', levelText(d.breakout_level)),
       el('td', 'num', targetText(d.target)), el('td', 'num', `${d.quality.score}/100`),
-      el('td', d.visible ? 'ok' : 'muted', d.visible ? 'yes' : d.not_drawn ? 'not drawn' : 'off screen'));
+      el('td', d.visible ? 'ok' : 'muted', d.visible ? 'yes' : d.not_drawn ? 'not drawn' : 'off screen'),
+      el('td', 'muted', testedText(d.tested)));
     tr.title = Object.entries(d.quality.parts || {}).map(([k2, v]) => `${k2} ${v}`).join(', ');
     const dt = el('tr', 'detail'); const td = el('td');
-    td.colSpan = 6; td.textContent = `${d.observation} ${d.confirmation} ${d.invalidation}${d.median_note ? ` ${d.median_note}` : ''}${d.not_drawn ? ` ${d.not_drawn}` : ''}`;
+    td.colSpan = 7; td.textContent = `${d.observation} ${d.confirmation} ${d.invalidation}${d.median_note ? ` ${d.median_note}` : ''}${d.not_drawn ? ` ${d.not_drawn}` : ''}`;
     dt.append(td); tb.append(tr, dt);
   }
   t.append(tb); box.append(t);
