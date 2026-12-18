@@ -5,6 +5,7 @@ const params = new URLSearchParams(location.search);
 let tabId = null;
 let monitoring = false;
 let serverUrl = 'http://127.0.0.1:8777';
+let engineOn = false;
 
 const CHANGE_TEXT = { first: 'first look', none: 'no change', minor: 'small change', major: 'big change' };
 const STATE_TEXT = {
@@ -53,9 +54,14 @@ async function render() {
   serverUrl = st.settings.serverUrl;
 
   const eng = $('engine');
-  eng.className = `row ${st.engine.ok ? 'ok' : 'bad'}`;
-  $('engineText').textContent = st.engine.ok ? `Engine running (version ${st.engine.version}) on this PC`
-    : 'Engine not running: double-click START_CHART_READER.bat';
+  eng.className = `row between ${st.engine.ok ? 'ok' : 'bad'}`;
+  $('engineText').textContent = st.engine.ok ? `Engine on (version ${st.engine.version})` : 'Engine off';
+  engineOn = !!st.engine.ok;
+  const eb = $('btnEngine');
+  eb.classList.remove('hidden');
+  eb.textContent = engineOn ? 'Engine Off' : 'Engine On';
+  eb.className = `small-btn ${engineOn ? 'danger' : 'primary'}`;
+  renderReading(st.reading, st.engine.ok, !!st.info?.lastFrame);
 
   const page = st.page;
   $('readPage').classList.toggle('hidden', !!page?.ok);
@@ -100,6 +106,35 @@ async function render() {
   if (st.info.preview) { img.src = st.info.preview; img.classList.remove('hidden'); } else img.classList.add('hidden');
 }
 
+const fmt = v => (v === null || v === undefined ? '—' : Number(v).toLocaleString('en-IN', { maximumFractionDigits: 4 }));
+
+function renderReading(r, engineOk, sent) {
+  const card = $('readingCard');
+  card.classList.toggle('hidden', !engineOk);
+  if (!engineOk) return;
+  const conf = $('readConf');
+  if (!r) {
+    conf.textContent = 'not read yet';
+    for (const id of ['rPrice', 'rScale', 'rCandles', 'rLast', 'rLines']) setField(id, '—', null);
+    $('rChecks').textContent = sent ? 'The engine is reading the newest picture: this takes a few seconds.'
+      : 'Start monitoring or press Capture now: the engine reads each new picture.';
+    return;
+  }
+  conf.textContent = `${r.status} · ${r.confidence}% sure`;
+  conf.className = `pill ${r.confidence >= 80 ? 'good' : r.confidence >= 50 ? 'muted' : 'warnpill'}`;
+  setField('rPrice', r.current_price ?? null, r.current_price !== null && r.current_price !== undefined ? r.current_source : null);
+  setField('rScale', r.scale ? `${r.scale}, ${fmt(r.price_per_px)} per pixel` : null,
+    r.scale ? `${r.scale_labels} labels, fit ±${r.scale_fit_px} px` : null, '');
+  setField('rCandles', r.candles ? `${r.candles} found` : null, r.precision ? `each price ± ${fmt(r.precision)} (one pixel)` : null, '');
+  const l = r.last_candle;
+  setField('rLast', l ? `${l.dir === 'up' ? '▲' : '▼'} O ${fmt(l.o)} H ${fmt(l.h)} L ${fmt(l.l)} C ${fmt(l.c)}` : null,
+    l ? 'calculated from pixels; may still be forming' : null, '');
+  setField('rLines', r.lines?.length ? r.lines.map(x => `${x.name || x.colour} ${fmt(x.last)}`).join(' · ') : 'none seen', null);
+  $('rChecks').textContent = r.reason ? r.reason
+    : [...(r.warnings || []), r.failed?.length ? `Checks that disagree: ${r.failed.join('; ')}` : `${r.checks_passed} cross-checks agree.`].join(' ');
+  $('rChecks').className = `small ${r.failed?.length || r.reason || r.warnings?.length ? 'warn' : 'muted'}`;
+}
+
 async function act(fn) {
   document.querySelectorAll('button').forEach(b => { b.disabled = true; });
   try {
@@ -116,6 +151,10 @@ async function main() {
   if (tabId === null) { $('engineText').textContent = 'No tab.'; return; }
   $('btnToggle').addEventListener('click', () => act(() => send(monitoring ? 'popup:stop' : 'popup:start')));
   $('btnCapture').addEventListener('click', () => act(() => send('popup:capture')));
+  $('btnEngine').addEventListener('click', () => act(async () => {
+    $('engineText').textContent = engineOn ? 'Turning the engine off…' : 'Starting the engine…';
+    return send(engineOn ? 'popup:engine-off' : 'popup:engine-on');
+  }));
   $('btnHighlight').addEventListener('click', () => act(() => send('popup:to-content', { action: 'cr:highlight' })));
   $('btnClear').addEventListener('click', () => act(() => send('popup:to-content', { action: 'cr:clear-region' })));
   $('btnRead').addEventListener('click', () => act(() => send('popup:read-page')));

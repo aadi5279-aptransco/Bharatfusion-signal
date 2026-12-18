@@ -137,6 +137,14 @@
     return '';
   }
 
+  function colourOf(el) {
+    // Only clearly coloured text (not black, white or grey) is kept: that is how indicator values are shown.
+    const m = /rgba?\((\d+),\s*(\d+),\s*(\d+)/.exec(el.ownerDocument.defaultView.getComputedStyle(el).color || '');
+    if (!m) return null;
+    const rgb = [Number(m[1]), Number(m[2]), Number(m[3])];
+    return Math.max(...rgb) - Math.min(...rgb) >= 60 ? rgb : null;
+  }
+
   function readTexts(doc, chartEl, local) {
     const texts = {
       symbol_text: firstText(doc, ['#header-toolbar-symbol-search', '[data-name="header-toolbar-symbol-search"]',
@@ -144,7 +152,7 @@
       interval_text: firstText(doc, ['#header-toolbar-intervals button[aria-checked="true"]',
         '#header-toolbar-intervals [aria-pressed="true"]', '[data-name="header-toolbar-intervals"] [aria-checked="true"]',
         '#header-toolbar-intervals button', '[data-name="header-toolbar-intervals"] button', 'cq-menu.ciq-period cq-clickable', '.ciq-period'], 20),
-      legend_title: '', legend_line: '', chart_texts: [], axis_labels: [],
+      legend_title: '', legend_line: '', chart_texts: [], axis_labels: [], colored_texts: [],
     };
     let legend = null;
     try { legend = (chartEl && chartEl.querySelector && chartEl.querySelector('[data-name="legend-series-item"]')) || doc.querySelector('[data-name="legend-series-item"]'); } catch { legend = null; }
@@ -167,6 +175,13 @@
         if (!b.width || !b.height) continue;
         const cx = b.left + b.width / 2 - local.x, cy = b.top + b.height / 2 - local.y;
         if (cx < 0 || cy < 0 || cx > local.w || cy > local.h) continue;
+        const colour = colourOf(parent);
+        if (colour && texts.colored_texts.length < 40) {
+          // Indicator legends print each value in the indicator's own colour (e.g. "EMA 20 close 24,150.2").
+          const row = parent.closest('[data-name="legend-source-item"]') || parent.parentElement;
+          const rowText = clean(row?.textContent || '', 80);
+          texts.colored_texts.push({ text: t, color: colour, x: Math.round(cx), y: Math.round(cy), row: ACCOUNT_WORDS.test(rowText) ? '' : rowText });
+        }
         if (NUMERIC.test(t) && texts.axis_labels.length < 60) texts.axis_labels.push({ text: t, x: Math.round(cx), y: Math.round(cy) });
         else if (!seen.has(t) && texts.chart_texts.length < 60) { seen.add(t); texts.chart_texts.push(t); }
       }

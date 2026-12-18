@@ -19,15 +19,15 @@ if not defined PY (
  exit /b 1
 )
 for /f "delims=" %%a in ('%PY% --version 2^>^&1') do echo Using %%a
-echo [1/5] Closing the engine if it is running, so its files can be updated...
+echo [1/6] Closing the engine if it is running, so its files can be updated...
 %PY% tools\stop_engine.py
 if errorlevel 1 (
  pause
  exit /b 1
 )
-echo [2/5] Checking the Python environment, .venv...
+echo [2/6] Checking the Python environment, .venv...
 if not exist .venv\Scripts\python.exe goto makevenv
-.venv\Scripts\python.exe -c "import fastapi, uvicorn, multipart" >nul 2>&1
+.venv\Scripts\python.exe -c "import fastapi, uvicorn, multipart, numpy, cv2, rapidocr_onnxruntime" >nul 2>&1
 if errorlevel 1 goto makevenv
 echo The .venv in this folder works on this PC and is kept.
 goto packages
@@ -40,7 +40,7 @@ if errorlevel 1 (
  exit /b 1
 )
 :packages
-echo [3/5] Installing or updating the Python packages, under a minute...
+echo [3/6] Installing or updating the Python packages: a few minutes the first time ^(the picture reader is about 200 MB^)...
 .venv\Scripts\python.exe -m pip install --no-cache-dir --disable-pip-version-check -q -r requirements.txt
 if errorlevel 1 (
  echo Trying again with the Windows certificate store...
@@ -51,7 +51,7 @@ if errorlevel 1 (
   exit /b 1
  )
 )
-echo [4/5] Checking the engine and the extension files, a few seconds...
+echo [4/6] Checking the engine, the picture reader and the extension files, under a minute...
 .venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py" -q >nul 2>&1
 if errorlevel 1 (
  echo The check found a problem. Details:
@@ -70,7 +70,12 @@ if errorlevel 1 (
 )
 :nonode
 echo The engine and extension files passed their checks.
-echo [5/5] Add the extension to Chrome or Edge, once per PC:
+echo [5/6] Setting up the Engine On switch for Chrome and Edge, this Windows user only...
+.venv\Scripts\python.exe tools\register_native_host.py
+if errorlevel 1 (
+ echo The Engine On switch could not be set up. START_CHART_READER.bat still starts the engine.
+)
+echo [6/6] Add the extension to Chrome or Edge, once per PC:
 echo     1. Open chrome://extensions in Chrome, or edge://extensions in Edge.
 echo     2. Turn on Developer mode.
 echo     3. Press "Load unpacked" and choose this folder:
@@ -78,6 +83,8 @@ echo            %CD%\extension
 echo        (the folder name is now on the clipboard: paste it with Ctrl+V)
 echo     4. Pin "AI Chart Reader" to the toolbar with the puzzle-piece button.
 echo     After an update, press the round Reload arrow on the AI Chart Reader card instead.
+echo     Updating from version 0.1.0: press Remove on the old AI Chart Reader card first, then Load unpacked again
+echo     ^(once only: the Engine On switch needs the extension's new fixed ID^).
 (<nul set /p="%CD%\extension")| clip
 echo.
 echo SETUP COMPLETE.

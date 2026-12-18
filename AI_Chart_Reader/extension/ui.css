@@ -37,3 +37,7 @@ label { display:block; margin:10px 0 4px; color:var(--muted); }
 input[type=text], input[type=number] { width:100%; background:#0f1620; color:var(--text); border:1px solid var(--line); border-radius:6px; padding:6px 8px; font:inherit; }
 table { width:100%; border-collapse:collapse; }
 td, th { text-align:left; padding:5px 6px; border-bottom:1px solid var(--line); }
+
+.small-btn { padding: 3px 10px; font-size: 12px; }
+.pill.good { background: #14532d; color: #bbf7d0; }
+.pill.warnpill { background: #713f12; color: #fde68a; }

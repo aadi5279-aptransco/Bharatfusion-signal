@@ -35,6 +35,9 @@ CREATE TABLE IF NOT EXISTS charts(
   chart_key TEXT PRIMARY KEY, display TEXT, symbol TEXT, timeframe TEXT, host TEXT, broker TEXT, last_frame_id INTEGER,
   last_at TEXT, last_archive_at TEXT, last_sha TEXT, latest_path TEXT, latest_fmt TEXT, frames INTEGER DEFAULT 0,
   archived INTEGER DEFAULT 0);
+CREATE TABLE IF NOT EXISTS readings(
+  frame_id INTEGER PRIMARY KEY, chart_key TEXT, read_at TEXT, status TEXT, confidence INTEGER, ms INTEGER, body TEXT);
+CREATE INDEX IF NOT EXISTS readings_chart ON readings(chart_key, frame_id);
 CREATE TABLE IF NOT EXISTS sources(
   source_id TEXT PRIMARY KEY, first_seen TEXT, last_seen TEXT, state TEXT, note TEXT, host TEXT, chart_key TEXT,
   interval_s REAL, last_frame_at TEXT, frames INTEGER DEFAULT 0);
@@ -192,6 +195,11 @@ class Store:
             if s['state'] == 'capturing' and not s['live']:
                 s['state'], s['note'] = 'no signal', (f'No word from the browser for {round(age)} s: the tab may be '
                                                      'closed, the browser shut or the PC asleep. Not monitoring.')
+        with self._db() as db:
+            for c in charts:
+                row = db.execute('SELECT body FROM readings WHERE chart_key=? ORDER BY frame_id DESC LIMIT 1',
+                                 (c['chart_key'],)).fetchone()
+                c['reading'] = self.summary(json.loads(row['body'])) if row else None
         for c in charts:
             c['latest_image'] = f"/api/frames/{c['last_frame_id']}/image"
             c.pop('last_sha', None)
@@ -199,6 +207,59 @@ class Store:
         return {'sources': sources, 'charts': charts, 'today': {'frames': counts[0], 'saved_to_history': counts[1]},
                 'storage_mb': round(self._size() / 1048576, 1), 'keep_days': self.keep_days,
                 'max_mb': round(self.max_bytes / 1048576), 'checked_at': now.isoformat(timespec='seconds')}
+
+    # ------------------------------------------------------------ what was read off the pictures
+
+    def save_reading(self, frame_id, chart_key, reading):
+        """Keeps the reading of the newest picture of a chart and of every picture saved to history; readings of
+        pictures that were only ever 'newest' are dropped once a newer one is read."""
+        stamp = self.clock().isoformat(timespec='seconds')
+        reading = dict(reading, frame_id=frame_id, chart_key=chart_key, read_at=stamp)
+        with self.lock, self._db() as db:
+            db.execute('INSERT OR REPLACE INTO readings(frame_id,chart_key,read_at,status,confidence,ms,body) '
+                       'VALUES(?,?,?,?,?,?,?)',
+                       (int(frame_id), chart_key, stamp, str(reading.get('status')), int(reading.get('confidence') or 0),
+                        int(reading.get('ms') or 0), json.dumps(reading, separators=(',', ':'))))
+            db.execute('DELETE FROM readings WHERE chart_key=? AND frame_id<? AND frame_id IN '
+                       '(SELECT id FROM frames WHERE archived=0)', (chart_key, int(frame_id)))
+        return stamp
+
+    def reading(self, frame_id):
+        with self._db() as db:
+            row = db.execute('SELECT body FROM readings WHERE frame_id=?', (int(frame_id),)).fetchone()
+        return json.loads(row['body']) if row else None
+
+    def latest_reading(self, chart_key):
+        with self._db() as db:
+            row = db.execute('SELECT body FROM readings WHERE chart_key=? ORDER BY frame_id DESC LIMIT 1',
+                             (chart_key,)).fetchone()
+        return json.loads(row['body']) if row else None
+
+    @staticmethod
+    def summary(reading):
+        """The short form shown on the captures page and in the popup."""
+        if not reading:
+            return None
+        scale = reading.get('price_scale') or {}
+        candles = reading.get('candles') or {}
+        items = candles.get('items') or []
+        cur = reading.get('current_price') or {}
+        return {'frame_id': reading.get('frame_id'), 'read_at': reading.get('read_at'), 'status': reading.get('status'),
+                'confidence': reading.get('confidence'), 'reason': reading.get('reason'), 'ms': reading.get('ms'),
+                'current_price': cur.get('value') if cur.get('status') == 'READ' else None,
+                'current_source': cur.get('source') if cur.get('status') == 'READ' else cur.get('reason'),
+                'scale': scale.get('scale'), 'price_per_px': scale.get('price_per_px'),
+                'scale_labels': sum(1 for t in scale.get('labels') or [] if t.get('used')),
+                'candles': candles.get('count', 0), 'precision': candles.get('precision'),
+                'last_candle': {k: items[-1].get(k) for k in ('dir', 'o', 'h', 'l', 'c')} if items else None,
+                'lines': [{'name': ln.get('name'), 'colour': ln.get('colour'), 'last': ln.get('last_value')}
+                          for ln in reading.get('lines') or []],
+                'volume': (reading.get('volume') or {}).get('status'),
+                'scale_fit_px': scale.get('fit_error_px'),
+                'failed': [f"{c.get('what')} ({c.get('detail')})" for c in reading.get('cross_checks') or []
+                           if c.get('ok') is False],
+                'checks_passed': sum(1 for c in reading.get('cross_checks') or [] if c.get('ok') is True),
+                'warnings': list(reading.get('warnings') or [])}
 
     # ------------------------------------------------------------ reading back
 
@@ -260,6 +321,7 @@ class Store:
             for row in old:
                 removed += self._unlink(row['path'])
             db.execute('DELETE FROM frames WHERE received_at<?', (cutoff,))
+            db.execute('DELETE FROM readings WHERE frame_id NOT IN (SELECT id FROM frames)')
             size = self._size()
             if size > self.max_bytes:
                 for row in db.execute('SELECT id,path,bytes FROM frames WHERE archived=1 ORDER BY id').fetchall():

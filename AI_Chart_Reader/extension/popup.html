@@ -8,10 +8,11 @@
 <body class="popup">
 <header>
   <strong>AI Chart Reader</strong>
-  <span class="pill muted">Phase 1 · capture</span>
+  <span class="pill muted">Phase 2 · reads the picture</span>
 </header>
 
-<section id="engine" class="row"><span class="dot"></span><span id="engineText">Checking the engine…</span></section>
+<section id="engine" class="row between"><span><span class="dot"></span><span id="engineText">Checking the engine…</span></span>
+  <button id="btnEngine" class="small-btn hidden">Engine On</button></section>
 
 <section class="card">
   <div class="kv"><span>Site</span><b id="site">—</b></div>
@@ -34,6 +35,16 @@
   <p id="note" class="small"></p>
   <p id="last" class="small muted"></p>
   <img id="preview" class="preview hidden" alt="Last chart picture">
+</section>
+
+<section class="card" id="readingCard">
+  <div class="row between"><b>Picture reading</b><span id="readConf" class="pill muted">—</span></div>
+  <div class="kv"><span>Current price</span><b id="rPrice">—</b></div>
+  <div class="kv"><span>Price scale</span><b id="rScale">—</b></div>
+  <div class="kv"><span>Candles</span><b id="rCandles">—</b></div>
+  <div class="kv"><span>Last candle</span><b id="rLast">—</b></div>
+  <div class="kv"><span>Lines</span><b id="rLines">—</b></div>
+  <p id="rChecks" class="small"></p>
 </section>
 
 <section class="grid">

@@ -18,6 +18,12 @@ def main():
         print(f'Port {config.PORT} is already in use. The engine may already be running: open '
               f'http://{config.HOST}:{config.PORT}/ to check. To use another port set CHART_READER_PORT.')
         return 1
+    if sys.stdout is None or sys.stderr is None:       # started hidden by the On switch: keep a log instead
+        log = open(config.DATA / 'engine.log', 'a', encoding='utf-8', buffering=1) if config.DATA.is_dir() else None
+        if log is None:
+            config.DATA.mkdir(parents=True, exist_ok=True)
+            log = open(config.DATA / 'engine.log', 'a', encoding='utf-8', buffering=1)
+        sys.stdout = sys.stderr = log
     import uvicorn
     from .app import create_app
     from .store import Store
@@ -36,10 +42,13 @@ def main():
     server = uvicorn.Server(uvicorn.Config(app, host=config.HOST, port=config.PORT, log_level='warning', access_log=False))
     print(f'{config.APP_NAME} engine {config.VERSION} (Phase {config.PHASE}) on http://{config.HOST}:{config.PORT}/')
     print(f'Chart pictures are kept in {store.root} for {store.keep_days} days.')
-    print('No broker login, no account data and no orders. Close this window to stop the engine.')
+    print('No broker login, no account data and no orders. Close this window, or press Engine Off in the extension, '
+          'to stop the engine.')
     try:
         server.run()
     finally:
+        if app.state.worker is not None:
+            app.state.worker.stop()
         try:
             token_file.unlink()
         except OSError:

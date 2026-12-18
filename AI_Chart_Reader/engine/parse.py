@@ -385,7 +385,7 @@ def price_scale(labels, region_w, region_h):
     """Labels the page writes as text on the right edge of the chart -> price per pixel (linear or log scale).
 
     Only for charts that draw their axis as page text (SVG/HTML charts). TradingView and most broker charts paint
-    the axis as pixels, so this returns 'not in page text' and Phase 2 reads it with OCR.
+    the axis as pixels, so this returns 'not in page text' and the picture reader (vision/) reads it with OCR.
     """
     points = []
     for item in labels if isinstance(labels, list) else []:
@@ -402,7 +402,7 @@ def price_scale(labels, region_w, region_h):
     unique = sorted({p[0]: p for p in points}.values())
     if len(unique) < 2:
         return {'status': 'not in page text', 'basis': 'unavailable',
-                'note': 'This chart paints its price scale as pixels; Phase 2 reads it with OCR.'}
+                'note': 'This chart paints its price scale as pixels; the picture reading reads it with OCR.'}
     ys = [p[0] for p in unique]
     vs = [p[1] for p in unique]
     if any(b >= a for a, b in zip(vs, vs[1:])):
@@ -514,10 +514,10 @@ def analyse_meta(meta):
                'user-selected' if chart.get('method') == 'manual' else ('observed' if rw else 'unavailable'),
                chart.get('library')),
         _field('Price scale', _scale_text(scale), 'calculated' if scale['status'] == 'READ' else 'unavailable',
-               'chart labels' if scale['status'] == 'READ' else 'needs OCR (Phase 2)'),
+               'chart labels' if scale['status'] == 'READ' else 'not in page text: see the picture reading'),
         _field('Legend candle (O/H/L/C)', ohlc and ' / '.join(num(ohlc[k]) for k in ('open', 'high', 'low', 'close')),
                'observed' if ohlc else 'unavailable', 'chart legend' if ohlc else None),
-        _field('Current price', None, 'unavailable', 'needs OCR of the price label (Phase 2)'),
+        _field('Current price', None, 'unavailable', 'not in page text: see the picture reading'),
     ]
     return {
         'broker': {'name': broker, 'host': host or None, 'known_site': broker is not None},

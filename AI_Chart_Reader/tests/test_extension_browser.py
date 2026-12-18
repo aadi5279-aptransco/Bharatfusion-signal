@@ -14,6 +14,7 @@ import unittest
 import warnings
 from pathlib import Path
 
+from chartgen import canvas_page_data, random_candles
 from helpers import read_png
 
 HOME = Path(__file__).resolve().parent.parent
@@ -48,7 +49,18 @@ def framed(src, left, top, w, h):
     return html
 
 
+def truth_page(symbol='NIFTY', interval='5m'):
+    data, truth = canvas_page_data(random_candles(160, seed=77))
+    html = (FIX / 'truth_chart.html').read_text(encoding='utf-8')
+    for k, v in dict(SYMBOL=symbol, INTERVAL=interval, TITLE=f'{symbol} {data["tag"]}', DATA=json.dumps(data)).items():
+        html = html.replace(f'__{k}__', str(v))
+    return html, truth
+
+
+TRUTH_HTML, TRUTH = truth_page()
+
 PAGES = {
+    'https://in.tradingview.com/chart/truth/': TRUTH_HTML,
     'https://in.tradingview.com/chart/abc/': tv_page(),
     'https://kite.zerodha.com/chart/ext/tvc/NFO/NIFTY26JAN24000CE/12345': framed('/chart/frame.html', 30, 100, 1000, 560),
     'https://kite.zerodha.com/chart/frame.html': tv_page(symbol='', interval='5m', legend='NIFTY26JAN24000CE', left=0, top=0, w=1000, h=560, title='frame'),
@@ -76,7 +88,7 @@ def free_port():
 class Browser:
     """One browser with the extension loaded, plus a local engine on a free port."""
 
-    def __init__(self, grant_all_sites=True):
+    def __init__(self, grant_all_sites=True, off_switch=False, env=None):
         from playwright.sync_api import sync_playwright
         import uvicorn
         from engine.app import create_app
@@ -90,7 +102,7 @@ class Browser:
             m['host_permissions'] = m['host_permissions'] + ['<all_urls>']
             (ext / 'manifest.json').write_text(json.dumps(m), encoding='utf-8')
         self.port = free_port()
-        self.app = create_app(tmp / 'data')
+        self.app = create_app(tmp / 'data', on_exit=(lambda: setattr(self.server, 'should_exit', True)) if off_switch else None)
         self.store = self.app.state.store
         self.server = uvicorn.Server(uvicorn.Config(self.app, host='127.0.0.1', port=self.port, log_level='warning'))
         self.thread = threading.Thread(target=self.server.run, daemon=True)
@@ -102,6 +114,7 @@ class Browser:
         self.pw = sync_playwright().start()
         self.ctx = self.pw.chromium.launch_persistent_context(
             str(tmp / 'profile'), executable_path=find_browser(), headless=True, no_viewport=True,
+            env={**os.environ, **(env or {})},
             args=[f'--disable-extensions-except={ext}', f'--load-extension={ext}', '--headless=new',
                   '--window-size=1400,900', '--disable-features=DisableLoadExtensionCommandLineSwitch'])
         for host in ('https://in.tradingview.com/**', 'https://kite.zerodha.com/**', 'https://groww.in/**',
@@ -214,7 +227,7 @@ class ExtensionInBrowserTests(unittest.TestCase):
             self.assertIn('NIFTY 50', pop.inner_text('#instrument'))
             self.assertIn('1 month', pop.inner_text('#timeframe'))
             self.assertIn('from interval button', pop.inner_text('#timeframe'))
-            self.assertIn('Engine running', pop.inner_text('#engineText'))
+            self.assertIn('Engine on', pop.inner_text('#engineText'))
             self.assertTrue(pop.is_visible('#preview'))
             self.assertEqual(self.b.page.locator('[data-ai-chart-reader="overlay"]').count(), 1)
             status = self.b.store.status()
@@ -317,6 +330,41 @@ class ExtensionInBrowserTests(unittest.TestCase):
         finally:
             pop.close()
 
+    def test_canvas_chart_is_read_against_known_prices(self):
+        b = self.b
+        pop, frame = self.start('https://in.tradingview.com/chart/truth/')
+        try:
+            self.assertTrue(b.app.state.worker.wait_idle(60))
+            r = b.store.latest_reading(frame['chart_key'])
+            self.assertEqual(r['status'], 'READ', r.get('reason'))
+            sc = r['price_scale']
+            self.assertAlmostEqual(sc['price_per_px'], TRUTH['price_per_px'], delta=0.01 * TRUTH['price_per_px'])
+            self.assertEqual(r['current_price']['value'], TRUTH['current'])           # the tag, as printed
+            items = r['candles']['items']
+            errs, found = [], 0
+            for c in TRUTH['candles']:
+                m = min(items, key=lambda d: abs(d['x'] - (c['x'] + 0.5)))
+                if abs(m['x'] - (c['x'] + 0.5)) > 2 or m.get('partly_hidden'):
+                    continue
+                found += 1
+                self.assertEqual(m['dir'] == 'up', c['up'])
+                errs += [abs(m[k] - c[k]) / sc['price_per_px'] for k in 'ohlc']
+            self.assertGreaterEqual(found, 0.9 * len(TRUTH['candles']))
+            self.assertLess(sum(errs) / len(errs), 1.0)
+            checks = {c['what']: c['ok'] for c in r['cross_checks']}
+            for name in ('Last candle close vs chart legend', 'Price tag vs legend close', 'Line EMA 20 close vs its legend value'):
+                self.assertIs(checks.get(name), True, (name, r['cross_checks']))
+            ema = [ln for ln in r['lines'] if ln.get('name') == 'EMA 20 close']
+            self.assertEqual(len(r['lines']), 1, [(ln['colour'], ln.get('name')) for ln in r['lines']])
+            self.assertTrue(ema, r['lines'])
+            self.assertEqual(r['warnings'], [])
+            self.assertLess(abs(ema[0]['last_value'] - TRUTH['ema_last']) / sc['price_per_px'], 3)
+            pop.wait_for_timeout(2500)
+            self.assertIn(f"{TRUTH['current']:,.2f}".replace(',', ''), pop.inner_text('#rPrice').replace(',', ''))
+            self.assertIn('READ', pop.inner_text('#readConf'))
+        finally:
+            self.stop(pop)
+
     def test_another_tab_in_front_pauses_and_sends_nothing(self):
         b = self.b
         pop, _ = self.start('https://in.tradingview.com/chart/abc/')
@@ -336,6 +384,62 @@ class ExtensionInBrowserTests(unittest.TestCase):
             b.sw.evaluate(f'chrome.tabs.update({b.tab}, {{active: true}})')
         finally:
             self.stop(pop)
+
+
+@unittest.skipUnless(os.getenv('CHART_READER_BROWSER_TEST') == '1', 'browser run: use RUN_FULL_TEST.bat')
+class EngineSwitchTests(unittest.TestCase):
+    """Engine Off and Engine On from the popup. On uses the helper that setup registers for this Windows user."""
+
+    def test_off_then_on_from_the_popup(self):
+        try:
+            import playwright  # noqa: F401
+        except ImportError:
+            raise unittest.SkipTest('Playwright is not installed.')
+        if not find_browser():
+            raise unittest.SkipTest('No browser.')
+        import urllib.request
+        from tools import register_native_host as reg
+        mine = str(reg.MANIFEST)
+        before = reg.registered()
+        added = any(v != mine for v in before.values())
+        if added:
+            reg.register()
+        data = tempfile.TemporaryDirectory()
+        b = Browser(off_switch=True, env={'CHART_READER_DATA': data.name})
+        started_outside = False
+        try:
+            b.open('https://in.tradingview.com/chart/abc/')
+            pop = b.popup()
+            self.assertEqual(pop.inner_text('#btnEngine'), 'Engine Off')
+            pop.click('#btnEngine')
+            b.thread.join(timeout=10)
+            self.assertFalse(b.thread.is_alive(), 'the engine did not stop')
+            pop.wait_for_timeout(2500)
+            self.assertEqual(pop.inner_text('#engineText'), 'Engine off')
+            self.assertEqual(pop.inner_text('#btnEngine'), 'Engine On')
+            pop.click('#btnEngine')                      # the helper starts a real engine process on the same port
+            started_outside = True
+            end = time.time() + 40
+            while time.time() < end and 'Engine on' not in pop.inner_text('#engineText'):
+                pop.wait_for_timeout(500)
+            self.assertIn('Engine on (version', pop.inner_text('#engineText'))
+            self.assertTrue((Path(data.name) / 'engine.log').is_file())
+        finally:
+            if started_outside:
+                try:
+                    req = urllib.request.Request(f'http://127.0.0.1:{b.port}/api/stop', data=b'{}', method='POST',
+                                                 headers={'X-Chart-Reader': '1', 'Content-Type': 'application/json'})
+                    urllib.request.urlopen(req, timeout=5).read()
+                    time.sleep(2)
+                except OSError:
+                    pass
+            b.close()
+            if added:
+                if any(before.values()):
+                    pass                                  # someone else's registration was replaced by this folder's
+                else:
+                    reg.unregister()
+            data.cleanup()
 
 
 @unittest.skipUnless(os.getenv('CHART_READER_BROWSER_TEST') == '1', 'browser run: use RUN_FULL_TEST.bat')

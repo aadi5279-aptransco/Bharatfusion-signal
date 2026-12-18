@@ -283,6 +283,33 @@ async function stop(tabId, note = 'Stopped by you.') {
   return { ok: true };
 }
 
+// ---------------------------------------------------------------- Engine On / Off
+// On: Chrome starts the small helper that SETUP_CHART_READER.bat registered (tools/native_host.py); it can only
+// start the engine. Off: the engine's own stop route; monitoring stops first so nothing is captured meanwhile.
+const HOST_NAME = 'com.aichartreader.engine';
+const portOf = url => { try { return Number(new URL(url).port) || 80; } catch { return 8777; } };
+
+async function engineOn() {
+  const s = await loadSettings();
+  try {
+    const r = await chrome.runtime.sendNativeMessage(HOST_NAME, { cmd: 'start', port: portOf(s.serverUrl) });
+    return r && typeof r === 'object' ? r : { ok: false, error: 'No answer from the Engine On helper.' };
+  } catch (e) {
+    return { ok: false, state: 'no helper',
+      error: 'The Engine On switch is not set up on this PC. Run SETUP_CHART_READER.bat once, or double-click START_CHART_READER.bat.' };
+  }
+}
+
+async function engineOff() {
+  const monitored = await getMonitored();
+  for (const id of Object.keys(monitored)) await stop(Number(id), 'Stopped because the engine was turned off.');
+  try {
+    return await engine('/api/stop', { method: 'POST', json: {}, timeout: 4000 });
+  } catch (e) {
+    return { ok: false, error: 'The engine did not answer: it may already be off.' };
+  }
+}
+
 async function captureNow(tabId) {
   if (!(await contentReady(tabId))) return { ok: false, error: 'The extension cannot read this page.' };
   return { ok: true, result: await toContent(tabId, { type: 'cr:tick-now', reason: 'manual' }) };
@@ -302,9 +329,15 @@ async function popupStatus(tabId) {
       parsed = (await engine('/api/parse', { method: 'POST', timeout: 3000, json: buildMeta(page, { s, sourceId: await sourceIdOf(tabId), reason: 'look' }) })).parsed;
     } catch { parsed = null; }
   }
+  let reading = null;
+  const key = parsed?.chart_key || info.parsed?.chart_key;
+  if (engineInfo.ok && key) {
+    try { reading = (await engine(`/api/readings/latest?short=1&chart_key=${encodeURIComponent(key)}`, { timeout: 2500 })).reading; } catch { reading = null; }
+  }
   const { thumb, signature: _sig, ...shown } = info;
   return {
     ok: true, tabId, monitoring: !!monitored[tabId], info: shown, page, engine: engineInfo, parsed, settings: s,
+    reading,
     captureWithoutClick: await chrome.permissions.contains({ origins: ['<all_urls>'] }),
   };
 }
@@ -327,6 +360,8 @@ const HANDLERS = {
   'popup:start': (m, sender) => fromExtensionPage(sender) ? start(m.tabId) : { ok: false },
   'popup:stop': (m, sender) => fromExtensionPage(sender) ? stop(m.tabId) : { ok: false },
   'popup:capture': (m, sender) => fromExtensionPage(sender) ? captureNow(m.tabId) : { ok: false },
+  'popup:engine-on': (m, sender) => fromExtensionPage(sender) ? engineOn() : { ok: false },
+  'popup:engine-off': (m, sender) => fromExtensionPage(sender) ? engineOff() : { ok: false },
   'popup:read-page': async (m, sender) => fromExtensionPage(sender) ? { ok: await contentReady(m.tabId) } : { ok: false },
   'popup:to-content': async (m, sender) => {
     if (!fromExtensionPage(sender) || !['cr:select-region', 'cr:clear-region', 'cr:highlight'].includes(m.action)) return { ok: false };

@@ -8,32 +8,46 @@
   :root { --bg:#0b0f14; --panel:#121821; --line:#1f2a37; --text:#d7dee8; --muted:#8393a7; --green:#22c55e; --red:#ef4444; --grey:#64748b; --amber:#f59e0b; }
   * { box-sizing:border-box; }
   body { margin:0; background:var(--bg); color:var(--text); font:14px/1.45 "Segoe UI", system-ui, sans-serif; }
-  header { display:flex; align-items:center; gap:12px; padding:14px 20px; border-bottom:1px solid var(--line); }
+  header { display:flex; align-items:center; gap:12px; padding:14px 20px; border-bottom:1px solid var(--line); flex-wrap:wrap; }
   header h1 { font-size:17px; margin:0; font-weight:600; }
   .tag { font-size:12px; padding:2px 8px; border-radius:999px; background:#1e293b; color:var(--muted); }
+  .spacer { flex:1; }
+  button { font:inherit; font-size:13px; padding:5px 12px; border-radius:6px; border:1px solid var(--line); background:#1e293b; color:var(--text); cursor:pointer; }
+  button.danger { background:#7f1d1d; border-color:#7f1d1d; color:#fff; }
+  #offBanner { display:none; margin:16px 20px 0; padding:12px 16px; border-radius:10px; background:#3f1d1d; border:1px solid #7f1d1d; }
   main { padding:16px 20px; display:grid; gap:16px; }
   section { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px 16px; }
   h2 { font-size:14px; margin:0 0 10px; color:var(--muted); font-weight:600; text-transform:uppercase; letter-spacing:.04em; }
+  h4 { margin:12px 0 4px; font-size:13px; color:var(--muted); font-weight:600; }
   table { width:100%; border-collapse:collapse; }
-  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th, td { text-align:left; padding:5px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
   th { color:var(--muted); font-weight:500; font-size:12px; }
   .dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px; background:var(--grey); }
   .live .dot { background:var(--green); } .bad .dot { background:var(--red); } .warn .dot { background:var(--amber); }
-  .charts { display:grid; grid-template-columns:repeat(auto-fill, minmax(420px, 1fr)); gap:14px; }
-  .chart img { width:100%; border-radius:6px; border:1px solid var(--line); background:#fff; }
+  .charts { display:grid; grid-template-columns:repeat(auto-fill, minmax(520px, 1fr)); gap:14px; }
+  .pic { position:relative; }
+  .pic img { width:100%; display:block; border-radius:6px; border:1px solid var(--line); background:#fff; }
+  .pic canvas { position:absolute; left:0; top:0; width:100%; height:100%; pointer-events:none; }
   .chart h3 { margin:0 0 6px; font-size:15px; }
   .muted { color:var(--muted); }
+  .ok { color:#86efac; } .no { color:#fca5a5; } .skip { color:var(--muted); }
   .basis { font-size:11px; padding:1px 6px; border-radius:4px; background:#1e293b; }
   .basis.observed { color:#86efac; } .basis.calculated { color:#93c5fd; } .basis.unavailable { color:#fca5a5; }
   .basis.user-selected { color:#fcd34d; }
-  .note { font-size:12px; color:var(--muted); margin-top:8px; }
+  .note { font-size:12px; color:var(--muted); margin-top:8px; } .note.warn { color:#fcd34d; }
+  .conf { font-weight:600; }
+  label.small { font-size:12px; color:var(--muted); }
+  .num { font-variant-numeric:tabular-nums; }
 </style>
 </head>
 <body>
 <header>
-  <h1>AI Chart Reader</h1><span class="tag" id="version">engine</span><span class="tag">Phase 1 · capture only, no signals yet</span>
-  <span class="tag" id="checked">…</span>
+  <h1>AI Chart Reader</h1><span class="tag" id="version">engine</span><span class="tag">Phase 2 · reads the picture · no signals yet</span>
+  <span class="tag" id="checked">…</span><span class="spacer"></span>
+  <label class="small"><input type="checkbox" id="showMarks" checked> draw what was read on the pictures</label>
+  <button id="btnOff" class="danger">Engine Off</button>
 </header>
+<div id="offBanner"></div>
 <main>
   <section>
     <h2>Browser tabs sending charts</h2>
@@ -48,22 +62,153 @@
 </main>
 <script>
 'use strict';
+const $ = id => document.getElementById(id);
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined && text !== null) e.textContent = String(text); return e; };
 const ago = s => s < 60 ? `${s}s ago` : s < 3600 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`;
+const fmt = v => (v === null || v === undefined ? '—' : Number(v).toLocaleString('en-IN', { maximumFractionDigits: 4 }));
 const frameCache = new Map();
+const readingCache = new Map();
+let engineOff = false;
 
+async function getJSON(url) { const r = await fetch(url, { cache: 'no-store' }); if (!r.ok) throw new Error(String(r.status)); return r.json(); }
 async function frameDetail(id) {
-  if (frameCache.has(id)) return frameCache.get(id);
-  const r = await fetch(`/api/frames/${id}`); const j = await r.json();
-  frameCache.set(id, j.frame); return j.frame;
+  if (!frameCache.has(id)) frameCache.set(id, (await getJSON(`/api/frames/${id}`)).frame);
+  return frameCache.get(id);
+}
+async function readingFor(c) {
+  const id = c.reading && c.reading.frame_id;
+  if (!id) return null;
+  if (!readingCache.has(id)) readingCache.set(id, (await getJSON(`/api/frames/${id}/reading`)).reading);
+  return readingCache.get(id);
+}
+
+function showOff(text) {
+  const b = $('offBanner'); b.style.display = 'block'; b.textContent = text;
+  $('btnOff').disabled = true; $('checked').textContent = 'engine off';
+}
+
+// Draws the reading over the picture: the price pane, each candle's body and wick as read, the price labels used,
+// the current-price tag and the indicator lines. Lets you see at a glance whether the reading matches the chart.
+function drawMarks(canvas, img, r) {
+  const g = canvas.getContext('2d');
+  canvas.width = img.naturalWidth; canvas.height = img.naturalHeight;
+  g.clearRect(0, 0, canvas.width, canvas.height);
+  if (!r || !$('showMarks').checked || r.status === 'DATA INSUFFICIENT') return;
+  const lay = r.layout || {};
+  const k = Math.max(1, canvas.width / (canvas.clientWidth || canvas.width));   // stay visible when the picture is shown smaller
+  g.lineWidth = 1.5 * k;
+  if (lay.price_pane) { const [x0, y0, x1, y1] = lay.price_pane; g.strokeStyle = 'rgba(245,158,11,.8)'; g.setLineDash([6, 4]); g.strokeRect(x0 + .5, y0 + .5, x1 - x0 - 1, y1 - y0 - 1); g.setLineDash([]); }
+  for (const c of (r.candles && r.candles.items) || []) {
+    g.strokeStyle = c.partly_hidden ? 'rgba(245,158,11,.95)' : c.dir === 'up' ? 'rgba(0,200,255,.95)' : 'rgba(255,0,200,.95)';
+    const half = Math.max(1, (c.w_px || 3) / 2);
+    g.strokeRect(c.x - half - 1, c.y.top - 1, 2 * half + 2, Math.max(1, c.y.bottom - c.y.top) + 2);
+    g.beginPath(); g.moveTo(c.x - 3, c.y.h); g.lineTo(c.x + 3, c.y.h); g.moveTo(c.x - 3, c.y.l); g.lineTo(c.x + 3, c.y.l); g.stroke();
+  }
+  const sc = r.price_scale || {};
+  for (const t of sc.labels || []) {
+    const x = lay.axis_side === 'left' ? (lay.axis_x ? lay.axis_x[1] + 2 : 0) : (lay.axis_x ? lay.axis_x[0] - 8 : 0);
+    g.fillStyle = t.used ? 'rgba(34,197,94,.95)' : 'rgba(239,68,68,.95)';
+    g.fillRect(x - 4 * (k - 1), t.y - k, 6 * k, 2 * k);
+  }
+  const cur = r.current_price;
+  if (cur && cur.status === 'READ' && lay.price_pane) {
+    g.strokeStyle = 'rgba(250,204,21,.9)'; g.setLineDash([2, 3]);
+    g.beginPath(); g.moveTo(lay.price_pane[0], cur.y); g.lineTo(lay.price_pane[2], cur.y); g.stroke(); g.setLineDash([]);
+  }
+  for (const ln of r.lines || []) {
+    const p = ln.path || []; if (p.length < 2) continue;
+    g.strokeStyle = 'rgba(250,250,250,.9)'; g.setLineDash([3, 3]); g.beginPath(); g.moveTo(p[0][0], p[0][1]);
+    for (const [x, y] of p.slice(1)) g.lineTo(x, y);
+    g.stroke(); g.setLineDash([]);
+  }
+}
+
+function kvTable(rows) {
+  const t = el('table'); const b = el('tbody');
+  for (const [name, value, basis, source] of rows) {
+    const tr = el('tr'); const bc = el('td'); if (basis) bc.append(el('span', `basis ${basis}`, basis));
+    tr.append(el('td', 'muted', name), el('td', 'num', value ?? '—'), bc, el('td', 'muted', source || ''));
+    b.append(tr);
+  }
+  t.append(b); return t;
+}
+
+function readingBlock(r) {
+  const box = el('div');
+  if (!r) { box.append(el('div', 'note', 'Not read yet: the engine reads each new picture within a few seconds.')); return box; }
+  const head = el('h4'); head.append(document.createTextNode('Picture reading · '), el('span', 'conf', `${r.status} · ${r.confidence}% sure`));
+  box.append(head);
+  if (r.status === 'DATA INSUFFICIENT') { box.append(el('div', 'note', r.reason || '')); return box; }
+  for (const w of r.warnings || []) box.append(el('div', 'note warn', `⚠ ${w}`));
+  const sc = r.price_scale || {}, cd = r.candles || {}, cur = r.current_price || {}, vol = r.volume || {};
+  const items = cd.items || [];
+  const last = items[items.length - 1];
+  box.append(kvTable([
+    ['Current price', cur.status === 'READ' ? fmt(cur.value) : 'DATA INSUFFICIENT', cur.status === 'READ' ? 'observed' : 'unavailable', cur.status === 'READ' ? cur.source : cur.reason],
+    ['Price scale', `${sc.scale}, ${fmt(sc.top_price)} at top to ${fmt(sc.bottom_price)} at bottom`, 'calculated', `${sc.source}; fit ±${sc.fit_error_px} px${sc.grid_refined ? ', on grid lines' : ''}`],
+    ['Candles', `${cd.count} found · ${fmt(cd.precision)} per pixel`, 'calculated', cd.basis],
+    ['Last candle', last ? `${last.dir === 'up' ? '▲' : '▼'} O ${fmt(last.o)} H ${fmt(last.h)} L ${fmt(last.l)} C ${fmt(last.c)}` : '—', 'calculated', last ? last.note : ''],
+    ['Volume', vol.status === 'READ' ? `${vol.count} bars (${vol.placement})` : (vol.note || 'not found'), vol.status === 'READ' ? 'calculated' : 'unavailable', vol.basis || ''],
+    ...((r.lines || []).map(l => [`Line ${l.name || l.colour}`, `ends at ${fmt(l.last_value)}${l.legend_value !== undefined ? ` · legend ${fmt(l.legend_value)}` : ''}${l.tag_value !== undefined ? ` · tag ${fmt(l.tag_value)}` : ''}`, 'calculated', l.name_source || `${l.colour} line, ${Math.round(l.cover * 100)}% of the width`])),
+    ['Time labels', (r.time_labels || []).map(t => t.text).join(' · ') || '—', (r.time_labels || []).length ? 'observed' : 'unavailable', r.time_note],
+  ]));
+  if (items.length) {
+    box.append(el('h4', '', 'Last five candles (calculated from pixels; the right-most may still be forming)'));
+    const t = el('table'); const hd = el('tr');
+    for (const h of ['#', 'dir', 'open', 'high', 'low', 'close']) hd.append(el('th', '', h));
+    const tb = el('tbody'); tb.append(hd);
+    for (const c of items.slice(-5)) {
+      const tr = el('tr');
+      tr.append(el('td', 'muted', c.i), el('td', c.dir === 'up' ? 'ok' : 'no', c.dir === 'up' ? '▲' : '▼'), el('td', 'num', fmt(c.o)), el('td', 'num', fmt(c.h)), el('td', 'num', fmt(c.l)), el('td', 'num', fmt(c.c)));
+      tb.append(tr);
+    }
+    t.append(tb); box.append(t);
+  }
+  box.append(el('h4', '', 'Cross-checks'));
+  const ul = el('div');
+  for (const c of r.cross_checks || []) {
+    const line = el('div', 'note');
+    line.append(el('span', c.ok === true ? 'ok' : c.ok === false ? 'no' : 'skip', c.ok === true ? '✓ ' : c.ok === false ? '✗ ' : '– '), document.createTextNode(`${c.what}: ${c.detail}`));
+    ul.append(line);
+  }
+  box.append(ul, el('div', 'note', `Read in ${r.ms} ms by ${r.engine} · ${r.read_at ? r.read_at.slice(11, 19) : ''}`));
+  return box;
+}
+
+const cardCache = new Map();
+const whenText = c => `${c.broker || c.host || ''} · last picture ${c.last_at.slice(11, 19)} · ${c.frames} received, ${c.archived} saved to history`;
+
+async function buildCard(c) {
+  const card = el('div', 'chart');
+  card.append(el('h3', '', c.display || c.chart_key), el('div', 'muted when', whenText(c)));
+  const pic = el('div', 'pic'); const img = el('img'); img.alt = 'Newest chart picture';
+  const canvas = el('canvas'); pic.append(img, canvas); card.append(pic);
+  let reading = null;
+  try { reading = await readingFor(c); } catch { reading = null; }
+  // Marks belong to the picture they were read from: show that picture, not a newer unread one.
+  const shownId = reading && reading.frame_id ? reading.frame_id : c.last_frame_id;
+  img.onerror = () => { img.onerror = null; img.src = `${c.latest_image}?t=${encodeURIComponent(c.last_at)}`; reading = null; drawMarks(canvas, img, null); };
+  img.onload = () => drawMarks(canvas, img, reading && reading.frame_id === shownId ? reading : null);
+  img.src = `/api/frames/${shownId}/image?t=${encodeURIComponent(c.last_at)}`;
+  card.append(readingBlock(reading));
+  try {
+    const f = await frameDetail(c.last_frame_id);
+    card.append(el('h4', '', 'Read from the page text'));
+    card.append(kvTable(((f && f.parsed && f.parsed.fields) || []).map(x => [x.name, x.value, x.basis, x.source])));
+  } catch { /* picture still shows */ }
+  return card;
 }
 
 async function refresh() {
   let j;
-  try { j = await (await fetch('/api/status')).json(); } catch { document.getElementById('checked').textContent = 'engine not answering'; return; }
-  document.getElementById('version').textContent = `engine ${j.version}`;
-  document.getElementById('checked').textContent = `checked ${j.checked_at.slice(11, 19)}`;
-  const tb = document.getElementById('sources'); tb.replaceChildren();
+  try { j = await getJSON('/api/status'); } catch {
+    if (!engineOff) showOff('The engine is off or not answering. Turn it on with Engine On in the extension popup, or double-click START_CHART_READER.bat. Saved pictures are kept.');
+    return;
+  }
+  engineOff = false; $('offBanner').style.display = 'none'; $('btnOff').disabled = !j.can_stop;
+  $('version').textContent = `engine ${j.version}`;
+  $('checked').textContent = `checked ${j.checked_at.slice(11, 19)}${j.reader ? ` · ${j.reader.done} pictures read` : ''}`;
+  const tb = $('sources'); tb.replaceChildren();
   if (!j.sources.length) { const tr = el('tr'); const td = el('td', 'muted', 'Nothing yet. Open a chart, click the AI Chart Reader icon and press Start monitoring.'); td.colSpan = 6; tr.append(td); tb.append(tr); }
   for (const s of j.sources) {
     const tr = el('tr');
@@ -73,26 +218,31 @@ async function refresh() {
       el('td', '', s.frames), el('td', 'muted', s.note || ''));
     tb.append(tr);
   }
-  const box = document.getElementById('charts'); box.replaceChildren();
-  if (!j.charts.length) box.append(el('span', 'muted', 'No chart pictures yet.'));
+  // A card is rebuilt only when its picture or reading changed, so pictures do not flicker between checks.
+  const box = $('charts');
+  const cards = [];
   for (const c of j.charts) {
-    const card = el('div', 'chart');
-    card.append(el('h3', '', c.display || c.chart_key), el('div', 'muted', `${c.broker || c.host || ''} · last picture ${c.last_at.slice(11, 19)} · ${c.frames} received, ${c.archived} saved to history`));
-    const img = el('img'); img.alt = 'Newest chart picture'; img.src = `${c.latest_image}?t=${encodeURIComponent(c.last_at)}`; card.append(img);
-    try {
-      const f = await frameDetail(c.last_frame_id);
-      const t = el('table'); const body = el('tbody');
-      for (const field of (f && f.parsed && f.parsed.fields) || []) {
-        const tr = el('tr'); const b = el('td'); b.append(el('span', `basis ${field.basis}`, field.basis));
-        tr.append(el('td', 'muted', field.name), el('td', '', field.value ?? '—'), b, el('td', 'muted', field.source || ''));
-        body.append(tr);
-      }
-      t.append(body); card.append(t);
-    } catch { /* picture still shows */ }
-    box.append(card);
+    const sig = `${c.last_frame_id}|${c.reading ? c.reading.frame_id : ''}|${$('showMarks').checked}`;
+    const kept = cardCache.get(c.chart_key);
+    if (kept && kept.sig === sig) { kept.el.querySelector('.when').textContent = whenText(c); cards.push(kept.el); continue; }
+    const card = await buildCard(c);
+    cardCache.set(c.chart_key, { sig, el: card });
+    cards.push(card);
   }
-  document.getElementById('storage').textContent = `Today: ${j.today.frames} pictures received, ${j.today.saved_to_history} saved to history · storage ${j.storage_mb} MB of ${j.max_mb} MB · kept ${j.keep_days} days.`;
+  if (!cards.length) box.replaceChildren(el('span', 'muted', 'No chart pictures yet.'));
+  else box.replaceChildren(...cards);
+  $('storage').textContent = `Today: ${j.today.frames} pictures received, ${j.today.saved_to_history} saved to history · storage ${j.storage_mb} MB of ${j.max_mb} MB · kept ${j.keep_days} days.`;
 }
+
+$('btnOff').addEventListener('click', async () => {
+  if (!confirm('Turn the AI Chart Reader engine off? Monitoring stops; saved pictures are kept. Turn it on again from the extension popup (Engine On) or with START_CHART_READER.bat.')) return;
+  try {
+    await fetch('/api/stop', { method: 'POST', headers: { 'X-Chart-Reader': '1', 'Content-Type': 'application/json' }, body: '{}' });
+  } catch { /* it stops while answering */ }
+  engineOff = true;
+  showOff('Engine is off. Turn it on with Engine On in the extension popup, or double-click START_CHART_READER.bat. Saved pictures are kept.');
+});
+$('showMarks').addEventListener('change', () => refresh());
 refresh(); setInterval(refresh, 5000);
 </script>
 </body>

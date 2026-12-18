@@ -1,9 +1,10 @@
 """The local engine's web service. It only answers this PC, only takes pictures from the browser extension, and has
-no broker connection, no login and no order code of any kind."""
+no broker connection, no login and no order code of any kind. New pictures are read (OCR + vision) in the background."""
 from __future__ import annotations
 
 import json
 import secrets
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request
@@ -13,6 +14,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 from . import config
 from .parse import analyse_meta
 from .store import Store
+from .worker import ReadingWorker
 
 LOCAL_CLIENTS = ('127.0.0.1', '::1')
 LOCAL_HOSTS = ('127.0.0.1', 'localhost', '[::1]')
@@ -24,9 +26,20 @@ def _error(message, status):
     return JSONResponse({'ok': False, 'error': message}, status_code=status)
 
 
-def create_app(root=None, *, store=None, local_clients=LOCAL_CLIENTS, exit_token=None, on_exit=None, **store_options):
-    app = FastAPI(title=config.APP_NAME, version=config.VERSION, docs_url=None, redoc_url=None, openapi_url=None)
+def create_app(root=None, *, store=None, local_clients=LOCAL_CLIENTS, exit_token=None, on_exit=None, worker=True,
+               **store_options):
+    """worker: True starts the background picture reader, False reads nothing, or pass a ReadingWorker.
+    on_exit: called by the Off switch (/api/stop) and by the setup script (/api/exit)."""
+    @asynccontextmanager
+    async def lifespan(app):
+        yield
+        if app.state.worker is not None:
+            app.state.worker.stop()
+
+    app = FastAPI(title=config.APP_NAME, version=config.VERSION, docs_url=None, redoc_url=None, openapi_url=None,
+                  lifespan=lifespan)
     app.state.store = store or Store(root, **store_options)
+    app.state.worker = ReadingWorker(app.state.store) if worker is True else (worker or None)
 
     @app.middleware('http')
     async def guard(request: Request, call_next):
@@ -43,7 +56,8 @@ def create_app(root=None, *, store=None, local_clients=LOCAL_CLIENTS, exit_token
             if request.headers.get('x-chart-reader') != '1':
                 return _error('Only the AI Chart Reader extension may send to this engine.', 403)
             origin = request.headers.get('origin')
-            if origin and not origin.startswith(EXTENSION_ORIGINS):
+            own_page = origin == f"http://{request.headers.get('host', '')}" and request.url.path == '/api/stop'
+            if origin and not origin.startswith(EXTENSION_ORIGINS) and not own_page:
                 return _error('Web pages may not send to this engine.', 403)
             length = request.headers.get('content-length')
             if not length or not length.isdigit():
@@ -60,7 +74,8 @@ def create_app(root=None, *, store=None, local_clients=LOCAL_CLIENTS, exit_token
     @app.get('/api/ping')
     def ping():
         return {'ok': True, 'app': config.APP_NAME, 'version': config.VERSION, 'phase': config.PHASE,
-                'port': config.PORT, 'read_only': True}
+                'port': config.PORT, 'read_only': True, 'reads_pictures': app.state.worker is not None,
+                'can_stop': on_exit is not None}
 
     @app.post('/api/capture')
     async def capture(request: Request):
@@ -88,7 +103,10 @@ def create_app(root=None, *, store=None, local_clients=LOCAL_CLIENTS, exit_token
             saved = await run_in_threadpool(app.state.store.save, data, meta, parsed)
         except ValueError as exc:
             return _error(str(exc), 400)
-        return {'ok': True, **saved, 'parsed': parsed}
+        queued = app.state.worker is not None and not saved['duplicate']
+        if queued:
+            app.state.worker.submit(saved['frame_id'], saved['chart_key'], data, parsed, meta)
+        return {'ok': True, **saved, 'parsed': parsed, 'reading_queued': queued}
 
     async def _json(request):
         try:
@@ -117,7 +135,8 @@ def create_app(root=None, *, store=None, local_clients=LOCAL_CLIENTS, exit_token
     @app.get('/api/status')
     def status():
         return {'ok': True, 'app': config.APP_NAME, 'version': config.VERSION, 'phase': config.PHASE,
-                **app.state.store.status()}
+                'reader': app.state.worker.state() if app.state.worker is not None else None,
+                'can_stop': on_exit is not None, **app.state.store.status()}
 
     @app.get('/api/frames')
     def frames(limit: int = 50, chart_key: str | None = None):
@@ -134,6 +153,26 @@ def create_app(root=None, *, store=None, local_clients=LOCAL_CLIENTS, exit_token
         if got is None:
             return _error('This picture was not kept: only the newest picture and the history are saved.', 404)
         return Response(got[0], media_type=got[1])
+
+    @app.get('/api/frames/{frame_id}/reading')
+    def frame_reading(frame_id: int):
+        got = app.state.store.reading(frame_id)
+        return {'ok': True, 'reading': got} if got else _error('This picture has not been read (yet).', 404)
+
+    @app.get('/api/readings/latest')
+    def latest_reading(chart_key: str, short: bool = False):
+        got = app.state.store.latest_reading(chart_key[:120])
+        if not got:
+            return _error('No reading for this chart yet.', 404)
+        return {'ok': True, 'reading': app.state.store.summary(got) if short else got}
+
+    @app.post('/api/stop')
+    def stop_engine():
+        # The Off switch in the extension popup and on the captures page. Saved pictures stay on disk.
+        if not on_exit:
+            return _error('This engine was started without an Off switch.', 409)
+        on_exit()
+        return {'ok': True, 'status': 'stopping', 'note': 'The engine is stopping. Saved pictures are kept.'}
 
     @app.post('/api/exit')
     def exit_engine(request: Request):
