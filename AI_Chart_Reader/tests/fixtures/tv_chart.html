@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<!-- Test page shaped like a TradingView chart: toolbar, legend, chart pane, price and time scales drawn on canvases.
+     Placeholders: __SYMBOL__, __INTERVAL__, __LEGEND__, __LEFT__, __TOP__, __W__, __H__, __TITLE__ -->
+<html><head><meta charset="utf-8"><title>__TITLE__</title>
+<style>
+  html, body { margin:0; background:#203040; color:#fff; font:13px Arial, sans-serif; overflow:hidden; }
+  #header { height:56px; display:flex; gap:24px; align-items:center; padding:0 20px; }
+  .account { color:#fbbf24; }
+  .chart-container { position:absolute; left:__LEFT__px; top:__TOP__px; width:__W__px; height:__H__px; background:#ffffff; }
+  .chart-markup-table { position:absolute; inset:0; }
+  canvas { position:absolute; }
+  .legend { position:absolute; left:10px; top:8px; color:#131722; font-size:13px; }
+</style></head>
+<body>
+<div id="header">
+  <div id="header-toolbar-symbol-search">__SYMBOL__</div>
+  <div id="header-toolbar-intervals"><button aria-checked="false">5m</button><button aria-checked="true">__INTERVAL__</button></div>
+  <div class="account">Client ID AB1234 · Funds available 1,00,000 · Positions 3</div>
+</div>
+<div class="chart-container active">
+  <div class="chart-markup-table">
+    <canvas id="pane"></canvas><canvas id="price"></canvas><canvas id="time"></canvas>
+  </div>
+  <div class="legend" data-name="legend-series-item"><span data-name="legend-source-title">__LEGEND__</span> · __INTERVAL__ · NSE
+    <span>O24,123.45 H24,200.00 L24,050.10 C24,180.55 +57.10 (+0.24%)</span></div>
+</div>
+<script>
+  const W = __W__, H = __H__, AX = 70, TX = 28;
+  const pane = document.getElementById('pane'), price = document.getElementById('price'), time = document.getElementById('time');
+  Object.assign(pane, { width: W - AX, height: H - TX }); Object.assign(pane.style, { left: '0px', top: '0px' });
+  Object.assign(price, { width: AX, height: H - TX }); Object.assign(price.style, { left: (W - AX) + 'px', top: '0px' });
+  Object.assign(time, { width: W, height: TX }); Object.assign(time.style, { left: '0px', top: (H - TX) + 'px' });
+  const g = pane.getContext('2d');
+  g.fillStyle = '#ffffff'; g.fillRect(0, 0, pane.width, pane.height);
+  let p = 250;
+  for (let i = 0; i < 40; i++) {
+    const x = 40 + i * ((pane.width - 80) / 40), o = p, c = p + Math.sin(i * 1.7) * 30 - 4;
+    g.fillStyle = c >= o ? '#ef5350' : '#26a69a';
+    g.fillRect(x, Math.min(o, c), 8, Math.max(2, Math.abs(c - o)));
+    g.fillRect(x + 3.5, Math.min(o, c) - 12, 1, Math.abs(c - o) + 24);
+    p = c;
+  }
+  const a = price.getContext('2d'); a.fillStyle = '#ffffff'; a.fillRect(0, 0, AX, price.height);
+  a.fillStyle = '#131722'; a.font = '11px Arial';
+  for (let k = 0; k < 6; k++) a.fillText((24400 - k * 100).toLocaleString('en-IN'), 6, 40 + k * 70);
+  const t = time.getContext('2d'); t.fillStyle = '#ffffff'; t.fillRect(0, 0, W, TX);
+  t.fillStyle = '#131722'; t.font = '11px Arial';
+  ['Jul', 'Sep', 'Nov', '2025', 'Mar', 'May'].forEach((m, k) => t.fillText(m, 60 + k * 130, 18));
+</script>
+</body></html>

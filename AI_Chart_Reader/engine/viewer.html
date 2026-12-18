@@ -1,0 +1,99 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>AI Chart Reader — engine</title>
+<style>
+  :root { --bg:#0b0f14; --panel:#121821; --line:#1f2a37; --text:#d7dee8; --muted:#8393a7; --green:#22c55e; --red:#ef4444; --grey:#64748b; --amber:#f59e0b; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:14px/1.45 "Segoe UI", system-ui, sans-serif; }
+  header { display:flex; align-items:center; gap:12px; padding:14px 20px; border-bottom:1px solid var(--line); }
+  header h1 { font-size:17px; margin:0; font-weight:600; }
+  .tag { font-size:12px; padding:2px 8px; border-radius:999px; background:#1e293b; color:var(--muted); }
+  main { padding:16px 20px; display:grid; gap:16px; }
+  section { background:var(--panel); border:1px solid var(--line); border-radius:10px; padding:14px 16px; }
+  h2 { font-size:14px; margin:0 0 10px; color:var(--muted); font-weight:600; text-transform:uppercase; letter-spacing:.04em; }
+  table { width:100%; border-collapse:collapse; }
+  th, td { text-align:left; padding:6px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { color:var(--muted); font-weight:500; font-size:12px; }
+  .dot { display:inline-block; width:8px; height:8px; border-radius:50%; margin-right:6px; background:var(--grey); }
+  .live .dot { background:var(--green); } .bad .dot { background:var(--red); } .warn .dot { background:var(--amber); }
+  .charts { display:grid; grid-template-columns:repeat(auto-fill, minmax(420px, 1fr)); gap:14px; }
+  .chart img { width:100%; border-radius:6px; border:1px solid var(--line); background:#fff; }
+  .chart h3 { margin:0 0 6px; font-size:15px; }
+  .muted { color:var(--muted); }
+  .basis { font-size:11px; padding:1px 6px; border-radius:4px; background:#1e293b; }
+  .basis.observed { color:#86efac; } .basis.calculated { color:#93c5fd; } .basis.unavailable { color:#fca5a5; }
+  .basis.user-selected { color:#fcd34d; }
+  .note { font-size:12px; color:var(--muted); margin-top:8px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>AI Chart Reader</h1><span class="tag" id="version">engine</span><span class="tag">Phase 1 · capture only, no signals yet</span>
+  <span class="tag" id="checked">…</span>
+</header>
+<main>
+  <section>
+    <h2>Browser tabs sending charts</h2>
+    <table><thead><tr><th>State</th><th>Site</th><th>Chart</th><th>Last heard</th><th>Pictures</th><th>Note</th></tr></thead>
+      <tbody id="sources"><tr><td colspan="6" class="muted">Nothing yet. Open a chart, click the AI Chart Reader icon and press Start monitoring.</td></tr></tbody></table>
+  </section>
+  <section>
+    <h2>Newest picture of each chart</h2>
+    <div class="charts" id="charts"><span class="muted">No chart pictures yet.</span></div>
+    <div class="note" id="storage"></div>
+  </section>
+</main>
+<script>
+'use strict';
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined && text !== null) e.textContent = String(text); return e; };
+const ago = s => s < 60 ? `${s}s ago` : s < 3600 ? `${Math.round(s / 60)} min ago` : `${Math.round(s / 3600)} h ago`;
+const frameCache = new Map();
+
+async function frameDetail(id) {
+  if (frameCache.has(id)) return frameCache.get(id);
+  const r = await fetch(`/api/frames/${id}`); const j = await r.json();
+  frameCache.set(id, j.frame); return j.frame;
+}
+
+async function refresh() {
+  let j;
+  try { j = await (await fetch('/api/status')).json(); } catch { document.getElementById('checked').textContent = 'engine not answering'; return; }
+  document.getElementById('version').textContent = `engine ${j.version}`;
+  document.getElementById('checked').textContent = `checked ${j.checked_at.slice(11, 19)}`;
+  const tb = document.getElementById('sources'); tb.replaceChildren();
+  if (!j.sources.length) { const tr = el('tr'); const td = el('td', 'muted', 'Nothing yet. Open a chart, click the AI Chart Reader icon and press Start monitoring.'); td.colSpan = 6; tr.append(td); tb.append(tr); }
+  for (const s of j.sources) {
+    const tr = el('tr');
+    const state = el('td', s.live ? 'live' : (['error', 'needs-permission', 'no signal'].includes(s.state) ? 'bad' : 'warn'));
+    state.append(el('span', 'dot'), document.createTextNode(s.live ? 'monitoring' : s.state));
+    tr.append(state, el('td', '', s.host || '—'), el('td', '', s.chart_key || '—'), el('td', '', ago(s.seconds_since_seen)),
+      el('td', '', s.frames), el('td', 'muted', s.note || ''));
+    tb.append(tr);
+  }
+  const box = document.getElementById('charts'); box.replaceChildren();
+  if (!j.charts.length) box.append(el('span', 'muted', 'No chart pictures yet.'));
+  for (const c of j.charts) {
+    const card = el('div', 'chart');
+    card.append(el('h3', '', c.display || c.chart_key), el('div', 'muted', `${c.broker || c.host || ''} · last picture ${c.last_at.slice(11, 19)} · ${c.frames} received, ${c.archived} saved to history`));
+    const img = el('img'); img.alt = 'Newest chart picture'; img.src = `${c.latest_image}?t=${encodeURIComponent(c.last_at)}`; card.append(img);
+    try {
+      const f = await frameDetail(c.last_frame_id);
+      const t = el('table'); const body = el('tbody');
+      for (const field of (f && f.parsed && f.parsed.fields) || []) {
+        const tr = el('tr'); const b = el('td'); b.append(el('span', `basis ${field.basis}`, field.basis));
+        tr.append(el('td', 'muted', field.name), el('td', '', field.value ?? '—'), b, el('td', 'muted', field.source || ''));
+        body.append(tr);
+      }
+      t.append(body); card.append(t);
+    } catch { /* picture still shows */ }
+    box.append(card);
+  }
+  document.getElementById('storage').textContent = `Today: ${j.today.frames} pictures received, ${j.today.saved_to_history} saved to history · storage ${j.storage_mb} MB of ${j.max_mb} MB · kept ${j.keep_days} days.`;
+}
+refresh(); setInterval(refresh, 5000);
+</script>
+</body>
+</html>

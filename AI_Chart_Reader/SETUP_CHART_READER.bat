@@ -1,0 +1,88 @@
+@echo off
+setlocal
+cd /d "%~dp0"
+echo AI Chart Reader: set up or update on this PC
+echo Folder: %CD%
+echo Run it after copying this folder to a PC, and again after each update.
+echo.
+rem Python 3.11 is preferred; 3.12 to 3.14 also work. Packages go into .venv inside this folder.
+set "PY="
+for %%v in (3.11 3.12 3.13 3.14) do if not defined PY (py -%%v --version >nul 2>&1 && set "PY=py -%%v")
+if defined PY goto found
+python -c "import sys; v = sys.version_info[:2]; sys.exit(0 if v >= (3, 11) and v <= (3, 14) else 1)" >nul 2>&1
+if not errorlevel 1 set "PY=python"
+:found
+if not defined PY (
+ echo Python 3.11, 3.12, 3.13 or 3.14 was not found. Install Python 3.11, then run this again:
+ echo     winget install -e --id Python.Python.3.11
+ pause
+ exit /b 1
+)
+for /f "delims=" %%a in ('%PY% --version 2^>^&1') do echo Using %%a
+echo [1/5] Closing the engine if it is running, so its files can be updated...
+%PY% tools\stop_engine.py
+if errorlevel 1 (
+ pause
+ exit /b 1
+)
+echo [2/5] Checking the Python environment, .venv...
+if not exist .venv\Scripts\python.exe goto makevenv
+.venv\Scripts\python.exe -c "import fastapi, uvicorn, multipart" >nul 2>&1
+if errorlevel 1 goto makevenv
+echo The .venv in this folder works on this PC and is kept.
+goto packages
+:makevenv
+echo Making a fresh Python environment, .venv, for this PC...
+%PY% -m venv --clear .venv
+if errorlevel 1 (
+ echo Could not make .venv. Close the engine window if it is open and run this again.
+ pause
+ exit /b 1
+)
+:packages
+echo [3/5] Installing or updating the Python packages, under a minute...
+.venv\Scripts\python.exe -m pip install --no-cache-dir --disable-pip-version-check -q -r requirements.txt
+if errorlevel 1 (
+ echo Trying again with the Windows certificate store...
+ .venv\Scripts\python.exe -m pip install --no-cache-dir --disable-pip-version-check -q --use-feature=truststore -r requirements.txt
+ if errorlevel 1 (
+  echo The Python packages did not install. Check the internet connection and run this again.
+  pause
+  exit /b 1
+ )
+)
+echo [4/5] Checking the engine and the extension files, a few seconds...
+.venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py" -q >nul 2>&1
+if errorlevel 1 (
+ echo The check found a problem. Details:
+ .venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py"
+ pause
+ exit /b 1
+)
+where node >nul 2>&1
+if errorlevel 1 goto nonode
+node --test tests\js >nul 2>&1
+if errorlevel 1 (
+ echo The extension's change check failed. Details:
+ node --test tests\js
+ pause
+ exit /b 1
+)
+:nonode
+echo The engine and extension files passed their checks.
+echo [5/5] Add the extension to Chrome or Edge, once per PC:
+echo     1. Open chrome://extensions in Chrome, or edge://extensions in Edge.
+echo     2. Turn on Developer mode.
+echo     3. Press "Load unpacked" and choose this folder:
+echo            %CD%\extension
+echo        (the folder name is now on the clipboard: paste it with Ctrl+V)
+echo     4. Pin "AI Chart Reader" to the toolbar with the puzzle-piece button.
+echo     After an update, press the round Reload arrow on the AI Chart Reader card instead.
+(<nul set /p="%CD%\extension")| clip
+echo.
+echo SETUP COMPLETE.
+choice /c YN /n /m "Start the engine now? Press Y or N: "
+if errorlevel 2 goto done
+start "AI Chart Reader engine" "%~dp0START_CHART_READER.bat"
+:done
+endlocal

@@ -1,0 +1,5 @@
+# AI Chart Reader engine (Phase 1). Python 3.11 to 3.14. No broker or account packages.
+fastapi>=0.115,<1
+uvicorn>=0.30,<1
+python-multipart>=0.0.9,<1
+httpx>=0.27,<1

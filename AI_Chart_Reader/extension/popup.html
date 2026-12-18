@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>AI Chart Reader</title>
+<link rel="stylesheet" href="ui.css">
+</head>
+<body class="popup">
+<header>
+  <strong>AI Chart Reader</strong>
+  <span class="pill muted">Phase 1 · capture</span>
+</header>
+
+<section id="engine" class="row"><span class="dot"></span><span id="engineText">Checking the engine…</span></section>
+
+<section class="card">
+  <div class="kv"><span>Site</span><b id="site">—</b></div>
+  <div class="kv"><span>Chart</span><b id="chart">—</b></div>
+  <div class="kv"><span>Instrument</span><b id="instrument">—</b></div>
+  <div class="kv"><span>Timeframe</span><b id="timeframe">—</b></div>
+  <div class="kv"><span>Legend candle</span><b id="ohlc">—</b></div>
+  <div id="checks" class="small warn"></div>
+  <div id="readPage" class="hidden">
+    <p class="small">This page has not been read yet.</p>
+    <button id="btnRead">Read this page</button>
+  </div>
+</section>
+
+<section class="card">
+  <div class="row between">
+    <span id="stateText" class="state off">Not monitoring</span>
+    <button id="btnToggle" class="primary">Start monitoring</button>
+  </div>
+  <p id="note" class="small"></p>
+  <p id="last" class="small muted"></p>
+  <img id="preview" class="preview hidden" alt="Last chart picture">
+</section>
+
+<section class="grid">
+  <button id="btnCapture">Capture now</button>
+  <button id="btnHighlight">Show detected chart</button>
+  <button id="btnSelect">Select chart area</button>
+  <button id="btnClear">Use automatic area</button>
+</section>
+
+<footer>
+  <a href="#" id="openEngine">Open captures page</a> · <a href="#" id="openOptions">Settings</a>
+  <p class="small muted">Reads only the chart area. No login, no account data, no orders. Pictures stay on this PC.</p>
+</footer>
+<script type="module" src="popup.js"></script>
+</body>
+</html>

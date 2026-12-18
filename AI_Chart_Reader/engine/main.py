@@ -1,0 +1,51 @@
+"""Start the AI Chart Reader engine on this PC: python -m engine.main"""
+from __future__ import annotations
+
+import secrets
+import socket
+import sys
+
+
+def port_in_use(host, port):
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.settimeout(0.5)
+        return s.connect_ex((host, port)) == 0
+
+
+def main():
+    from . import config
+    if port_in_use(config.HOST, config.PORT):
+        print(f'Port {config.PORT} is already in use. The engine may already be running: open '
+              f'http://{config.HOST}:{config.PORT}/ to check. To use another port set CHART_READER_PORT.')
+        return 1
+    import uvicorn
+    from .app import create_app
+    from .store import Store
+    store = Store()
+    store.prune()
+    token = secrets.token_urlsafe(32)
+    token_file = store.root / 'engine.token'
+    token_file.write_text(token, encoding='ascii')
+    server = None
+
+    def stop():
+        if server is not None:
+            server.should_exit = True
+
+    app = create_app(store=store, exit_token=token, on_exit=stop)
+    server = uvicorn.Server(uvicorn.Config(app, host=config.HOST, port=config.PORT, log_level='warning', access_log=False))
+    print(f'{config.APP_NAME} engine {config.VERSION} (Phase {config.PHASE}) on http://{config.HOST}:{config.PORT}/')
+    print(f'Chart pictures are kept in {store.root} for {store.keep_days} days.')
+    print('No broker login, no account data and no orders. Close this window to stop the engine.')
+    try:
+        server.run()
+    finally:
+        try:
+            token_file.unlink()
+        except OSError:
+            pass
+    return 0
+
+
+if __name__ == '__main__':
+    sys.exit(main())

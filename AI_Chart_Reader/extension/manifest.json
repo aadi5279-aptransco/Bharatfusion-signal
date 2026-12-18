@@ -1,0 +1,44 @@
+{
+  "manifest_version": 3,
+  "name": "AI Chart Reader",
+  "short_name": "Chart Reader",
+  "version": "0.1.0",
+  "description": "Finds the chart on your broker or TradingView page and sends a picture of only the chart to the AI Chart Reader engine on this PC. No login, no account data, no orders.",
+  "minimum_chrome_version": "116",
+  "icons": {"16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png"},
+  "action": {
+    "default_title": "AI Chart Reader",
+    "default_popup": "popup.html",
+    "default_icon": {"16": "icons/icon16.png", "32": "icons/icon32.png"}
+  },
+  "background": {"service_worker": "background.js", "type": "module"},
+  "options_page": "options.html",
+  "permissions": ["activeTab", "scripting", "storage"],
+  "host_permissions": ["http://127.0.0.1/*", "http://localhost/*"],
+  "optional_host_permissions": ["<all_urls>"],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://kite.zerodha.com/*",
+        "https://*.dhan.co/*",
+        "https://*.angelone.in/*",
+        "https://*.angelbroking.com/*",
+        "https://*.upstox.com/*",
+        "https://groww.in/*",
+        "https://*.groww.in/*",
+        "https://*.fyers.in/*",
+        "https://*.tradingview.com/*"
+      ],
+      "js": ["content.js"],
+      "all_frames": true,
+      "match_about_blank": true,
+      "run_at": "document_idle"
+    }
+  ],
+  "commands": {
+    "_execute_action": {"suggested_key": {"default": "Alt+Shift+R"}, "description": "Open AI Chart Reader"},
+    "toggle-monitoring": {"suggested_key": {"default": "Alt+Shift+M"}, "description": "Start or stop monitoring this tab"},
+    "capture-now": {"suggested_key": {"default": "Alt+Shift+C"}, "description": "Capture the chart now"}
+  },
+  "content_security_policy": {"extension_pages": "script-src 'self'; object-src 'none'"}
+}
