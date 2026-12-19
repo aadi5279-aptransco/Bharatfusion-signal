@@ -50,8 +50,8 @@ function Versions({r,onOpen}){
   const fmt=(v,u)=>v===null||v===undefined?'—':typeof v==='number'?v.toLocaleString('en-IN',{maximumFractionDigits:2})+(u&&u!=='₹'?' '+u:''):String(v);
   return <section className="section" aria-label="Report versions">
     <h3>Versions of this report ({vs.length})</h3>
-    <div className="tablewrap"><table><thead><tr>{['Made','Price','Rating','Quality','Fair value','Gap','Figures',''].map(h=><th key={h}>{h}</th>)}</tr></thead>
-      <tbody>{vs.map(v=><tr key={v.id}><td>{when(v.built)}{v.id===r.version?' (shown)':''}</td><td>{money(v.price)}</td><td><span className={'fa-rating '+v.rating}>{WORD[v.rating]}</span></td>
+    <div className="tablewrap"><table><thead><tr>{['Made','Price','Rating','Conviction','Quality','Fair value','Gap','Figures',''].map(h=><th key={h}>{h}</th>)}</tr></thead>
+      <tbody>{vs.map(v=><tr key={v.id}><td>{when(v.built)}{v.id===r.version?' (shown)':''}</td><td>{money(v.price)}</td><td><span className={'fa-rating '+v.rating}>{WORD[v.rating]}</span></td><td>{v.conviction||'—'}</td>
         <td>{v.quality??'—'}</td><td>{money(v.intrinsic)}</td><td>{pct(v.upside)}</td><td>{v.figures}</td>
         <td>{v.id!==r.version&&<><button type="button" className="triple-more" onClick={()=>onOpen(v.id)}>Open</button> <button type="button" className="triple-more" onClick={()=>compare(v.id)}>What changed since</button></>}</td></tr>)}</tbody></table></div>
     {diff&&<>
@@ -84,9 +84,11 @@ function Report({r,onAi,aiBusy,onOpen}){
     <h2>Fundamental Analysis of {r.name} <span className="small muted">(NSE: {r.symbol})</span></h2>
     <p className="small muted">Report of {r.asof} · price {money(r.price)} · statements: <a href={r.source} target="_blank" rel="noreferrer">public company page</a> · prices: Dhan daily candles · made {when(r.built)}</p>
     <div className="tile-grid">
-      <div className="tile"><div className="kicker">COMPANY</div><div className="tile-value"><span className={'fa-rating '+r.rating}>{WORD[r.rating]}</span></div><div className="small muted">{r.rating_why}</div></div>
+      <div className="tile"><div className="kicker">COMPANY</div><div className="tile-value"><span className={'fa-rating '+r.rating}>{WORD[r.rating]}</span>
+        {r.conviction&&<span className={'fa-conviction '+r.conviction.level} title={r.conviction.note}> {r.conviction.level} conviction · {r.conviction.score}/100</span>}</div><div className="small muted">{r.rating_why}</div></div>
       <div className="tile"><div className="kicker">INDUSTRY TREND</div><div className="tile-value"><span className={'fa-rating '+r.industry_rating}>{WORD[r.industry_rating]}</span></div><div className="small muted">{(r.industry_why||[]).join('; ')}</div></div>
-      <div className="tile"><div className="kicker">FAIR VALUE</div><div className="tile-value">{money(r.valuation?.intrinsic)}</div><div className="small muted">{pct(r.valuation?.upside)} from the price · quality {r.quality??'—'}/100</div></div>
+      <div className="tile"><div className="kicker">FAIR VALUE</div><div className="tile-value">{money(r.valuation?.intrinsic)}</div><div className="small muted">{pct(r.valuation?.upside)} from the price · quality {r.quality??'—'}/100
+        {r.scenarios?.cases&&<><br/>bear {money(r.scenarios.cases.bear?.intrinsic)} · bull {money(r.scenarios.cases.bull?.intrinsic)} · weighted {money(r.scenarios.weighted)}</>}</div></div>
       <div className="tile"><div className="kicker">NEXT YEAR (MODEL)</div><div className="tile-value">{pct(r.expected_return)}</div><div className="small muted">growth + dividend + a third of the gap to fair value</div></div>
     </div>
     <Scorecard sc={r.scorecard}/>
@@ -144,9 +146,9 @@ export default function FundamentalAnalysis(){
     {r&&<Report r={r} onAi={onAi} aiBusy={aiBusy} onOpen={async id=>{try{setR(await get(`${ROOT}/${r.symbol}/versions/${id}`));}catch(x){setError(x.message);}}}/>}
     {saved?.rows?.length>0&&<section className="section" aria-label="Saved reports">
       <h3>Saved reports · rating against what the price did</h3>
-      <div className="tablewrap"><table><thead><tr>{['Company','Report date','Price then','Rating','Industry','Quality','Fair value','Model return','Price since'].map(h=><th key={h}>{h}</th>)}</tr></thead>
+      <div className="tablewrap"><table><thead><tr>{['Company','Report date','Price then','Rating','Conviction','Industry','Quality','Fair value','Model return','Price since'].map(h=><th key={h}>{h}</th>)}</tr></thead>
         <tbody>{saved.rows.map((x,i)=><tr key={i}><td><button type="button" className="triple-more" onClick={()=>{setSymbol(x.symbol);make(x.symbol,false,false);}}>{x.name||x.symbol}</button></td>
-          <td>{x.day}</td><td>{money(x.price)}</td><td><span className={'fa-rating '+x.rating}>{WORD[x.rating]}</span></td><td>{WORD[x.industry]}</td><td>{x.quality??'—'}</td>
+          <td>{x.day}</td><td>{money(x.price)}</td><td><span className={'fa-rating '+x.rating}>{WORD[x.rating]}</span></td><td>{x.conviction||'—'}</td><td>{WORD[x.industry]}</td><td>{x.quality??'—'}</td>
           <td>{money(x.intrinsic)}</td><td>{pct(x.expected)}</td><td className={x.since>0?'positive-text':x.since<0?'negative-text':''}>{pct(x.since)}{x.close?' (₹'+x.close.toLocaleString('en-IN')+')':''}</td></tr>)}</tbody></table></div>
       <p className="small muted">"Price since" uses the evening price table{saved.asof?' of '+saved.asof:''}.</p>
     </section>}

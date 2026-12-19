@@ -10,7 +10,8 @@ from pathlib import Path
 import numpy as np
 
 from insights.config import IST
-from insights.fundamentals import analysis as A, layout, prices as P, screener as S, writer as W
+from insights.alpha import nse_evidence as NSE
+from insights.fundamentals import analysis as A, catalysts as CA, layout, prices as P, screener as S, writer as W
 from insights.fundamentals.provenance import Ledger
 from insights.fundamentals.scorecard import scorecard
 from insights.smart_money import engine
@@ -19,7 +20,8 @@ SYMBOL = re.compile(r'^[A-Z0-9][A-Z0-9&_-]{0,19}$')
 VERSION_ID = re.compile(r'^\d{8}-\d{6}$')
 HEADLINE = (('price', 'Price', 'rupees'), ('rating', 'Company rating', 'text'), ('industry_rating', 'Industry trend', 'text'),
             ('quality', 'Quality score', 'num'), ('intrinsic', 'Fair value', 'rupees'), ('upside', 'Fair value against the price', 'pct'),
-            ('expected_return', 'Model estimate of the next year', 'pct'))
+            ('expected_return', 'Model estimate of the next year', 'pct'), ('conviction', 'Conviction', 'text'),
+            ('weighted', 'Probability-weighted fair value', 'rupees'))
 
 
 def clean(symbol):
@@ -30,8 +32,8 @@ def clean(symbol):
 
 
 class Fundamentals:
-    def __init__(self, root, broker, fetch=S.fetch):
-        self.root, self.broker, self.fetch = Path(root), broker, fetch
+    def __init__(self, root, broker, fetch=S.fetch, events_fetch=NSE.download):
+        self.root, self.broker, self.fetch, self.events_fetch = Path(root), broker, fetch, events_fetch
         self.home = self.root/'fundamentals'
         self._lock = threading.Lock()
         self._ai = {}
@@ -55,6 +57,21 @@ class Fundamentals:
         st, url = self.fetch(symbol)
         path.write_text(json.dumps(dict(day=str(now.date()), url=url, statements=st), ensure_ascii=False), 'utf-8')
         return dict(st, retrieved=str(now.date())), url
+
+    def catalysts(self, symbol, st, now, refresh=False):
+        """Step 7 from the exchange's filings, read at most once a day per company."""
+        path = self._path('events', f'{symbol}.json')
+        if path.exists() and not refresh:
+            try:
+                d = json.loads(path.read_text('utf-8'))
+                if d.get('retrieved') == str(now.date()) and d.get('status') != 'UNAVAILABLE':
+                    return d
+            except (OSError, ValueError):
+                pass
+        cols = [c for c in (st.get('quarters') or {}).get('columns') or [] if c != 'TTM']
+        d = CA.gather(symbol, now.date(), cols[-1] if cols else None, self.events_fetch)
+        path.write_text(json.dumps(d, ensure_ascii=False), 'utf-8')
+        return d
 
     def peers(self, st, symbol):
         """Screener's peers, else the same NSE industry in the NIFTY 500 list."""
@@ -94,6 +111,7 @@ class Fundamentals:
             notes.append(f'Prices from Dhan unavailable ({exc}); returns are left out and the published price is used.')
         r = A.report(st, dict(returns=returns, risk=rk, notes=notes), assumptions, now)
         r.update(source=url, built=now.isoformat(timespec='seconds'), assumptions=assumptions or {}, method=A.__doc__, scorecard=scorecard(r))
+        r['catalysts'] = self.catalysts(symbol, st, now, refresh)
         ledger = Ledger(r)
         r['sections'] = layout.build(r, ledger)
         r['figures'] = ledger.records_list()
@@ -117,9 +135,11 @@ class Fundamentals:
             except (OSError, ValueError):
                 rows = []
             rows = [x for x in rows if not (x['symbol'] == r['symbol'] and x['day'] == r['asof'])]
+            cv = r.get('conviction') or {}
             rows.append(dict(symbol=r['symbol'], name=r['name'], day=r['asof'], price=r['price'], rating=r['rating'],
                              industry=r['industry_rating'], quality=r['quality'], intrinsic=r['valuation'].get('intrinsic'),
-                             expected=r['expected_return']))
+                             expected=r['expected_return'], conviction=cv.get('level'), conviction_score=cv.get('score'),
+                             weighted=(r.get('scenarios') or {}).get('weighted')))
             path.write_text(json.dumps(rows[-500:], ensure_ascii=False), 'utf-8')
 
     def saved(self):
@@ -168,7 +188,8 @@ class Fundamentals:
                 continue
             v = r.get('valuation') or {}
             out.append(dict(id=p.stem, built=r.get('built'), price=r.get('price'), rating=r.get('rating'), industry_rating=r.get('industry_rating'),
-                            quality=r.get('quality'), intrinsic=v.get('intrinsic'), upside=v.get('upside'), figures=len(r.get('figures') or [])))
+                            quality=r.get('quality'), intrinsic=v.get('intrinsic'), upside=v.get('upside'), figures=len(r.get('figures') or []),
+                            conviction=(r.get('conviction') or {}).get('level')))
         return dict(symbol=symbol, versions=out)
 
     def version(self, symbol, vid):
@@ -185,6 +206,10 @@ class Fundamentals:
         ra, rb = self.version(symbol, a), self.version(symbol, b)
 
         def head(r, key):
+            if key == 'conviction':
+                return (r.get('conviction') or {}).get('level')
+            if key == 'weighted':
+                return (r.get('scenarios') or {}).get('weighted')
             return (r.get('valuation') or {}).get(key) if key in ('intrinsic', 'upside') else r.get(key)
         headline = []
         for key, label, kind in HEADLINE:

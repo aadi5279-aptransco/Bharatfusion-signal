@@ -42,7 +42,10 @@ Step 3: Company Analysis - Financial Health; Product Portfolio; Management and S
 Step 4: Comparative Analysis - Benchmarking; Market Sentiment (include analyst ratings).
 Step 5: Valuation - Intrinsic Value Calculation; Comparison With Market Price.
 Step 6: Risk Assessment - Risk Factors; Risk Mitigation Strategies.
-Conclusion: summary and the final recommendation for the upcoming year (the app's rating).
+Step 7: Catalysts - the announced events and the expected results window exactly as in APP DATA (from the exchange),
+then policy, sector and company developments found with web search that could move the share, each with its source.
+Conclusion: summary and the final recommendation for the upcoming year (the app's rating), with the app's conviction
+level and the bear, base and bull values exactly as in APP DATA.
 Monitoring and Review: a plan for regular updates and what to watch."""
 
 
@@ -59,7 +62,9 @@ def facts(r):
                 valuation={k: v.get(k) for k in ('intrinsic', 'upside', 'pe', 'pb', 'peg', 'peer_pe', 'implied_growth', 'growth', 'terminal',
                                                  'cost_of_equity', 'discount', 'dividend_yield', 'methods')},
                 shareholding=r.get('shareholding'), peers=r.get('peers'), peer_share_pct=r.get('peer_share'), risk_flags=r.get('risks'),
-                strengths=r.get('strengths'), price_stats=r.get('risk_stats'), history=m.get('history'))
+                strengths=r.get('strengths'), price_stats=r.get('risk_stats'), history=m.get('history'),
+                scenarios=r.get('scenarios'), conviction=r.get('conviction'),
+                catalysts={k: (r.get('catalysts') or {}).get(k) for k in ('announced', 'expected', 'recent', 'status', 'source')})
 
 
 def prompt(r):

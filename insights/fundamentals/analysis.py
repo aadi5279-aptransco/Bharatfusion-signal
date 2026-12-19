@@ -222,7 +222,7 @@ def valuation(m, top, peers, beta, price, assumptions=None):
     w = a.get('discount', w)
     out.update(growth=g1, terminal=gt, cost_of_equity=ke, discount=w, capm=how)
     if m.get('financial'):
-        roe = m.get('roe_avg5') or m.get('roe')
+        roe = a.get('roe', m.get('roe_avg5') or m.get('roe'))
         if _f(roe) and bvps:
             g = min(roe*(1-(m.get('payout') or 20)/100), 10., ke-3)
             pb = (min(roe, 25)-g)/(ke-g)
@@ -254,14 +254,14 @@ def valuation(m, top, peers, beta, price, assumptions=None):
                 out['implied_growth'] = round((lo+hi)/2, 1)
         else:
             out['notes'].append('Free cash flow was negative or missing over the last three years, so no cash-flow DCF is made.')
-    eg = m.get('eps_cagr5') if _f(m.get('eps_cagr5')) else m.get('eps_cagr3')
+    eg = a.get('eps_growth', m.get('eps_cagr5') if _f(m.get('eps_cagr5')) else m.get('eps_cagr3'))
     if pe and _f(eg) and eg > 0:
         out['peg'] = round(pe/eg, 2)
         v = eps*clamp(eg, 8, 30)
         out['methods'].append(dict(name='PEG fair value', value=round(v, 2), how=f'EPS {rupees(eps)} × fair P/E equal to EPS growth {eg:.1f}% (held between 8 and 30)'))
     pes = [p['pe'] for p in peers if _f(p.get('pe')) and 0 < p['pe'] < 150]
     if pes and _f(eps) and eps > 0:
-        mp = median(pes)
+        mp = median(pes) if 'peer_pe_pct' not in a else percentile(pes, a['peer_pe_pct'])
         out['peer_pe'] = round(mp, 1)
         out['methods'].append(dict(name='Peers\' median P/E', value=round(eps*mp, 2), how=f'EPS {rupees(eps)} × peers\' median P/E {mp:.1f} ({len(pes)} peers)'))
     vals = [x['value'] for x in out['methods'] if _f(x['value']) and x['value'] > 0]
@@ -269,6 +269,115 @@ def valuation(m, top, peers, beta, price, assumptions=None):
         out['intrinsic'] = round(median(vals), 2)
         out['upside'] = round(100*(out['intrinsic']/price-1), 1)
     return out
+
+
+def percentile(xs, q):
+    """The q-th percentile (0-100) with linear interpolation, as numpy does by default."""
+    v = sorted(xs)
+    if len(v) == 1:
+        return v[0]
+    k = (len(v)-1)*q/100
+    lo = int(k)
+    return v[lo]+(v[min(lo+1, len(v)-1)]-v[lo])*(k-lo)
+
+
+CORE_METRICS = ('sales_cagr5', 'profit_cagr5', 'eps_cagr5', 'opm', 'roe', 'roce', 'debt_equity', 'interest_cover', 'cash_conversion',
+                'fcf_base', 'piotroski', 'eps_ttm')
+
+
+# Scenarios (written 19 Dec 2026, Phase 7): the base is the model as made; bull and bear move each input by a stated step.
+WEIGHTS = dict(bear=25, base=50, bull=25)        # % chance given to each case: an assumption, not a measured probability
+STEP_MIN = 3.                                    # growth moves by a third of itself, at least this many points
+BULL_RATE, BEAR_RATE = -.5, 1.                   # points off / on the discount rate and the cost of equity
+ROE_STEP = 2.                                    # banks: points on / off the return on equity
+
+
+def scenarios(m, top, peers, beta, price, assumptions, base):
+    """Bear, base and bull fair values, their inputs, and the probability-weighted value. `base` is valuation() as made."""
+    if not base.get('methods') or not _f(price):
+        return None
+    a = dict(assumptions or {})
+    g = base['growth']
+    step = round(max(STEP_MIN, abs(g)/3), 1)
+    eg = m.get('eps_cagr5') if _f(m.get('eps_cagr5')) else m.get('eps_cagr3')
+    roe = m.get('roe_avg5') or m.get('roe')
+    out = dict(step=step, weights=WEIGHTS, cases={})
+    for case, sign in (('bear', -1), ('base', 0), ('bull', 1)):
+        if case == 'base':
+            v = base
+        else:
+            rate = BULL_RATE if sign > 0 else BEAR_RATE
+            # the same 0-25% limits as the base model's growth; a growth the user typed is never cut
+            x = dict(a, growth=round(clamp(g+sign*step, min(0., g), max(25., g)), 1), discount=round(base['discount']+rate, 2),
+                     cost_of_equity=round(base['cost_of_equity']+rate, 2), peer_pe_pct=75 if sign > 0 else 25)
+            if _f(eg):
+                x['eps_growth'] = round(eg+sign*step, 1)
+            if m.get('financial') and _f(roe):
+                x['roe'] = round(roe+sign*ROE_STEP, 1)
+            v = valuation(m, top, peers, beta, price, x)
+        iv = v.get('intrinsic')
+        out['cases'][case] = dict(growth=v.get('growth'), discount=v.get('discount'), cost_of_equity=v.get('cost_of_equity'),
+                                  intrinsic=iv, upside=round(100*(iv/price-1), 1) if _f(iv) else None,
+                                  methods=[dict(name=x['name'], value=x['value']) for x in v.get('methods', [])])
+    vals = {k: c['intrinsic'] for k, c in out['cases'].items()}
+    if all(_f(x) for x in vals.values()):
+        w = round(sum(vals[k]*WEIGHTS[k] for k in vals)/100, 2)
+        out.update(weighted=w, weighted_upside=round(100*(w/price-1), 1))
+    return out
+
+
+# Conviction (written 19 Dec 2026, Phase 7): how firmly the evidence supports the rating. A rule score, not a probability,
+# not back-tested; every report keeps it in the journal so it can be checked against what the price did.
+CONVICTION_LEVELS = ((70, 'HIGH'), (45, 'MEDIUM'), (0, 'LOW'))
+HIGH_NEEDS_SPREAD = 1.6      # HIGH also needs the valuation methods within this ratio (added 19 Dec after the first real report)
+
+
+def conviction(rating, val, sc, q, industry, rk, available, total):
+    parts = []
+
+    def add(name, points, of, why):
+        parts.append(dict(name=name, points=points, of=of, why=why))
+    vals = [x['value'] for x in val.get('methods', []) if _f(x['value']) and x['value'] > 0]
+    if len(vals) >= 2:
+        spread = max(vals)/min(vals)
+        add('Methods agree', 20 if spread <= 1.3 else 10 if spread <= 1.6 else 0, 20,
+            f'the highest fair value is {spread:.2f} times the lowest ({len(vals)} methods)')
+    else:
+        add('Methods agree', 5 if vals else 0, 20, f'{len(vals)} valuation method(s) only')
+    cases = (sc or {}).get('cases') or {}
+    bear, bull = (cases.get('bear') or {}).get('upside'), (cases.get('bull') or {}).get('upside')
+    if rating == 'BUY':
+        pts = 25 if _f(bear) and bear >= 0 else 12 if _f(sc.get('weighted_upside') if sc else None) and sc['weighted_upside'] >= 15 else 0
+        add('Scenarios back it', pts, 25, f'bear case {pct(bear)}, probability-weighted {pct((sc or {}).get("weighted_upside"))} from the price')
+    elif rating == 'SELL':
+        pts = 25 if _f(bull) and bull <= 0 else 12 if _f((sc or {}).get('weighted_upside')) and sc['weighted_upside'] <= -15 else 0
+        add('Scenarios back it', pts, 25, f'bull case {pct(bull)}, probability-weighted {pct((sc or {}).get("weighted_upside"))} from the price')
+    else:
+        inside = _f(bear) and _f(bull) and bear <= 0 <= bull
+        add('Scenarios back it', 15 if inside else 5, 25, f'the price is {"between" if inside else "outside"} the bear ({pct(bear)}) and bull ({pct(bull)}) cases')
+    if q is None:
+        add('Quality', 0, 20, 'no quality score')
+    elif rating == 'SELL':
+        add('Quality', 20 if q < 40 else 10 if q < 55 else 0, 20, f'quality {q}/100 (low quality supports a SELL)')
+    else:
+        add('Quality', 20 if q >= 70 else 12 if q >= 55 else 0, 20, f'quality {q}/100')
+    share = available/total if total else 0
+    add('Data complete', 15 if share >= .95 else 8 if share >= .85 else 0, 15, f'{available} of {total} figures could be worked out')
+    opposite = {('BUY', 'SELL'), ('SELL', 'BUY')}
+    add('Industry agrees', 10 if industry == rating else 0 if (rating, industry) in opposite else 5, 10, f'industry trend {industry}')
+    close, dma = rk.get('close'), rk.get('dma200')
+    if _f(close) and _f(dma):
+        agree = (close >= dma) if rating == 'BUY' else (close < dma) if rating == 'SELL' else True
+        add('Price trend agrees', 10 if agree else 0, 10, f'price {"above" if close >= dma else "below"} its 200-day average')
+    else:
+        add('Price trend agrees', 0, 10, 'no price trend')
+    score = sum(p['points'] for p in parts)
+    level = next(name for floor, name in CONVICTION_LEVELS if score >= floor)
+    capped = None
+    if level == 'HIGH' and not (len(vals) >= 2 and max(vals)/min(vals) <= HIGH_NEEDS_SPREAD):
+        level, capped = 'MEDIUM', f'HIGH needs the valuation methods within {HIGH_NEEDS_SPREAD} times of each other'
+    return dict(score=score, level=level, parts=parts, capped=capped,
+                note='A rule score out of 100 of how firmly the evidence supports the rating; not a probability, not back-tested.')
 
 
 def quality(m):
@@ -405,6 +514,10 @@ def report(st, prices, assumptions=None, now=None):
     exp = expected_return(val) if val.get('methods') else None
     risk, strong = risks(m, sh, val, rk, val.get('peer_pe'))
     mon = monitoring(m, val, sh, rk)
+    sc = scenarios(m, top, peers, rk.get('beta'), price, assumptions, val) if val.get('methods') else None
+    core = [m.get(k) for k in CORE_METRICS] + [val.get(k) for k in ('pe', 'intrinsic')] + [sh.get(k) for k in ('promoters', 'fii', 'dii')] + \
+        [((prices.get('returns') or {}).get(y) or {}).get('company', {}).get('total') for y in (1, 5)] + [rk.get('close'), rk.get('dma200')]
+    conv = conviction(rating, val, sc, q, ind, rk, sum(1 for x in core if _f(x)), len(core))
     mine = next((p for p in st.get('peers') or [] if p.get('symbol') == st['symbol']), None)
     group = [p for p in st.get('peers') or [] if _f(p.get('sales_q'))]
     sales_qs, profit_qs = quarterly(st.get('quarters', {}), 'Sales', 'Revenue'), quarterly(st.get('quarters', {}), 'Net Profit')
@@ -421,7 +534,7 @@ def report(st, prices, assumptions=None, now=None):
                 expected_return=exp, risks=risk, strengths=strong, peers=peers[:10], peer_share=share, rank=bigger+1,
                 returns=prices.get('returns'), risk_stats=rk, notes=(prices.get('notes') or [])+val.get('notes', []),
                 growth_published=st.get('growth'), self_row=mine, quarter=dict(sales=yoy(sales_qs), profit=yoy(profit_qs)), asof=str(now.date()) if now else None,
-                monitoring=mon, monitoring_refs=mon.refs, risk_refs=risk.refs, strength_refs=strong.refs,
+                monitoring=mon, monitoring_refs=mon.refs, risk_refs=risk.refs, strength_refs=strong.refs, scenarios=sc, conviction=conv,
                 columns=dict(quarters=st.get('quarters', {}).get('columns') or [], shareholding=(st.get('shareholding') or {}).get('columns') or []),
                 retrieved=st.get('retrieved'))
 

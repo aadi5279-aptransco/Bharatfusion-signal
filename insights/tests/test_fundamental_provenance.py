@@ -21,12 +21,29 @@ MARK = re.compile(r'⟨([^⟩]+)⟩')
 DIGITS = re.compile(r'\d+(?:\.\d+)?')
 
 
-def service(tmp):
+def nse(url):
+    """A stand-in for NSE's public lists of the made-up company ACME (no network in tests)."""
+    if 'corporates-corporateActions' in url:
+        rows = [dict(symbol='ACME', series='EQ', exDate='15-Oct-2026', subject='Interim Dividend - Rs 5 Per Share'),
+                dict(symbol='ACME', series='EQ', exDate='10-Feb-2027', subject='Interim Dividend - Rs 6 Per Share'),
+                dict(symbol='OTHER', series='EQ', exDate='11-Feb-2027', subject='Not this company')]
+    elif 'corporate-board-meetings' in url:
+        rows = [dict(bm_symbol='ACME', bm_date='12-Oct-2026', bm_purpose='Financial Results',
+                     bm_desc='To consider and approve the results for the quarter ended September 2026 <b>and dividend</b>.')]
+    else:                                                      # results dates: 9 to 13 days after each quarter ended
+        rows = [dict(symbol='ACME', purpose='Financial Results', bm_desc='Results', date=d)
+                for d in ('12-Oct-2026', '10-Jul-2026', '21-Apr-2026', '09-Jan-2026', '13-Oct-2025', '11-Jul-2025', '22-Apr-2025',
+                          '10-Jan-2025', '11-Oct-2024')]
+    return json.dumps(rows).encode()
+
+
+def service(tmp, events=nse):
     root = Path(tmp)
     (root/'research'/'gap_study').mkdir(parents=True)
     (root/'research'/'gap_study'/'shares.json').write_text(
         json.dumps([dict(symbol=s, id=str(i+1)) for i, s in enumerate(['ACME', 'ALPHA', 'BETA', 'GAMMA'])]), 'utf-8')
-    return Fundamentals(root, Broker(), fetch=lambda s: (S.parse(page(s), s), f'https://example.org/company/{s}/consolidated/'))
+    return Fundamentals(root, Broker(), fetch=lambda s: (S.parse(page(s), s), f'https://example.org/company/{s}/consolidated/'),
+                        events_fetch=events)
 
 
 class ProvenanceTests(unittest.TestCase):

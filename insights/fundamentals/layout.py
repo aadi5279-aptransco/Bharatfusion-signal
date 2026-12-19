@@ -9,11 +9,21 @@ the rest to the AI write-up, which is clearly marked; nothing is invented here.
 """
 from __future__ import annotations
 
+from datetime import datetime
+
 from insights.fundamentals.analysis import _f, num, pct, rupees
 from insights.fundamentals.provenance import APP_RULES, CALC, DHAN, MODEL, Ledger
 
 NEWS = 'Current economic data, policy and news are not held by the app: use "Write the AI analyst report" for this part (it searches the web and cites its sources).'
 WORD = {'BUY': 'Buy', 'SELL': 'Sell', 'HOLD': 'Hold'}
+
+
+def _day(iso):
+    """2027-01-17 -> 17 Jan 2027 (a filed or estimated date, shown as a reader would write it)."""
+    try:
+        return datetime.strptime(iso, '%Y-%m-%d').strftime('%d %b %Y').lstrip('0')
+    except (TypeError, ValueError):
+        return str(iso)
 
 
 def build(r, ledger=None):
@@ -191,6 +201,29 @@ def build(r, ledger=None):
            {'h': 'Comparison With Market Price'},
            P(f"Fair value {L.n('v:intrinsic', 'rupees')} (the median of the methods above) against the price {L.n('rk:close', 'rupees') if _f(rk.get('close')) else L.n('top:Current Price', 'rupees')}: "
              f"{L.n('v:upside', 'pct')}. The share looks {verdict}." if _f(v.get('intrinsic')) else 'No fair value could be worked out from the published figures.')]
+    sc = r.get('scenarios')
+    if sc:
+        rows_sc, refs_sc = [], []
+        for case, word in (('bear', 'Bear'), ('base', 'Base'), ('bull', 'Bull')):
+            c = sc['cases'][case]
+            rows_sc.append([word, f"{L.n(f'sc:weight:{case}', 'int')}%", f"{L.n(f'sc:{case}:growth')}%", f"{L.n(f'sc:{case}:discount')}%",
+                            L.n(f'sc:{case}:intrinsic', 'rupees'), L.n(f'sc:{case}:upside', 'pct')])
+        refs_sc = L.take()
+        L.refer('rule:scenario_step', 'rule:bull_rate', 'rule:bear_rate', 'rule:peer_pe_bull', 'rule:peer_pe_bear')
+        val += [{'h': 'Scenarios: Bear, Base and Bull'},
+                {'table': dict(head=['Case', 'Weight', 'First-stage growth', 'Discount rate', 'Fair value a share', 'Against the price'], rows=rows_sc),
+                 'sources': [dict(columns=['First-stage growth', 'Discount rate', 'Fair value a share', 'Against the price'], source=MODEL,
+                                  period=f'as of {L.built}', type='estimated', retrieved=L.built),
+                             dict(columns=['Weight'], source='Assumption set by the app (not a measured probability)', period='fixed until changed',
+                                  type='assumption', retrieved=None)],
+                 'refs': refs_sc},
+                P(f"Bull and bear move the first-stage growth by {L.n('sc:step')} points (a third of the base growth, at least "
+                  f"{L.n('rule:scenario_step', 'int')}), the discount rate by −{L.n('rule:bull_rate')} and +{L.n('rule:bear_rate', 'int')} points, and use the "
+                  f"peers' P/E at the {L.n('rule:peer_pe_bull', 'int')}th and {L.n('rule:peer_pe_bear', 'int')}th percentile instead of the median"
+                  + (f", and the return on equity by ±{L.n('rule:roe_step', 'int')} points" if m.get('financial') else '')
+                  + f"; growth stays within {L.n('rule:growth_cap_low', 'int')} to {L.n('rule:growth_cap_high', 'int')}% unless you typed it. "
+                  f"Weighted {L.n('sc:weight:bear', 'int')}/{L.n('sc:weight:base', 'int')}/{L.n('sc:weight:bull', 'int')}, the fair value is "
+                  f"{L.n('sc:weighted', 'rupees')} ({L.n('sc:weighted_upside', 'pct')} from the price). The weights are the app's assumption, not a measured probability.")]
     out.append(dict(title='Step 5: Valuation', blocks=val))
 
     risk_list = {'ul': r['risks'] or ['No red flag in the published numbers.'],
@@ -202,14 +235,78 @@ def build(r, ledger=None):
     out.append(dict(title='Step 6: Risk Assessment', blocks=[{'h': 'Risk Factors'}, risk_list,
                                                             P('Company-specific events (regulation, litigation, management changes): ' + NEWS),
                                                             {'h': 'Risk Mitigation Strategies'}, strong_list]))
+    cat = r.get('catalysts') or {}
+    cat_blocks = []
+    if not cat:
+        cat_blocks.append(P('The exchange\'s filings were not gathered for this report.'))
+    else:
+        def ev_item(e, key, typ):
+            L.put(key, label=f"{e['kind']}: {(e.get('purpose') or e['text'])[:70]}", value=e['date'], period=e['date'], type=typ,
+                  source=f"NSE public list: {e['list']}", url=cat['urls'].get({'corporate actions': 'actions', 'board meetings': 'meetings',
+                                                                              'event calendar': 'calendar'}[e['list']]),
+                  retrieved=cat['retrieved'], basis='As filed with the exchange, quoted')
+            return f"{_day(e['date'])} · {e['kind']}: {e['text']}", [key]
+        if cat.get('status') == 'UNAVAILABLE':
+            cat_blocks.append(P('The exchange\'s lists could not be read just now, so no event is shown in their place. ' + ' '.join(cat.get('notes') or [])))
+        else:
+            ann = [ev_item(e, f'cat:a{i}', 'actual') for i, e in enumerate(cat.get('announced') or [])]
+            cat_blocks.append({'h': 'Announced by the company (NSE filings)'})
+            cat_blocks.append({'ul': [t for t, _ in ann] or ['Nothing announced for the coming months in the exchange\'s lists.'],
+                               'refs_each': [k for _, k in ann] or [[]], 'refs': [k for _, ks in ann for k in ks], 'prebuilt': True})
+            exp = cat.get('expected')
+            cat_blocks.append({'h': 'Expected next results (estimated, not announced)'})
+            if exp:
+                L.put('cat:expected', label='Expected window for the next quarterly results', value=f"{exp['start']} to {exp['end']}",
+                      period=f"quarter ending {exp['quarter_end']}", type='estimated', retrieved=cat['retrieved'], url=cat['urls'].get('calendar'),
+                      source='Estimated by BharatSignal from the company\'s past results dates (NSE event calendar)', basis=exp['basis'])
+                cat_blocks.append({'p': f"Between {_day(exp['start'])} and {_day(exp['end'])} for the quarter ending {_day(exp['quarter_end'])}: {exp['basis']}. "
+                                        'It becomes an announced date only when the company files the board meeting.',
+                                   'refs': ['cat:expected'], 'prebuilt': True})
+            else:
+                L.put('cat:past_results', label='Past results dates in the exchange\'s calendar', value=cat.get('past_results'), unit='dates',
+                      period='since listing', type='actual', retrieved=cat['retrieved'], url=cat['urls'].get('calendar'),
+                      source='NSE public list: event calendar (and board meetings)', basis='Counted by the app')
+                cat_blocks.append({'p': f"Not estimated: {cat.get('expected_note')}.", 'refs': ['cat:past_results'], 'prebuilt': True})
+            rec = [ev_item(e, f'cat:r{i}', 'actual') for i, e in enumerate(cat.get('recent') or [])]
+            if rec:
+                cat_blocks.append({'h': 'Recent filings (last 120 days)'})
+                cat_blocks.append({'ul': [t for t, _ in rec], 'refs_each': [k for _, k in rec], 'refs': [k for _, ks in rec for k in ks], 'prebuilt': True})
+            if cat.get('notes'):
+                cat_blocks.append({'p': 'Not read: ' + ' '.join(cat['notes']), 'refs': [], 'prebuilt': True})
+        cat_blocks.append(P('Policy, sector and company news that could move the share: ' + NEWS))
+    out.append(dict(title='Step 7: Catalysts', blocks=cat_blocks))
+
     concl = (f"{name}: quality {L.n('r:quality', 'int')}/100, fair value {L.n('v:intrinsic', 'rupees')} against the price "
              f"{L.n('rk:close', 'rupees') if _f(rk.get('close')) else L.n('top:Current Price', 'rupees')} ({L.n('v:upside', 'pct')}). "
              f"Industry trend {WORD[r['industry_rating']]}; company {WORD[r['rating']]}. " +
              (f"Model estimate for the next year: {L.n('r:expected_return', 'pct')}. " if _f(r.get('expected_return')) else '') +
              f"{L.n('r:risk_count', 'int')} risk flag(s) and {L.n('r:strength_count', 'int')} strength(s) in the numbers.")
     rate_block = {'p': f"Final recommendation for the upcoming year: {WORD[r['rating']].upper()}. {r['rating_why']}", 'refs': rate_refs, 'prebuilt': True}
-    out.append(dict(title='Conclusion', blocks=[P(concl), rate_block]))
-    mon = {'ul': r['monitoring'], 'refs_each': [L.refer(*x) for x in r.get('monitoring_refs') or [[] for _ in r['monitoring']]], 'prebuilt': True}
+    conc_blocks = [P(concl), rate_block]
+    cv = r.get('conviction')
+    if cv:
+        conc_blocks.append(P(f"Conviction: {L.n('cv:level', 'raw')} ({L.n('cv:score', 'int')}/100; HIGH from {L.n('rule:conviction_high', 'int')} with the "
+                             f"valuation methods within {L.n('rule:conviction_spread')} times of each other, MEDIUM from {L.n('rule:conviction_medium', 'int')})"
+                             + ('; held at MEDIUM because the methods are further apart' if cv.get('capped') else '')
+                             + '. A rule score of how firmly the evidence supports the rating, not a probability and not back-tested.'))
+        conc_blocks.append({'ul': [f"{x['name']}: {x['points']} of {x['of']} — {x['why']}" for x in cv['parts']],
+                            'refs_each': [['cv:score'] for _ in cv['parts']], 'refs': ['cv:score'], 'prebuilt': True})
+    if sc and _f(sc.get('weighted')):
+        conc_blocks.append(P(f"Values: bear {L.n('sc:bear:intrinsic', 'rupees')}, base {L.n('sc:base:intrinsic', 'rupees')}, bull "
+                             f"{L.n('sc:bull:intrinsic', 'rupees')}; probability-weighted {L.n('sc:weighted', 'rupees')} against the price "
+                             f"{L.n('rk:close', 'rupees') if _f(rk.get('close')) else L.n('top:Current Price', 'rupees')}."))
+    out.append(dict(title='Conclusion', blocks=conc_blocks))
+    mon = {'ul': list(r['monitoring']), 'refs_each': [L.refer(*x) for x in r.get('monitoring_refs') or [[] for _ in r['monitoring']]], 'prebuilt': True}
+    ra = (cat or {}).get('results_announced')
+    if ra:
+        k = next((k for k in L.order if k.startswith('cat:a') and L.records[k]['value'] == ra['date']), None)
+        mon['ul'].insert(1, f"Results: the board meets on {_day(ra['date'])} (announced on the exchange); re-run this report after it.")
+        mon['refs_each'].insert(1, [k] if k else [])
+    elif (cat or {}).get('expected'):
+        e = cat['expected']
+        mon['ul'].insert(1, f"Results: expected between {_day(e['start'])} and {_day(e['end'])} (estimated from past results dates, not announced); "
+                            're-run this report after them.')
+        mon['refs_each'].insert(1, ['cat:expected'])
     mon['refs'] = sorted({k for x in mon['refs_each'] for k in x}, key=L.number)
     out.append(dict(title='Monitoring and Review', blocks=[mon]))
     out.append(L.appendix())

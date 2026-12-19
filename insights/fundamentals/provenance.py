@@ -34,6 +34,15 @@ RULES = {
     'overvalued': (20, 'Over-valued above the fair value by this %', '%'),
     'growth_cap_low': (0, 'First-stage growth is held at or above this %', '%'),
     'growth_cap_high': (25, 'First-stage growth is held at or below this %', '%'),
+    'scenario_step': (3, 'Bull and bear growth move by a third of the base growth, at least this many points', 'points'),
+    'bull_rate': (0.5, 'Bull case: discount rate and cost of equity lower by', 'points'),
+    'bear_rate': (1, 'Bear case: discount rate and cost of equity higher by', 'points'),
+    'roe_step': (2, 'Banks: return on equity higher (bull) or lower (bear) by', 'points'),
+    'peer_pe_bull': (75, 'Bull case: peers\' P/E at this percentile', 'percentile'),
+    'peer_pe_bear': (25, 'Bear case: peers\' P/E at this percentile', 'percentile'),
+    'conviction_high': (70, 'HIGH conviction from this score', 'points'),
+    'conviction_medium': (45, 'MEDIUM conviction from this score (LOW below)', 'points'),
+    'conviction_spread': (1.6, 'HIGH conviction also needs the valuation methods within this ratio of each other', 'times'),
 }
 
 # metric -> (label, unit, type, period kind, how it is worked out)
@@ -240,6 +249,34 @@ class Ledger:
             rec.update(label='Company description (quoted)', value=(about[:90] + '…') if len(about) > 90 else (about or None), unit='',
                        period=f"as published on {self.page['retrieved']}", source=self._page_source('About section, quoted as written'),
                        url=self.page['url'], retrieved=self.page['retrieved'], type='actual', basis='Quoted, not checked by the app')
+        elif kind == 'sc':
+            sc = r.get('scenarios') or {}
+            parts = name.split(':')
+            word = {'bear': 'Bear case', 'base': 'Base case', 'bull': 'Bull case'}
+            if parts[0] == 'weight':
+                rec.update(label=f'{word[parts[1]]} weight', value=(sc.get('weights') or {}).get(parts[1]), unit='%', type='assumption',
+                           source='Assumption set by BharatSignal (insights/fundamentals/analysis.py WEIGHTS): not a measured probability',
+                           period='fixed until changed')
+            elif parts[0] in ('weighted', 'weighted_upside'):
+                rec.update(label='Probability-weighted fair value' if parts[0] == 'weighted' else 'Probability-weighted value against the price',
+                           value=sc.get(parts[0]), unit='₹' if parts[0] == 'weighted' else '%', type='estimated',
+                           source=MODEL + ': bear, base and bull fair values times their weights', period=f'as of {self.built}', retrieved=self.built)
+            elif parts[0] == 'step':
+                rec.update(label='Growth step between the cases', value=sc.get('step'), unit='points', type='estimated',
+                           source=APP_RULES + ': a third of the base growth, at least 3 points', period=f'as of {self.built}', retrieved=self.built)
+            else:
+                case, field = parts
+                labels = {'intrinsic': 'fair value a share', 'upside': 'fair value against the price', 'growth': 'first-stage growth',
+                          'discount': 'discount rate'}
+                rec.update(label=f'{word[case]} — {labels[field]}', value=((sc.get('cases') or {}).get(case) or {}).get(field),
+                           unit={'intrinsic': '₹', 'upside': '%', 'growth': '% a year', 'discount': '%'}[field], type='estimated',
+                           source=MODEL + (': the same methods as the base, with the case\'s inputs' if case != 'base' else ': the model as made'),
+                           period=f'as of {self.built}', retrieved=self.built)
+        elif kind == 'cv':
+            cv = r.get('conviction') or {}
+            rec.update(label='Conviction score' if name == 'score' else 'Conviction level', value=cv.get(name), unit='of 100' if name == 'score' else '',
+                       type='calculated', source=APP_RULES.replace('16 Dec', '19 Dec') + ': methods agree, scenarios, quality, data, industry, price trend',
+                       period=f'as of {self.built}', retrieved=self.built)
         elif kind == 'rule':
             value, label, unit = RULES[name]
             rec.update(label=label, value=value, unit=unit, source=APP_RULES, type='rule', period='fixed rule', retrieved=None)
@@ -250,6 +287,15 @@ class Ledger:
                        type='assumption', period='fixed until changed')
         else:
             raise KeyError(f'Unknown figure {key}')
+        return rec
+
+    def put(self, key, **fields):
+        """A figure known only at run time (a filed event and its date), with its own source."""
+        rec = dict(key=key, label=key, value=None, unit='', period='', source='', url=None, retrieved=None, type='actual', basis='')
+        rec.update(fields)
+        if key not in self.records:
+            self.order.append(key)
+        self.records[key] = rec
         return rec
 
     def get(self, key):
