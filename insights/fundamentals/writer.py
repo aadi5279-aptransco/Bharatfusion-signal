@@ -36,8 +36,11 @@ FORMAT = """Title: Fundamental Analysis of {name}
 Introduction: brief introduction of the company and its significance in its sector; then the return block exactly as
 in APP DATA (1-Year, 2-Year, 5-Year Return with Company / Industry / Nifty Index and CAGR), then Industry Trend and
 Company Buy/Sell/Hold exactly as in APP DATA, with the expected return.
-Step 1: Global and National Economic Analysis - Global Economic Indicators; Indian Economic Indicators.
-Step 2: Industry Analysis - Sector Overview; Market Share and Competitiveness.
+Step 1: Global and National Economic Analysis - Global Economic Indicators; Indian Economic Indicators. Use the economy
+figures in APP DATA exactly as given (RBI, Federal Reserve and NSE, with their dates); add from web search only what they
+do not cover, with its source.
+Step 2: Industry Analysis - Sector Overview (NSE's classification, the sector index against the NIFTY 50 and the industry's
+drivers exactly as in APP DATA); Market Share and Competitiveness.
 Step 3: Company Analysis - Financial Health; Product Portfolio; Management and Strategy.
 Step 4: Comparative Analysis - Benchmarking; Market Sentiment (include analyst ratings).
 Step 5: Valuation - Intrinsic Value Calculation; Comparison With Market Price.
@@ -64,6 +67,9 @@ def facts(r):
                 shareholding=r.get('shareholding'), peers=r.get('peers'), peer_share_pct=r.get('peer_share'), risk_flags=r.get('risks'),
                 strengths=r.get('strengths'), price_stats=r.get('risk_stats'), history=m.get('history'),
                 scenarios=r.get('scenarios'), conviction=r.get('conviction'),
+                economy={k: {f: x.get(f) for f in ('label', 'value', 'unit', 'period', 'source', 'type', 'note')}
+                         for k, x in ((r.get('economy') or {}).get('items') or {}).items()},
+                industry_view={k: (r.get('sector_view') or {}).get(k) for k in ('classification', 'index', 'index_kind', 'index_data', 'nifty', 'what', 'drivers')},
                 catalysts={k: (r.get('catalysts') or {}).get(k) for k in ('announced', 'expected', 'recent', 'status', 'source')})
 
 

@@ -244,7 +244,9 @@ class ServiceTests(unittest.TestCase):
         def fetch(symbol):
             self.asked.append(symbol)
             return S.parse(page(symbol), symbol), f'https://example.org/{symbol}'
-        self.fa = Fundamentals(root, Broker(), fetch=fetch, events_fetch=lambda url: b'[]')   # no network in tests
+        from insights.tests.test_fundamental_phase8 import economy, quote
+        self.fa = Fundamentals(root, Broker(), fetch=fetch, events_fetch=lambda url: b'[]',      # no network in tests
+                               economy_source=economy, quote_source=quote)
 
     def tearDown(self):
         self.tmp.cleanup()

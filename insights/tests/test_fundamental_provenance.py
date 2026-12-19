@@ -42,8 +42,9 @@ def service(tmp, events=nse):
     (root/'research'/'gap_study').mkdir(parents=True)
     (root/'research'/'gap_study'/'shares.json').write_text(
         json.dumps([dict(symbol=s, id=str(i+1)) for i, s in enumerate(['ACME', 'ALPHA', 'BETA', 'GAMMA'])]), 'utf-8')
+    from insights.tests.test_fundamental_phase8 import economy, quote
     return Fundamentals(root, Broker(), fetch=lambda s: (S.parse(page(s), s), f'https://example.org/company/{s}/consolidated/'),
-                        events_fetch=events)
+                        events_fetch=events, economy_source=economy, quote_source=quote)
 
 
 class ProvenanceTests(unittest.TestCase):

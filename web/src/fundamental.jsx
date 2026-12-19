@@ -28,7 +28,7 @@ function Block({b,figs,appendix}){
   if(b.p) return <p>{b.p}<Refs keys={b.refs} figs={figs}/></p>;
   if(b.ul) return <ul>{b.ul.map((x,i)=><li key={i}>{x}<Refs keys={(b.refs_each||[])[i]} figs={figs}/></li>)}</ul>;
   if(b.table) return <div className="tablewrap"><table><thead><tr>{b.table.head.map(h=><th key={h}>{h}</th>)}</tr></thead>
-    <tbody>{b.table.rows.map((r,i)=><tr key={i} id={appendix?'fig-'+r[0]:undefined}>{r.map((c,k)=><td key={k}>{c}</td>)}</tr>)}</tbody></table>
+    <tbody>{b.table.rows.map((r,i)=><tr key={i} id={appendix?'fig-'+r[0]:undefined}>{r.map((c,k)=><td key={k}>{c}{k===0&&b.row_refs&&<Refs keys={b.row_refs[i]} figs={figs}/>}</td>)}</tr>)}</tbody></table>
     {(b.sources||[]).length>0&&<p className="small muted fa-sources">{b.sources.map((s,i)=><span key={i}>{i>0&&' · '}<b>{s.columns.join(', ')}</b>: {s.source}; {s.period}; {s.type}{s.retrieved?'; retrieved '+s.retrieved:''}</span>)}</p>}
     </div>;
   return null;

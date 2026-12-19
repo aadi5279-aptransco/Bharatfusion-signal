@@ -16,6 +16,12 @@ from insights.fundamentals.provenance import APP_RULES, CALC, DHAN, MODEL, Ledge
 
 NEWS = 'Current economic data, policy and news are not held by the app: use "Write the AI analyst report" for this part (it searches the web and cites its sources).'
 WORD = {'BUY': 'Buy', 'SELL': 'Sell', 'HOLD': 'Hold'}
+LEVEL_BAND = .05      # P/E within 5% of the comparison reads as "about level"
+FACTOR_UP = {'oil': 'higher crude prices', 'metals': 'higher metal prices', 'us': 'a stronger US economy and tech spending',
+             'credit': 'faster loan growth', 'capex': 'more government and project spending', 'rural': 'stronger rural demand',
+             'consumer': 'stronger city spending', 'reg': 'tighter rules and approvals', 'china': 'more cheap Chinese imports',
+             'inr': 'a weaker rupee', 'rates': 'lower interest rates'}
+TYPE_WORD = {'actual': 'actual', 'estimated': 'estimated', 'calculated': 'calculated', 'assumption': 'assumption', 'rule': 'rule'}
 
 
 def _day(iso):
@@ -88,12 +94,65 @@ def build(r, ledger=None):
     fii = _f(sh.get('fii'))
     dii = _f(sh.get('dii'))
     n1 = L.get('ret:1:nifty:total')['value']
-    eco = [{'h': 'Global Economic Indicators'},
-           P((f"Foreign institutions hold {L.n('sh:fii')}% of {name} ({signed('sh:fii_change4q')} points in a year): "
-              "their flows follow global interest rates and the dollar, so a global risk-off phase would show here first. " if fii else '') + NEWS),
-           {'h': 'Indian Economic Indicators'},
-           P((f"The NIFTY 50 returned {L.n('ret:1:nifty:total', 'pct')} over the last year. " if _f(n1) else '') +
-             (f"Domestic institutions hold {L.n('sh:dii')}% ({signed('sh:dii_change4q')} points in a year), a read on Indian savings flowing into the sector. " if dii else '') + NEWS)]
+    econ = r.get('economy') or {}
+    ei = econ.get('items') or {}
+
+    def eco_key(k):
+        rec, key = ei[k], 'eco:' + k
+        if key not in L.records:
+            L.put(key, label=rec['label'], value=rec['value'], unit=rec.get('unit') or '', period=rec['period'], type=rec['type'],
+                  source=rec['source'], url=rec.get('url'), retrieved=rec.get('retrieved') or econ.get('retrieved'), basis=rec.get('note') or '')
+        return key
+
+    def eco_table(keys):
+        keys = [k for k in keys if k in ei]
+        if not keys:
+            return []
+        rows, row_refs = [], []
+        for k in keys:
+            rec, key = ei[k], eco_key(k)
+            v = L.n(key, 'num', 2) if isinstance(rec['value'], (int, float)) else L.n(key, 'raw')
+            unit = rec.get('unit') or ''
+            rows.append([rec['label'], ('₹' + v) if unit == '₹' else (v + '%') if unit == '%' else v, rec.get('note') or '',
+                         rec['period'], rec['source'], TYPE_WORD.get(rec['type'], rec['type'])])
+            row_refs.append(L.take())
+        return [{'table': dict(head=['Indicator', 'Value', 'Change or note', 'Period', 'Source', 'Type'], rows=rows),
+                 'sources': [dict(columns=['Value', 'Change or note', 'Period', 'Source'], period='per row', type='per row',
+                                  source='each row names its own source; every figure is listed under Figures and Sources',
+                                  retrieved=econ.get('retrieved'))],
+                 'refs': [x for refs in row_refs for x in refs], 'row_refs': row_refs}]
+
+    eco = [{'h': 'Global Economic Indicators'}]
+    eco += eco_table(['fed', 'mkt_us', 'mkt_oil', 'mkt_metals', 'mkt_inr'])
+    eco.append(P((f"Foreign institutions hold {L.n('sh:fii')}% of {name} ({signed('sh:fii_change4q')} points in a year): "
+                  "their flows follow global interest rates and the dollar, so a global risk-off phase would show here first. " if fii else '') +
+                 'Global growth, trade and geopolitics: ' + NEWS))
+    eco.append({'h': 'Indian Economic Indicators'})
+    eco += eco_table(['repo', 'mpc_decision', 'mpc_stance', 'sdf', 'msf', 'crr', 'slr', 'gdp_proj', 'cpi_proj', 'cpi_last', 'gsec10', 'tbill91',
+                      'call', 'usdinr', 'nifty', 'vix', 'mpc_next'])
+    move = econ.get('mpc_move')
+    if move and 'repo' in ei:
+        word = {'raised': 'tightening', 'cut': 'easing', 'unchanged': 'holding'}[move['move']]
+        effect = {'raised': 'dearer loans weigh on demand and on share valuations',
+                  'cut': 'cheaper loans support demand and share valuations',
+                  'unchanged': 'borrowing costs stay where they are'}[move['move']]
+        eco.append({'p': f"RBI is {word}: the repo rate is {num(ei['repo']['value'], 2)}%"
+                         + (f" after a {abs(move['bps'])} bps {move['move'].replace('raised', 'rise').replace('cut', 'cut')} on {_day(move.get('decided'))}" if move['bps'] else '')
+                         + f"; {effect}.", 'refs': [eco_key('repo')] + ([eco_key('mpc_decision')] if 'mpc_decision' in ei else []), 'prebuilt': True})
+    if 'gsec10' in ei:
+        g, rf = ei['gsec10']['value'], L.get('a:rf')['value']
+        eco.append(P(f"The valuation uses a risk-free rate of {L.n('a:rf')}% (the app's assumption, unchanged); the ten-year government bond yields "
+                     f"{L.n(eco_key('gsec10'), 'num', 2)}% today. "
+                     + ('A higher market yield means a higher discount rate and lower fair values. ' if _f(g) and _f(rf) and g > rf else
+                        'A lower market yield would mean a lower discount rate and higher fair values. ' if _f(g) and _f(rf) and g < rf else '')
+                     + 'The model is not changed without your approval.'))
+    eco.append(P((f"The NIFTY 50 returned {L.n('ret:1:nifty:total', 'pct')} over the last year. " if _f(n1) else '') +
+                 (f"Domestic institutions hold {L.n('sh:dii')}% ({signed('sh:dii_change4q')} points in a year), a read on Indian savings flowing into the sector. " if dii else '') +
+                 'Fiscal policy and other national news: ' + NEWS))
+    if econ.get('notes'):
+        eco.append({'p': 'Not read today: ' + ' '.join(econ['notes']), 'refs': [], 'prebuilt': True})
+    if not econ:
+        eco.append(P('The economy figures were not gathered for this report.'))
     out.append(dict(title='Step 1: Global and National Economic Analysis', blocks=eco))
 
     sg, pg = L.get('peers:med:sales_q_growth')['value'], L.get('peers:med:profit_q_growth')['value']
@@ -110,12 +169,73 @@ def build(r, ledger=None):
     peer_src = dict(columns=head[1:], source=f"Company page, peers table ({page['url']})", period='latest quarter as published',
                     type='actual', retrieved=page['retrieved'])
     roce, roce_med = L.get('top:ROCE')['value'], L.get('peers:med:roce')['value']
-    ind = [{'h': 'Sector Overview'},
-           P(f"Peer group: {r.get('peer_group') or r.get('industry') or '—'}. Across {L.n('r:peer_count', 'int')} companies compared the median latest-quarter sales growth is "
+    sv = r.get('sector_view') or {}
+    cls = sv.get('classification') or {}
+    ind = [{'h': 'Sector Overview'}]
+    chain = ' › '.join(dict.fromkeys(x for x in (cls.get('macro'), cls.get('sector'), cls.get('industry'), cls.get('basic')) if x))
+    if chain:
+        L.put('sec:class', label='NSE classification', value=chain, period='as listed by NSE', type='actual', source=cls.get('source') or 'NSE',
+              url=cls.get('url'), retrieved=cls.get('retrieved'))
+        line = f"NSE classifies {name} as {L.n('sec:class', 'raw')}."
+        if _f(cls.get('pe')) and _f(cls.get('sector_pe')):
+            for k, lab in (('pe', f'P/E of {name} as published by NSE'), ('sector_pe', 'Sector P/E as published by NSE')):
+                L.put('sec:' + k, label=lab, value=cls[k], unit='times', period='latest, as published by NSE', type='actual',
+                      source=cls.get('source') or 'NSE', url=cls.get('url'), retrieved=cls.get('retrieved'))
+            gap = cls['pe'] / cls['sector_pe'] - 1
+            line += (f" On NSE's own figures its P/E is {L.n('sec:pe')} against {L.n('sec:sector_pe')} for its sector: "
+                     + ('about level with its sector.' if abs(gap) <= LEVEL_BAND else 'dearer than its sector.' if gap > 0 else 'cheaper than its sector.'))
+        ind.append(P(line))
+    idx, nf = sv.get('index_data'), sv.get('nifty')
+    if idx and nf:
+        when = f"close of {sv['index_time'] or idx.get('day')}"
+        rows_i, refs_i = [], []
+        for tag, label, d in (('idx', sv['index'], idx), ('nifty', 'NIFTY 50', nf)):
+            for k, lab, unit in (('last', 'level', ''), ('pe', 'P/E', 'times'), ('pb', 'P/B', 'times'), ('dy', 'dividend yield', '%'), ('chg1y', 'change in a year', '%')):
+                L.put(f'sec:{tag}:{k}', label=f'{label} {lab}', value=d.get(k), unit=unit, period=when if k != 'chg1y' else f"{d.get('year_ago')} to {d.get('day')}",
+                      type='actual', source='NSE, all indices', url='https://www.nseindia.com/market-data/live-market-indices', retrieved=econ.get('retrieved'))
+            rows_i.append([label, L.n(f'sec:{tag}:last', 'num', 2), L.n(f'sec:{tag}:pe', 'num', 2), L.n(f'sec:{tag}:pb', 'num', 2),
+                           L.n(f'sec:{tag}:dy', 'num', 2), L.n(f'sec:{tag}:chg1y', 'pct', 2)])
+            refs_i.append(L.take())
+        ind.append({'table': dict(head=['Index', 'Level', 'P/E', 'P/B', 'Dividend yield %', 'Change in a year'], rows=rows_i),
+                    'sources': [dict(columns=['Level', 'P/E', 'P/B', 'Dividend yield %', 'Change in a year'], source='NSE, all indices',
+                                     period=when, type='actual', retrieved=econ.get('retrieved'))],
+                    'refs': [x for xs in refs_i for x in xs], 'row_refs': refs_i})
+        kind = sv.get('index_kind') or 'sector'
+        ind.append(P(f"{'The sector index' if kind == 'sector' else 'The closest NSE index' if kind.startswith('closest') else 'With no NSE index for this sector, the broad'} "
+                     f"{sv['index']} trades at a P/E of {L.n('sec:idx:pe', 'num', 2)} against the NIFTY 50's {L.n('sec:nifty:pe', 'num', 2)} and moved "
+                     f"{L.n('sec:idx:chg1y', 'pct', 2)} in a year against {L.n('sec:nifty:chg1y', 'pct', 2)}: "
+                     + ('it is priced about in line with the market' if idx.get('pe') and nf.get('pe') and abs(idx['pe'] / nf['pe'] - 1) <= LEVEL_BAND else
+                        'the market pays more than average for this sector' if (idx.get('pe') or 0) > (nf.get('pe') or 0) else
+                        'the market pays less than average for this sector')
+                     + (' and it has ' + ('led' if (idx.get('chg1y') or 0) > (nf.get('chg1y') or 0) else 'lagged') + ' the market over the year.')))
+    if sv.get('drivers') is not None and (sv.get('what') or sv.get('drivers')):
+        ind.append({'h': 'What moves this industry'})
+        ind.append({'p': sv.get('what') or '', 'refs': [], 'prebuilt': True})
+        lines, refs_d, helps, hurts = [], [], 0, 0
+        for d in sv['drivers']:
+            up = FACTOR_UP.get(d['factor'], 'a rise in it')
+            eff = f'it gains from {up}' if d['effect'] > 0 else f'it loses from {up}' if d['effect'] < 0 else f'{up} can help or hurt it'
+            now_txt = f" Now: {d['reading']} — {d['verdict']}." if d.get('reading') else ' Now: not measured by the app.'
+            lines.append(f"{d['name']} ({d['why']}): {eff}.{now_txt}")
+            refs_d.append([eco_key(d['key'])] if d.get('key') and d['key'] in ei else [])
+            helps += d['verdict'] == 'helps'
+            hurts += d['verdict'] == 'hurts'
+        ind.append({'ul': lines, 'refs_each': refs_d, 'refs': [x for xs in refs_d for x in xs], 'prebuilt': True})
+        measured = sum(1 for d in sv['drivers'] if d.get('reading'))
+        if measured:
+            rule = APP_RULES.replace('16 Dec', '19 Dec') + ': a move of more than 2% in about 3 months, or the last RBI decision'
+            for k, lab, count in (('measured', 'Industry drivers the app measures today', measured), ('help', 'Drivers helping now', helps),
+                                  ('hurt', 'Drivers hurting now', hurts)):
+                L.put('sec:drivers_' + k, label=lab, value=count, unit='drivers', period='last 3 months', type='calculated', source=rule,
+                      retrieved=econ.get('retrieved'))
+            ind.append(P(f"The app measures {L.n('sec:drivers_measured', 'int')} of these drivers today: {L.n('sec:drivers_help', 'int')} helping and "
+                         f"{L.n('sec:drivers_hurt', 'int')} hurting. It is a reading of the last three months, not a forecast. "
+                         "Industry notes: BharatSignal's plain-language industry list."))
+    ind += [P(f"Peer group: {r.get('peer_group') or r.get('industry') or '—'}. Across {L.n('r:peer_count', 'int')} companies compared the median latest-quarter sales growth is "
              f"{L.n('peers:med:sales_q_growth', 'pct', 0)} and profit growth {L.n('peers:med:profit_q_growth', 'pct', 0)}. The peers returned "
              f"{L.n('ret:1:industry:total', 'pct')} over a year" +
-             (f" and {L.n('ret:5:industry:cagr', 'pct')} a year over five years." if _f(i5) else '.') + ' Technology and regulatory changes: ' + NEWS),
-           {'h': 'Market Share and Competitiveness'},
+             (f" and {L.n('ret:5:industry:cagr', 'pct')} a year over five years." if _f(i5) else '.') + ' Technology and regulatory changes: ' + NEWS)]
+    ind += [{'h': 'Market Share and Competitiveness'},
            {'table': dict(head=head, rows=rows), 'sources': [peer_src], 'refs': []},
            P((f"{name} has {L.n('r:peer_share')}% of the listed peer group's latest-quarter sales and ranks #{L.n('r:rank', 'int')} by market value. " if _f(share) else '') +
              (f"Its ROCE of {L.n('top:ROCE', 'num', 0)}% compares with the peers' median {L.n('peers:med:roce', 'num', 0)}%: "

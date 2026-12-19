@@ -11,7 +11,7 @@ import numpy as np
 
 from insights.config import IST
 from insights.alpha import nse_evidence as NSE
-from insights.fundamentals import analysis as A, catalysts as CA, layout, prices as P, screener as S, writer as W
+from insights.fundamentals import analysis as A, catalysts as CA, economy as E, layout, prices as P, screener as S, writer as W
 from insights.fundamentals.provenance import Ledger
 from insights.fundamentals.scorecard import scorecard
 from insights.smart_money import engine
@@ -31,9 +31,17 @@ def clean(symbol):
     return s
 
 
+def _nse_quote(symbol):
+    """NSE's classification of a share (the AI dashboard's reader of NSE's quote data)."""
+    from insights.ai_dashboard import universe
+    return universe.quote(symbol)
+
+
 class Fundamentals:
-    def __init__(self, root, broker, fetch=S.fetch, events_fetch=NSE.download):
+    def __init__(self, root, broker, fetch=S.fetch, events_fetch=NSE.download, economy_source=None, quote_source=None):
         self.root, self.broker, self.fetch, self.events_fetch = Path(root), broker, fetch, events_fetch
+        self.economy_source = economy_source or (lambda day: E.gather(day))
+        self.quote_source = quote_source or _nse_quote
         self.home = self.root/'fundamentals'
         self._lock = threading.Lock()
         self._ai = {}
@@ -70,6 +78,54 @@ class Fundamentals:
                 pass
         cols = [c for c in (st.get('quarters') or {}).get('columns') or [] if c != 'TTM']
         d = CA.gather(symbol, now.date(), cols[-1] if cols else None, self.events_fetch)
+        path.write_text(json.dumps(d, ensure_ascii=False), 'utf-8')
+        return d
+
+    def economy(self, now, refresh=False):
+        """Steps 1-2's economy figures, read at most once a day for every report; a source that does not answer keeps the
+        last figure it gave, with that figure's own date."""
+        path = self._path('economy.json')
+        old = None
+        if path.exists():
+            try:
+                old = json.loads(path.read_text('utf-8'))
+                if old.get('retrieved') == str(now.date()) and old.get('status') == 'READ' and not refresh:
+                    return old
+            except (OSError, ValueError):
+                old = None
+        d = E.carry(self.economy_source(now.date()), old)
+        path.write_text(json.dumps(d, ensure_ascii=False), 'utf-8')
+        return d
+
+    def classification(self, symbol, now, refresh=False):
+        """NSE's classification and sector P/E of the company, read once a day; else the NIFTY 500 list's industry."""
+        path = self._path('sector', f'{symbol}.json')
+        if path.exists() and not refresh:
+            try:
+                d = json.loads(path.read_text('utf-8'))
+                if d.get('retrieved') == str(now.date()):
+                    return d
+            except (OSError, ValueError):
+                pass
+        d = None
+        try:
+            q = self.quote_source(symbol) or {}
+            if q.get('sector') or q.get('macro'):
+                d = {k: q.get(k) for k in ('macro', 'sector', 'industry', 'basic', 'pe', 'sector_pe')}
+                d.update(source='NSE quote data (secInfo)', url=f'https://www.nseindia.com/get-quotes/equity?symbol={symbol}')
+        except Exception:
+            d = None
+        if d is None:
+            try:
+                import csv
+                import io
+                raw = json.loads((self.root/'nifty500_constituents.json').read_text('utf-8'))['csv']
+                row = next((x for x in csv.DictReader(io.StringIO(raw)) if x.get('Symbol') == symbol), None)
+                d = dict(sector=row['Industry'], source='NSE NIFTY 500 list (industry column)', url=None) if row else \
+                    dict(source='not available: NSE did not answer and the company is not in the NIFTY 500 list', url=None)
+            except (OSError, ValueError, KeyError):
+                d = dict(source='not available: NSE did not answer', url=None)
+        d['retrieved'] = str(now.date())
         path.write_text(json.dumps(d, ensure_ascii=False), 'utf-8')
         return d
 
@@ -112,6 +168,8 @@ class Fundamentals:
         r = A.report(st, dict(returns=returns, risk=rk, notes=notes), assumptions, now)
         r.update(source=url, built=now.isoformat(timespec='seconds'), assumptions=assumptions or {}, method=A.__doc__, scorecard=scorecard(r))
         r['catalysts'] = self.catalysts(symbol, st, now, refresh)
+        r['economy'] = self.economy(now, refresh)
+        r['sector_view'] = E.sector(symbol, self.classification(symbol, now, refresh), r['economy'])
         ledger = Ledger(r)
         r['sections'] = layout.build(r, ledger)
         r['figures'] = ledger.records_list()
