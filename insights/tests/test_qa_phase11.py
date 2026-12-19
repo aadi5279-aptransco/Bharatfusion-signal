@@ -209,6 +209,19 @@ class IntegrationQA(unittest.TestCase):
         self.assertIn('Export PDF (all ten tabs)', src)
 
 
+class HelpPanelQA(unittest.TestCase):
+    def test_help_opens_on_the_page_body_above_everything(self):
+        """Fixed 20 Dec 2026: Help was drawn inside the top bar, whose blur (backdrop-filter) made it the frame of the fixed
+        panel, so Help was squeezed into the bar's 70 px behind the page. It must be drawn on document.body, on top."""
+        help_src = (ROOT/'web'/'src'/'help.jsx').read_text('utf-8')
+        self.assertIn("import {createPortal} from 'react-dom';", help_src)
+        self.assertRegex(help_src, r'createPortal\(<div className="help-overlay"[\s\S]*?,document\.body\)')
+        css = (ROOT/'web'/'src'/'styles.css').read_text('utf-8')
+        z = int(re.search(r'\.help-overlay\{[^}]*z-index:(\d+)', css)[1])
+        bars = [int(x) for x in re.findall(r'\.(?:topbar|sidebar)\{[^}]*z-index:(\d+)', css)]
+        self.assertGreater(z, max(bars + [0]))
+
+
 # ------------------------------------------------------------------------------------------- the traceability matrix
 APP = 'insights/tests/'
 CR = 'AI_Chart_Reader/tests/'
