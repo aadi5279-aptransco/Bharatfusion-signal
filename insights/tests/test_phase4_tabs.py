@@ -176,6 +176,10 @@ class Phase4Tabs(TestCase):
         item=dict(kind='index',symbol='BANKNIFTY',id='25')
         self.assertEqual(contract_terms(master,item,'1','2026-11-23',40000,'PE'),dict(lot_size=30,tick_size=.05))
         self.assertEqual(contract_terms(master,item,'1','2026-11-23',40000,'CE'),{})
+        # In Dhan's real file BANKNIFTY options carry 26009, not the 25 of the price feed.
+        real=master.assign(UNDERLYING_SECURITY_ID='26009',UNDERLYING_SYMBOL='BANKNIFTY')
+        self.assertEqual(contract_terms(real,item,'1','2026-11-23',40000,'PE'),dict(lot_size=30,tick_size=.05))
+        self.assertEqual(contract_terms(real.assign(UNDERLYING_SYMBOL='NIFTY'),item,'1','2026-11-23',40000,'PE'),{})
         self.assertIsNone(tick_rupees(0))
 
     def test_iv_uses_prior_session_closes_for_the_exact_contract(self):

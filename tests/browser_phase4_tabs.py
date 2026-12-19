@@ -1,6 +1,6 @@
 """Exercise the built Market Insights UI and real Flask tab routes without a Dhan account."""
 from pathlib import Path
-from shutil import which
+from browser_runtime import executable
 from tempfile import TemporaryDirectory
 from threading import Thread
 import sys
@@ -22,6 +22,8 @@ def run():
         svc.tab_integration.prepare('intraday',issued,NOW,set(),{})
         svc.analyse=lambda symbol,now,expiry:dict(symbol=symbol,evidence_rows=[issued['tab_evidence']],
                 model_identity='NSE_EQ:2885',charts=[],candles=[])
+        svc.analyse_renko=lambda symbol,now,expiry,box:dict(symbol=symbol,box=5.,usual=5.,choices=[5.],bricks=[dict(time=1795059000,minute=1795059000,open=100.,close=105.,low=100.,high=105.)],
+                levels=[],previous=[],last=105.,trend='Up',run=1,reverses_at=95.,sessions=1,asof='2026-11-20T10:00:00+05:30',live=False)
         svc.analyse_choices=lambda *a,**kw:dict(indices=[],gainers=[],losers=[],fno_symbols=[],coverage=0,universe=0)
         svc.stock_scanner._write('snapshot',dict(rows=[dict(symbol='RELIANCE',company='Reliance',key='NSE_EQ:2885',
             exchange='NSE',security_id='2885',asof='2026-11-20',price=100,fno=True,evidence_version=1,
@@ -31,10 +33,12 @@ def run():
         thread=Thread(target=server.serve_forever,daemon=True);thread.start()
         try:
             with sync_playwright() as pw:
-                browser=pw.chromium.launch(executable_path=which('google-chrome') or which('chromium'),args=['--no-sandbox'])
+                browser=pw.chromium.launch(executable_path=executable(),args=['--no-sandbox'])
                 page=browser.new_page()
                 errors=[]
                 page.on('pageerror',lambda e:errors.append(str(e)))
+                page.on('console',lambda msg: errors.append(msg.text) if msg.type=='error' else None)
+                page.on('response',lambda res: errors.append(f'HTTP {res.status} {res.url.split("?")[0]}') if res.status>=500 else None)
                 page.goto('http://127.0.0.1:'+str(server.server_port))
                 nav=page.get_by_role('navigation')
                 panels={'Dashboard':'Market context and top opportunities','Positional':'Positional setup evidence',

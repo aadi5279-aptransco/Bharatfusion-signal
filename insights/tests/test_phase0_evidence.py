@@ -21,15 +21,15 @@ class ReportEvidenceTests(unittest.TestCase):
         self.assertEqual(r['returned_quality']['sessions'][0]['missing_full_grid_bars'],0)
         self.assertNotIn('OBSERVED_SESSION_COVERAGE_INCOMPLETE',r['warnings'])
     def test_boundary_exclusion_preserves_missing_tail(self):
-        f=bars(pd.date_range('2026-11-16 10:00',periods=63,freq='5min',tz=IST))
-        r=candle_evidence(f,5,NOW,ITEM,requested_start=pd.Timestamp('2026-11-16 09:57:23',tz=IST))
+        f=bars(pd.date_range('2026-12-07 10:00',periods=63,freq='5min',tz=IST))
+        r=candle_evidence(f,5,pd.Timestamp('2026-12-07 18:00',tz=IST),ITEM,requested_start=pd.Timestamp('2026-12-07 09:57:23',tz=IST))
         self.assertEqual(r['returned_quality']['sessions'][0]['missing_full_grid_bars'],3)
         self.assertIn('OBSERVED_SESSION_COVERAGE_INCOMPLETE',r['warnings'])
     def test_null_mapping_never_passes(self):
         self.assertEqual(result_status(None),'UNAVAILABLE')
     def test_missing_tail_is_detected_without_internal_gap(self):
-        f=bars(pd.date_range('2026-11-20 09:15',periods=360,freq='min',tz=IST))
-        r=candle_evidence(f,1,NOW,ITEM)
+        f=bars(pd.date_range('2026-12-07 09:15',periods=360,freq='min',tz=IST))
+        r=candle_evidence(f,1,pd.Timestamp('2026-12-07 18:00',tz=IST),ITEM)
         self.assertEqual(r['returned_quality']['sessions'][0]['missing_full_grid_bars'],15)
         self.assertEqual(result_status(r),'REVIEW')
     def test_raw_and_returned_last_are_separate(self):

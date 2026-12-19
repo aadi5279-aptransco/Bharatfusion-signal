@@ -12,8 +12,15 @@ from insights.config import IST,ROOT
 from insights.data_layer.transport import Transport,DataError
 from insights.data_layer.client import Client
 from insights.data_layer.master import Master
+from insights.alpha.sessions import daily_close_minute
 
 BrokerUnavailable=DataError
+
+class LocalTokenExpired(BrokerUnavailable):
+    """The configured token's expiry has passed according to the local clock."""
+    def __init__(self, expiry):
+        super().__init__('Dhan token expiry has passed on this PC; check the clock and active token in Dhan Web')
+        self.expiry = expiry
 
 
 def _expires_at(token):
@@ -22,7 +29,7 @@ def _expires_at(token):
         segment=token.split('.')[1]
         payload=json.loads(base64.urlsafe_b64decode(segment+'='*(-len(segment)%4)))
         return int(payload['exp'])
-    except (IndexError,ValueError,KeyError,TypeError):return None
+    except (IndexError,ValueError,KeyError,TypeError,OverflowError):return None
 
 
 def _regular_cash_session_bars(frame, item, minutes):
@@ -75,7 +82,7 @@ def _regular_cash_session_bars(frame, item, minutes):
 
 class DhanReadOnly:
     name='DHAN'
-    def __init__(self,client_id=None,token=None):
+    def __init__(self,client_id=None,token=None,*,transport=None,allow_renewal=True):
         self.client_id=client_id or os.getenv('DHAN_CLIENT_ID','')
         self._token=token or os.getenv('DHAN_ACCESS_TOKEN','')
         self._client=None
@@ -86,20 +93,29 @@ class DhanReadOnly:
         self._history_cache={}
         self._renewal_error=''
         self._last_ok=None
-        self.transport=Transport(ROOT,lambda:(self.client_id,self._token))
+        self.allow_renewal=allow_renewal
+        self.transport=transport or Transport(ROOT,lambda:(self.client_id,self._token))
+        self._profile_lock=threading.Lock()
         self._profile={'status':'NOT CHECKED'}
-        self._profile_checked=0.0
+        self._profile_checked=None
         self.master=Master(self.transport)
 
     def configured(self):return bool(self.client_id and self._token)
+
+    def token_state(self, now=None):
+        """When the access token stops working, read from its own expiry field. The token itself is never returned."""
+        exp=_expires_at(self._token) if self._token else None
+        if exp is None:return {}
+        left=exp-(time.time() if now is None else now)
+        return dict(expires_at=datetime.fromtimestamp(exp,IST).isoformat(timespec='minutes'),expired=left<=0,expires_soon=0<left<=7200)
 
     def _sdk(self):
         if not self.configured():raise BrokerUnavailable('Set DHAN_CLIENT_ID and DHAN_ACCESS_TOKEN locally')
         with self._lock:
             expiry=_expires_at(self._token)
-            if expiry and expiry-time.time()<1800 and os.getenv('DHAN_WEB_GENERATED_TOKEN','false').lower()=='true':
+            if self.allow_renewal and expiry is not None and expiry<time.time()+1800 and os.getenv('DHAN_WEB_GENERATED_TOKEN','false').lower()=='true':
                 self._renew_token()
-            elif expiry and expiry<=time.time():raise BrokerUnavailable('Dhan token expired; renew it in Dhan Web')
+            elif expiry is not None and expiry<=time.time():raise LocalTokenExpired(expiry)
             if self._client is None:
                 self._client=Client(self.transport)
             return self._client
@@ -117,15 +133,32 @@ class DhanReadOnly:
 
     def check_profile(self):
         """Only public status fields are returned; client ID/token never reach the UI."""
-        if time.monotonic()-self._profile_checked<60:return dict(self._profile)
-        self._profile_checked=time.monotonic()
+        with self._profile_lock:
+            if self._profile_checked is None or time.monotonic()-self._profile_checked>=60:
+                self._profile=self._read_profile()
+                self._profile_checked=time.monotonic()
+            return dict(self._profile)
+
+    def _read_profile(self):
         try:
             self._sdk()
-            raw=self.transport.request('GET','/profile');raw=raw.get('data',raw)
+            raw=self.transport.request('GET','/profile')
+            raw=raw.get('data',raw) if isinstance(raw,dict) else None
             if not isinstance(raw,dict) or 'dataPlan' not in raw:raise BrokerUnavailable('Profile schema unavailable')
-            self._profile=dict(status='VERIFIED RESPONSE' if str(raw.get('dataPlan','')).lower()=='active' else 'DATA PLAN INACTIVE',data_plan=raw.get('dataPlan'),data_validity=raw.get('dataValidity'),token_validity=raw.get('tokenValidity'),checked_at=datetime.now(IST).isoformat())
-        except BrokerUnavailable as exc:self._profile=dict(status='UNAVAILABLE',error=str(exc),checked_at=datetime.now(IST).isoformat())
-        return dict(self._profile)
+            plan = str(raw['dataPlan']).strip().lower()
+            status = {'active':'VERIFIED RESPONSE', 'inactive':'DATA PLAN INACTIVE',
+                      'deactive':'DATA PLAN INACTIVE'}.get(plan, 'DATA PLAN UNVERIFIED')
+            return dict(status=status,data_plan=raw.get('dataPlan'),data_validity=raw.get('dataValidity'),
+                        token_validity=raw.get('tokenValidity'),checked_at=datetime.now(IST).isoformat())
+        except BrokerUnavailable as exc:
+            profile=dict(status='UNAVAILABLE',error=str(exc),checked_at=datetime.now(IST).isoformat())
+            if isinstance(exc, LocalTokenExpired):
+                profile['local_reason']='LOCAL_TOKEN_EXPIRED'
+                try:
+                    profile['token_expiry_ist']=datetime.fromtimestamp(exc.expiry,IST).isoformat()
+                except (OSError,OverflowError,ValueError):
+                    pass  # Out-of-range expiry still blocks the request.
+            return profile
 
     def data_status(self):
         quality=self._client.history.last_quality if isinstance(self._client,Client) else {}
@@ -175,7 +208,7 @@ class DhanReadOnly:
         # Dhan daily toDate is exclusive. After the regular close, request
         # tomorrow so that today's *completed* daily bar can be included.
         # During a live session, never request an unfinished current bar.
-        completed_today=(now.hour,now.minute)>=(15,40)
+        completed_today=now.hour*60+now.minute >= daily_close_minute(item.get('segment'),now.date())
         until=now+timedelta(days=1) if completed_today else now
         raw=self._check(self._sdk().historical_daily_data(
             security_id=str(item['id']),exchange_segment=item['segment'],instrument_type=item['instrument'],
@@ -189,7 +222,15 @@ class DhanReadOnly:
             # This is still read-only Dhan OHLCV. Today may be used only
             # after close; otherwise discard the incomplete session.
             if completed_today:
-                return frame[frame.index.date<=now.date()].sort_index()
+                out=frame[frame.index.date<=now.date()].sort_index()
+                if not oi and (not len(out) or out.index[-1].date()<now.date()):
+                    # Dhan publishes today's candle late in the evening. NSE's own end-of-day file fills it, only
+                    # when NSE's previous close agrees with Dhan's last one (insights/official_close.py).
+                    try:
+                        from insights import official_close
+                        out=official_close.fill(out,item,now)
+                    except Exception:pass
+                return out
             return frame[frame.index.date<now.date()].sort_index()
         except (ValueError,KeyError,TypeError):raise BrokerUnavailable('Invalid Dhan daily candles') from None
 
@@ -282,7 +323,9 @@ class DhanReadOnly:
                 last_price=round(price,2),
                 baseline_type='PREVIOUS_CLOSE' if previous_close>0 else 'SESSION_OPEN',
                 fetched_at=(datetime.now(IST) if item.get('kind')=='option' else now).isoformat(),source='DHAN SESSION QUOTE',
-                last_trade_time=quote.get('last_trade_time'),depth=quote.get('depth'),oi=quote.get('oi'))
+                last_trade_time=quote.get('last_trade_time'),depth=quote.get('depth'),oi=quote.get('oi'),
+                average_price=quote.get('average_price'),day_open=session_open or None,day_high=ohlc.get('high'),day_low=ohlc.get('low'),previous_close=previous_close or None,
+                buy_quantity=quote.get('buy_quantity'),sell_quantity=quote.get('sell_quantity'))
         return out
 
     def depth_snapshots(self, items, now=None):
@@ -327,7 +370,7 @@ class DhanReadOnly:
             fresh=False
             if last:
                 try:
-                    t=pd.Timestamp(last)
+                    t=pd.to_datetime(last,dayfirst='/' in str(last))
                     if t.tzinfo is None:t=t.tz_localize(IST)
                     else:t=t.tz_convert(IST)
                     fresh=(t.date()==now.date() and 0<=(now-t.to_pydatetime()).total_seconds()<=120)

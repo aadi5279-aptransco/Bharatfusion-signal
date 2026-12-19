@@ -1,0 +1,141 @@
+@echo off
+setlocal
+cd /d "%~dp0"
+echo BharatSignal Market Insights: set up or update this folder on this PC
+echo Folder: %CD%
+echo Run it after copying or downloading the folder, and again after each update.
+echo.
+rem Python 3.11 is preferred; 3.12 to 3.14 also pass the tests. Packages go into .venv in this folder.
+set "PY="
+for %%v in (3.11 3.12 3.13 3.14) do if not defined PY (py -%%v --version >nul 2>&1 && set "PY=py -%%v")
+if defined PY goto found
+python -c "import sys; v = sys.version_info[:2]; sys.exit(0 if v >= (3, 11) and v <= (3, 14) else 1)" >nul 2>&1
+if not errorlevel 1 set "PY=python"
+:found
+if not defined PY (
+ echo Python 3.11, 3.12, 3.13 or 3.14 was not found. Install Python 3.11, then run this again:
+ echo     winget install -e --id Python.Python.3.11
+ pause
+ exit /b 1
+)
+for /f "delims=" %%a in ('%PY% --version 2^>^&1') do echo Using %%a
+echo [1/6] Closing the app if it is running, so its files can be updated...
+%PY% tools\stop_running_app.py
+if errorlevel 1 (
+ pause
+ exit /b 1
+)
+echo [2/6] Checking the Python environment, .venv...
+if not exist .venv\Scripts\python.exe goto makevenv
+.venv\Scripts\python.exe -c "import flask, numpy, pandas" >nul 2>&1
+if errorlevel 1 goto makevenv
+echo The .venv in this folder works on this PC and is kept.
+goto packages
+:makevenv
+echo Making a fresh Python environment, .venv, for this PC...
+%PY% -m venv --clear .venv
+if errorlevel 1 (
+ echo Could not make .venv. Close the app if it is running and run this again.
+ pause
+ exit /b 1
+)
+:packages
+echo [3/6] Installing or updating the Python packages, 1 to 3 minutes...
+.venv\Scripts\python.exe -m pip install --no-cache-dir --disable-pip-version-check -r requirements-insights.txt
+if errorlevel 1 (
+ echo Trying again with the Windows certificate store...
+ .venv\Scripts\python.exe -m pip install --no-cache-dir --disable-pip-version-check --use-feature=truststore -r requirements-insights.txt
+ if errorlevel 1 (
+  echo The Python packages did not install. Check the internet connection and run this again.
+  pause
+  exit /b 1
+ )
+)
+echo [4/6] Pointing .env at this folder and the saved data folder...
+.venv\Scripts\python.exe tools\point_env_here.py
+if errorlevel 1 (
+ pause
+ exit /b 1
+)
+echo [5/6] Checking the built web page...
+.venv\Scripts\python.exe tools\web_is_current.py
+if not errorlevel 1 goto built
+where npm >nul 2>&1
+if errorlevel 1 goto nonode
+echo The web page changed since it was built. Building it with Node.js, about 1 minute...
+pushd web
+call npm ci --no-audit --no-fund
+if errorlevel 1 goto buildfail
+call npm run build
+if errorlevel 1 goto buildfail
+popd
+goto built
+:buildfail
+popd
+echo The web page did not build. Check the internet connection and run this again.
+pause
+exit /b 1
+:nonode
+if exist web\dist\index.html (
+ echo Node.js was not found, so the existing web page is used without rebuilding it.
+ echo Newer tabs may be missing from it. Install Node.js LTS and run this again to rebuild:
+ echo     winget install -e --id OpenJS.NodeJS.LTS
+ goto built
+)
+echo The web page is not built yet and Node.js was not found. Install Node.js LTS, then run this again:
+echo     winget install -e --id OpenJS.NodeJS.LTS
+pause
+exit /b 1
+:built
+echo [6/6] Checking Technical Analysis, option cards, strike reading, the expiry tool and its traps, period levels, the Chart Reader link and drawings, paper trades, sector lists, order flow, fundamental report sources, versions, catalysts, conviction, economy and industry, the combined assessment, the Institutional Research desk, the Phase 11 QA checklist, Scanner and AI Dash board, a few seconds...
+set "PYTHON_DOTENV_DISABLED=1"
+set "CHECKS=insights.tests.test_technical insights.tests.test_strike_oi insights.tests.test_expiry insights.tests.test_job_lock insights.tests.test_orderflow insights.tests.test_sector_flow insights.tests.test_stock_scanner insights.tests.test_ai_dashboard insights.tests.test_phase4_tabs insights.tests.test_stop_running_app insights.tests.test_levels insights.tests.test_expiry_traps insights.tests.test_chart_link insights.tests.test_drawings insights.tests.test_drawing_patterns insights.tests.test_fundamentals insights.tests.test_fundamental_provenance insights.tests.test_fundamental_phase7 insights.tests.test_fundamental_phase8 insights.tests.test_combined insights.tests.test_research_desk insights.tests.test_qa_phase11"
+.venv\Scripts\python.exe -m unittest -q %CHECKS% >nul 2>&1
+if errorlevel 1 (
+ echo The check found a problem. Details:
+ .venv\Scripts\python.exe -m unittest %CHECKS%
+ pause
+ exit /b 1
+)
+set "PYTHON_DOTENV_DISABLED="
+echo Technical Analysis, option cards, strike reading, the expiry tool, paper trades, sector lists, order flow, Scanner and AI Dash board passed their checks.
+echo Index Options now opens with the strike reading: pick an index, type a strike (blank = ATM) and press Analyse strike.
+echo Below it is the Expiry tool: index and Crude Oil tiles, a signal card scored out of 100, option chain, institutional OI, SMC, Big Move Radar, traps and divergence.
+echo F^&O Stocks has the same Expiry tool with the futures build-up radar of every F^&O stock. Its snapshots are kept in %USERPROFILE%\.bharatsignal-insights\expiry.
+echo The Expiry tool is watch-only: its back-test on NIFTY options lost after costs, so use the card as a checklist. No order is ever placed.
+echo On expiry day the card checks for traps: fake breaks of last week's, yesterday's and the opening range's high/low, stop hunts at the OI walls,
+echo a collapsing straddle, a whipsaw, a new high/low on weaker volume and a volume spike that was not followed. A trap on the card's side means NO TRADE.
+echo Back-test: the check removed about half of past expiry-day entries ^(they averaged -22%% and -19%%^), but the rest still lost about 16%% per trade.
+echo So the Expiry tool now makes no new option buy on expiry day, on any expiry: the back-test went from -7.1%% to -5.0%% per trade, still a loss.
+echo An unfollowed volume spike did not help in the back-test, so it is shown but never blocks.
+echo Last week's high/low on the Expiry tool now come from last week ^(before, from the week before^), and weeks with a holiday end on their last session.
+echo The AI Chart Reader on this PC can read candle dates and period levels from this app while it runs ^(read-only, this PC only^).
+echo It also gets zones, trendlines, channels, a pitchfork, Fibonacci and a guide of what to watch, on any minute or hour
+echo timeframe ^(1m to 12h, built from Dhan's candles^), 1D, 1W and 1Mo, plus chart patterns and harmonics ^(Gartley, Bat,
+echo Butterfly, Crab, AB=CD^) and breakout, retest and failed-breakout alerts on candle closes. Each alert shows what
+echo that kind of alert did in the back-test after costs ^(insights\drawing_study.py^). It also builds the higher
+echo timeframes ^(for a 5m chart: 15m, 1h and 1D^) at the same moment and says whether their trends agree.
+echo Fundamental Analysis: every figure now shows its source, period, the day it was read and whether it is actual,
+echo calculated, estimated, an assumption or a rule ^(hover the small number; all are listed under Figures and Sources^).
+echo Every report is kept as a version: open an earlier one or see what changed since.
+echo Step 7 Catalysts lists the company's NSE filings ^(ex-dates, board meetings, results dates^) and, when no results date
+echo is announced, the expected window from its past results dates, marked estimated. Step 5 adds bear, base and bull
+echo values; the conclusion shows the conviction ^(HIGH, MEDIUM or LOW^), a written rule that is not back-tested.
+echo Steps 1 and 2 now use official figures read once a day: RBI rates, bond yield, rupee and its GDP and inflation
+echo projections, the US Fed rate, NSE index valuations and the company's NSE sector, with what moves its industry.
+echo A fundamental report can now be combined with the share's Technical Analysis: an investment decision ^(BUY, WAIT,
+echo HOLD or SELL, long-term^) and the trading signals, kept apart. The AI Chart Reader shows it on its Company card.
+echo New sidebar section INSTITUTIONAL RESEARCH: one company in ten tabs ^(live chart with drawings, trendlines,
+echo support and resistance, previous week OHLC, Fibonacci and harmonics, SMC, volume and divergence, fundamental
+echo report, valuation, combined assessment^), its report history and comparisons, and a PDF of all ten tabs.
+echo Phase 11 quality checks: every item of the QA checklist points at a test that runs here; the report is
+echo docs\QA_REPORT_PHASE11.md. No order can be placed: a test scans the code for any order call.
+echo The Scanner now reloads the F^&O shares' daily candles by itself once each trading day after 15:45.
+echo Paper trades are kept in %USERPROFILE%\.bharatsignal-insights\technical\paper_options.json and survive this setup.
+echo.
+echo SETUP COMPLETE.
+choice /c YN /n /m "Start the app now? Press Y or N: "
+if errorlevel 2 goto done
+start "" "%~dp0START_INSIGHTS.bat"
+:done
+endlocal

@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>AI Chart Reader</title>
+<link rel="stylesheet" href="ui.css">
+</head>
+<body class="popup">
+<header>
+  <strong>AI Chart Reader</strong>
+  <span class="pill muted">0.8 · works on any chart</span>
+</header>
+
+<section id="engine" class="row between"><span><span class="dot"></span><span id="engineText">Checking the engine…</span></span>
+  <button id="btnEngine" class="small-btn hidden">Engine On</button></section>
+
+<section class="card">
+  <div class="kv"><span>Site</span><b id="site">—</b></div>
+  <div class="kv"><span>Chart</span><b id="chart">—</b></div>
+  <div class="kv"><span>Instrument</span><b id="instrument">—</b></div>
+  <div class="kv"><span>Timeframe</span><b id="timeframe">—</b></div>
+  <div class="kv"><span>Legend candle</span><b id="ohlc">—</b></div>
+  <div id="checks" class="small warn"></div>
+  <div id="readPage" class="hidden">
+    <p class="small">This page has not been read yet.</p>
+    <button id="btnRead">Read this page</button>
+  </div>
+</section>
+
+<section class="card">
+  <div class="row between">
+    <span id="stateText" class="state off">Not monitoring</span>
+    <button id="btnToggle" class="primary">Start monitoring</button>
+  </div>
+  <p id="note" class="small"></p>
+  <p id="last" class="small muted"></p>
+  <img id="preview" class="preview hidden" alt="Last chart picture">
+</section>
+
+<section class="card" id="readingCard">
+  <div class="row between"><b>Picture reading</b><span id="readConf" class="pill muted">—</span></div>
+  <div class="kv"><span>Current price</span><b id="rPrice">—</b></div>
+  <div class="kv"><span>Price scale</span><b id="rScale">—</b></div>
+  <div class="kv"><span>Candles</span><b id="rCandles">—</b></div>
+  <div class="kv"><span>Last candle</span><b id="rLast">—</b></div>
+  <div class="kv"><span>Lines</span><b id="rLines">—</b></div>
+  <div class="kv"><span>Candle times</span><b id="rTimes">—</b></div>
+  <div class="kv"><span>Period levels</span><b id="rLevels">—</b></div>
+  <p id="rChecks" class="small"></p>
+</section>
+
+<section class="card hidden" id="guideCard">
+  <div class="row between"><b>Guide</b><span id="guideTf" class="pill muted">—</span></div>
+  <ul id="guideList" class="small guide"></ul>
+  <div class="small"><b>Watch on the next closes</b></div>
+  <ul id="watchList" class="small guide"></ul>
+  <p id="guideNote" class="small muted"></p>
+</section>
+
+<section class="card hidden" id="signalsCard">
+  <div class="row between"><b>Traps &amp; trend changes</b><span id="sgContext" class="pill muted">—</span></div>
+  <ul id="sgList" class="small guide"></ul>
+  <p id="sgNote" class="small muted"></p>
+</section>
+
+<section class="card hidden" id="companyCard">
+  <div class="row between"><b>Company · BharatSignal</b><span id="coDecision" class="pill muted">—</span></div>
+  <ul id="coSummary" class="small guide"></ul>
+  <div class="small"><b>Investment decision</b> <span id="coHorizon" class="muted"></span></div>
+  <ul id="coWhy" class="small guide"></ul>
+  <div class="small"><b>Trading signals</b> <span class="muted">(separate from the investment decision)</span></div>
+  <ul id="coTrades" class="small guide"></ul>
+  <p id="coNote" class="small muted"></p>
+</section>
+
+<section class="grid">
+  <button id="btnCapture">Capture now</button>
+  <button id="btnHighlight">Show detected chart</button>
+  <button id="btnSelect">Select chart area</button>
+  <button id="btnClear">Use automatic area</button>
+</section>
+
+<footer>
+  <a href="#" id="openEngine">Open captures page</a> · <a href="#" id="openOptions">Settings</a>
+  <p class="small muted">Reads only the chart area. No login, no account data, no orders. Pictures stay on this PC.</p>
+</footer>
+<script type="module" src="popup.js"></script>
+</body>
+</html>

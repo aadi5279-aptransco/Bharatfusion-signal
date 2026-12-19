@@ -32,6 +32,12 @@ def describe(service,tab,data,now,calendar):
             for k in ('fii_net_cr','dii_net_cr'):
                 v=info['observations'].get(k)
                 if v and str(ts(v['asof']).date())!=prior:info['observations'][k]=None
+            # India VIX at the previous session's close, from the Dhan candle the dashboard saved (before the 08:00 cutoff).
+            if not info['observations'].get('india_vix'):
+                try:vix=service.snapshot('dashboard').get('vix_observation')
+                except Exception:vix=None
+                if vix and str(ts(vix['asof']).date())==prior and ts(vix['asof'])<=cutoff:
+                    info['observations']['india_vix']=dict(vix,source=vix.get('source','Dhan India VIX')+' (previous session close)')
         info['rows']=evidence_rows(data,('gainers','losers'))
     elif tab=='fii-stock-deals':
         data=layer.deals(dict(data,bought=[dict(x) for x in data.get('bought',[])],sold=[dict(x) for x in data.get('sold',[])]),now)

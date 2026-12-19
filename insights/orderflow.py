@@ -7,6 +7,18 @@ from urllib.parse import urlencode
 from insights.config import IST,is_market_session
 
 SEGMENTS={2:'NSE_FNO',8:'BSE_FNO'}
+# Reason codes Dhan puts in its disconnect packet (code 50), from its published live-feed documentation.
+REASONS={805:'too many live-feed connections on this Dhan account (5 at most); close other feed apps',
+         806:'the Data API subscription is needed for the live feed',807:'the access token has expired; renew it in .env',
+         808:'the client id is not valid',809:'Dhan could not authenticate the token',810:'the client id is not valid'}
+
+
+class FeedDisconnected(ConnectionError):
+    def __init__(self,reason):
+        self.reason=reason
+        super().__init__(f'Dhan closed the live feed (code {reason}: {REASONS.get(reason,"no reason given")})')
+
+
 def decode(message):
     """Dhan v2 little-endian FULL packet, including concatenated frames."""
     if not isinstance(message,bytes):raise ValueError('Expected binary feed')
@@ -15,7 +27,7 @@ def decode(message):
         if len(message)-offset<8:raise ValueError('Truncated header')
         code,length,segment,security=struct.unpack_from('<BHBI',message,offset)
         if length<8 or offset+length>len(message):raise ValueError('Invalid packet length')
-        if code==50:raise ConnectionError('Provider disconnected the market feed')
+        if code==50:raise FeedDisconnected(struct.unpack_from('<H',message,offset+8)[0] if length>=10 else None)
         if code==8:
             if length!=162:raise ValueError('Unexpected FULL packet size')
             v=struct.unpack_from('<fHIfIIIIIIffff',message,offset+8)
@@ -93,7 +105,10 @@ class FlowEngine:
         if not all(math.isfinite(float(p[k])) for k in ('price','ltq','volume','ts','bid','ask','bid_qty','ask_qty')):return False
         if p['price']<=0 or p['volume']<0 or p['ltq']<0 or not 0<=received-p['ts']<=10:return False
         grid=round(p['price']/self.tick)
-        if abs(p['price']-grid*self.tick)>max(.002,self.tick*.01):raise ValueError('Price is off instrument tick grid')
+        # Dhan sends prices as 32-bit floats: near 83,600 (SENSEX futures) they are only exact to about 0.004, so the
+        # allowance includes float32 rounding, and the price is snapped to the tick.
+        if abs(p['price']-grid*self.tick)>max(.002,self.tick*.01,abs(p['price'])*2.5e-7):raise ValueError('Price is off instrument tick grid')
+        p=dict(p,price=round(grid*self.tick,6))
         if self.last and p['ts']<self.last['ts']:return False
         if self.last and (datetime.fromtimestamp(p['ts'],IST).date()!=datetime.fromtimestamp(self.last['ts'],IST).date() or p['volume']<self.last['volume'] or received-self.last_received>30):self.reset()
         self.last_received=received
@@ -137,7 +152,9 @@ class FlowEngine:
         if self.signal and self.last:
             plan=self.signal;price=self.last['price']
             if (price<=plan['sl'] or price>=plan['t1']) if plan['direction']=='LONG' else (price>=plan['sl'] or price<=plan['t1']):self.signal=None
-        return dict(status='LIVE — INFERRED FLOW' if fresh else 'STALE / WAITING FOR FEED',
+        # A contract that trades less often than every 10 seconds (SENSEX futures) is thin, not a broken feed.
+        thin=not fresh and self.last_received is not None and 0<=now-self.last_received<=120
+        return dict(status='LIVE — INFERRED FLOW' if fresh else 'THIN TRADING — TOO FEW TRADES TO READ FLOW' if thin else 'STALE / WAITING FOR FEED',
             warmup_bars=len(self.history),required_warmup=20,cvd=self.cvd,cvd_scope='OBSERVED CONNECTION SEGMENT; RESETS ON SESSION/FEED GAP',
             last_trade_at=self.last['ts'] if self.last else None,latest=self.history[-1] if self.history else None,
             signal=self.signal if fresh and self.signal and now-self.signal['confirmed_at']<=90 else None,
@@ -147,7 +164,7 @@ class IndexOrderFlow:
     def __init__(self,broker,root,holidays,job_lock):
         self.broker=broker;self.root=Path(root)/'index_orderflow';self.holidays=holidays;self.job_lock=job_lock
         self.lock=threading.RLock();self.stop_event=threading.Event();self.thread=None;self.ws=None
-        self.engines={};self.contracts={};self.mapping_issues=[];self.status='WAITING FOR MARKET SESSION';self.stream_epoch=0;self.error='';self.recorded=0;self.recording_error=False
+        self.engines={};self.contracts={};self.off_grid={};self.mapping_issues=[];self.status='WAITING FOR MARKET SESSION';self.stream_epoch=0;self.error='';self.recorded=0;self.recording_error=False
     def snapshot(self):
         now=time.time()
         with self.lock:
@@ -155,6 +172,7 @@ class IndexOrderFlow:
             if not is_market_session(datetime.fromtimestamp(now,IST),self.holidays()):
                 for row in rows:row['signal']=None;row['status']='MARKET CLOSED / CALENDAR REQUIRED'
             return dict(status=self.status,error=self.error,recorded_packets=self.recorded,recording_error=self.recording_error,
+            skipped_off_grid=sum(self.off_grid.values()),
             instruments=rows,mapping_issues=list(self.mapping_issues),
             scope='INDEX OPTIONS ONLY · FULL feed five-level book · inferred sampled delta, not exchange aggressor flags',
             limitations='No 20/200-level heatmap; defended size is a proxy, not proof of refill. Futures direction does not determine an executable option premium.')
@@ -188,7 +206,11 @@ class IndexOrderFlow:
             k=p['segment']+':'+p['id']
             with self.lock:
                 if k not in self.engines:continue
-                if self.engines[k].feed(p,received):self.record(k,p,received)
+                # One packet off the tick grid is skipped and counted; it no longer drops the whole connection.
+                try:ok=self.engines[k].feed(p,received)
+                except ValueError:
+                    self.off_grid[k]=self.off_grid.get(k,0)+1;continue
+                if ok:self.record(k,p,received)
     def start(self):
         if self.thread and self.thread.is_alive():return
         self.stop_event.clear()
@@ -201,9 +223,16 @@ class IndexOrderFlow:
                 try:
                     import websocket
                     if not self.broker.configured():raise RuntimeError('Dhan credentials required')
-                    contracts=self.map_contracts(now)
+                    # Contracts are mapped once a day; a reconnect reuses them (mapping waits for the shared data lock).
+                    if self.contracts and getattr(self,'mapped_on',None)==now.date():contracts=self.contracts
+                    else:contracts=self.map_contracts(now);self.mapped_on=now.date()
                     with self.lock:
-                        self.stream_epoch=uuid.uuid4().hex;self.contracts=contracts;self.engines={k:FlowEngine(float(c['tick_size'])) for k,c in contracts.items()};self.status='CONNECTING';self.error=''
+                        # Engines survive a short reconnect, so the 20-bar warm-up is not lost; each engine still
+                        # resets itself after a 30-second feed gap or a new day.
+                        old=self.engines
+                        self.stream_epoch=uuid.uuid4().hex;self.contracts=contracts
+                        self.engines={k:(old[k] if k in old and old[k].tick==float(c['tick_size']) else FlowEngine(float(c['tick_size']))) for k,c in contracts.items()}
+                        self.status='CONNECTING';self.error=''
                     url='wss://api-feed.dhan.co?'+urlencode(dict(version=2,token=self.broker._token,clientId=self.broker.client_id,authType=2))
                     self.ws=websocket.create_connection(url,timeout=10,enable_multithread=True)
                     self.ws.send(json.dumps(dict(RequestCode=21,InstrumentCount=len(contracts),InstrumentList=[dict(ExchangeSegment=c['segment'],SecurityId=str(c['id'])) for c in contracts.values()])))
@@ -219,14 +248,16 @@ class IndexOrderFlow:
                     with self.lock:self.status='DEPENDENCY MISSING';self.error='Install websocket-client using UPDATE_INDEX_ORDERFLOW.bat'
                 except Exception as exc:
                     # Library exceptions can contain authenticated URLs: never expose them.
-                    with self.lock:self.status='DISCONNECTED / RETRYING';self.error=('FEED_FORMAT_OR_TICK_GRID: verify current packet layout and instrument tick size.' if isinstance(exc,ValueError) else 'CONNECTION_OR_MAPPING: check Dhan token, data entitlement, websocket limits, mapped futures and network.')
+                    # The reason code and the error class name carry no credentials; the message text is never shown.
+                    why=str(exc) if isinstance(exc,FeedDisconnected) else 'FEED_FORMAT_OR_TICK_GRID: verify current packet layout and instrument tick size.' if isinstance(exc,ValueError) else 'CONNECTION_OR_MAPPING ('+type(exc).__name__+'): check Dhan token, data entitlement, websocket limits, mapped futures and network.'
+                    with self.lock:self.status='DISCONNECTED / RETRYING';self.error=why;self.drops=getattr(self,'drops',0)+1
                 finally:
                     if self.ws:
                         try:self.ws.close()
                         except Exception:pass
                         self.ws=None
                     with self.lock:
-                        for e in self.engines.values():e.signal=None;e.last_received=None
+                        for e in self.engines.values():e.signal=None
                 self.stop_event.wait(10)
         self.thread=threading.Thread(target=loop,daemon=True,name='IndexOrderFlow');self.thread.start()
     def stop(self):

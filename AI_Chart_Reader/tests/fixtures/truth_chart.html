@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<!-- Test page shaped like a TradingView chart whose candles, labels, grid, EMA and price tag are painted on a canvas
+     from KNOWN data (__DATA__), the way canvas charts do it, so the picture reading can be scored exactly. -->
+<html><head><meta charset="utf-8"><title>__TITLE__</title>
+<style>
+  html, body { margin:0; background:#203040; color:#fff; font:13px Arial, sans-serif; overflow:hidden; }
+  #header { height:56px; display:flex; gap:24px; align-items:center; padding:0 20px; }
+  .chart-container { position:absolute; left:40px; top:80px; }
+  .chart-markup-table { position:absolute; inset:0; }
+  canvas { position:absolute; left:0; top:0; }
+  .legend { position:absolute; left:10px; top:6px; font:12px Arial, sans-serif; }
+  .legend .v { margin-left:6px; }
+</style></head>
+<body>
+<div id="header">
+  <div id="header-toolbar-symbol-search">__SYMBOL__</div>
+  <div id="header-toolbar-intervals"><button aria-checked="true">__INTERVAL__</button></div>
+</div>
+<div class="chart-container active" id="box">
+  <div class="chart-markup-table"><canvas id="c"></canvas></div>
+  <div class="legend" id="legend">
+    <div data-name="legend-series-item"><span data-name="legend-source-title">__SYMBOL__</span> · __INTERVAL__ · NSE <span id="ohlc"></span></div>
+    <div data-name="legend-source-item" id="emaRow">EMA 20 close <span class="v" id="emaVal"></span></div>
+  </div>
+</div>
+<script>
+  const D = __DATA__;
+  const T = D.theme;
+  const box = document.getElementById('box');
+  Object.assign(box.style, { width: D.w + 'px', height: D.h + 'px', background: T.bg });
+  const cv = document.getElementById('c');
+  cv.width = D.w; cv.height = D.h;
+  const g = cv.getContext('2d');
+  const PW = D.w - D.ax, PH = D.h - D.tx;
+  const f = p => (D.hi - p) / (D.hi - D.lo) * PH;
+  g.fillStyle = T.bg; g.fillRect(0, 0, D.w, D.h);
+  g.fillStyle = T.grid;
+  for (const t of D.ticks) g.fillRect(0, Math.floor(f(t.v)), PW, 1);
+  D.candles.forEach((k, i) => {
+    const x = D.x0 + i * D.pitch;
+    g.fillStyle = k.c >= k.o ? T.up : T.down;
+    const yh = Math.round(f(k.h)), yl = Math.round(f(k.l));
+    const yt = Math.round(f(Math.max(k.o, k.c))), yb = Math.round(f(Math.min(k.o, k.c)));
+    g.fillRect(x, yh, 1, Math.max(1, yl - yh));
+    g.fillRect(x - Math.floor(D.body / 2), yt, D.body, Math.max(1, yb - yt));
+  });
+  g.strokeStyle = T.ema; g.lineWidth = 2; g.beginPath();
+  D.ema.forEach((v, i) => { const x = D.x0 + i * D.pitch + 0.5; if (i) g.lineTo(x, f(v)); else g.moveTo(x, f(v)); });
+  g.stroke();
+  g.fillStyle = T.sep; g.fillRect(PW, 0, 1, D.h); g.fillRect(0, PH, D.w, 1);
+  g.font = '12px Arial'; g.textBaseline = 'middle'; g.fillStyle = T.text;
+  for (const t of D.ticks) g.fillText(t.label, PW + 8, f(t.v));
+  const last = D.candles[D.candles.length - 1];
+  const tagY = f(last.c);
+  g.fillStyle = last.c >= last.o ? T.up : T.down;
+  g.fillRect(PW + 1, Math.round(tagY - 10), D.ax - 1, 20);
+  g.fillStyle = '#ffffff'; g.fillText(D.tag, PW + 8, tagY);
+  g.fillStyle = T.text; g.textAlign = 'center';
+  D.times.forEach(t => g.fillText(t.label, t.x, PH + D.tx / 2));
+  document.getElementById('ohlc').textContent = D.legend;
+  const ev = document.getElementById('emaVal');
+  ev.textContent = D.emaLabel; ev.style.color = T.ema;
+  document.getElementById('legend').style.color = T.text;
+</script>
+</body></html>

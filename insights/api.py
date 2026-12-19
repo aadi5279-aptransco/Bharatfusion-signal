@@ -11,6 +11,9 @@ def _content_id(value):
     return isinstance(value, str) and len(value) == 64 and all(c in '0123456789abcdef' for c in value)
 
 
+PIECE=16384   # Bytes sent at a time. See tests/test_page_delivery.py for why.
+
+
 def create_app(service=None):
     from flask import Flask,request,jsonify,send_from_directory
     path=Path(__file__).resolve().parent.parent/'web'/'dist'
@@ -38,7 +41,8 @@ def create_app(service=None):
                              status='PAPER CHAMPION' if state['champion'] else 'FROZEN MODEL IN FORWARD OBSERVATION')
                 if not state['champion'] and state['latest_freeze']['code_hash']!=code_hash():
                     model['status']='MODEL VERSION CHANGED — RERUN EXPERIMENT'
-            return jsonify(**model,datasets=DatasetStore().inventory(),research_reports=WorkbenchStore().inventory())
+            from insights import pattern_policy
+            return jsonify(**model,datasets=DatasetStore().inventory(),research_reports=WorkbenchStore().inventory(),pattern_tests=pattern_policy.summary())
         except Exception:return jsonify(error='Research dataset inventory unavailable; inspect local storage'),503
 
     @app.post('/api/v1/market-insights/research/capture')
@@ -342,7 +346,7 @@ def create_app(service=None):
         # Only the CSV import needs a larger body than existing endpoints.
         if request.path not in ('/api/v1/market-insights/qglp/import','/api/v1/market-insights/fii-holdings/import','/api/v1/market-insights/scanner/metadata') and (request.content_length or 0)>16384:
             return jsonify(error='Request too large'),413
-        if request.method=='POST' and request.path.startswith(('/api/v1/market-insights/index-options/','/api/v1/market-insights/notifications/', '/api/v1/market-insights/events/','/api/v1/market-insights/qglp/','/api/v1/market-insights/fii-holdings/','/api/v1/market-insights/scanner/','/api/v1/market-insights/positional/')):
+        if request.method=='POST' and request.path.startswith(('/api/v1/market-insights/index-options/','/api/v1/market-insights/notifications/', '/api/v1/market-insights/events/','/api/v1/market-insights/qglp/','/api/v1/market-insights/fii-holdings/','/api/v1/market-insights/scanner/','/api/v1/market-insights/positional/','/api/v1/technical/paper')):
             if request.remote_addr not in ('127.0.0.1','::1'):
                 return jsonify(error='Local requests only'),403
             origin=request.headers.get('Origin')
@@ -350,7 +354,13 @@ def create_app(service=None):
                 return jsonify(error='Same-origin requests only'),403
 
     @app.get('/api/v1/market-insights/premarket-followthrough')
-    def premarket_followthrough():return jsonify(with_evidence('pre-market-live',service.premarket_followthrough.snapshot()))
+    def premarket_followthrough():
+        snap=service.premarket_followthrough.snapshot()
+        # The screen lists each saved pass by its status and setups; the per-share rows of every pass stay on the server
+        # (they made this answer about 600 KB, fetched again on every poll).
+        passes={k:dict(status=v.get('status'),signals=v.get('signals') or [],historical=v.get('historical'),updated_at=v.get('updated_at'))
+                for k,v in (snap.get('passes') or {}).items() if isinstance(v,dict)}
+        return jsonify(with_evidence('pre-market-live',dict(snap,passes=passes)))
 
     @app.get('/api/v1/market-insights/event-calendar')
     def event_calendar():return jsonify(service.event_center.snapshot())
@@ -404,9 +414,6 @@ def create_app(service=None):
             return jsonify(result)
         except (ValueError,UnicodeError,csv.Error) as exc:return jsonify(error=str(exc)),400
         except OSError:return jsonify(error='Could not save QGLP import; previous data retained'),500
-
-    @app.get('/api/v1/market-insights/europe-markets')
-    def europe_markets():return jsonify(service.europe_markets.snapshot())
 
     @app.post('/api/v1/market-insights/index-options/refresh')
     def index_refresh():
@@ -510,6 +517,10 @@ def create_app(service=None):
         response.headers['X-Content-Type-Options']='nosniff'
         response.headers['X-Frame-Options']='DENY'
         response.headers['Content-Security-Policy']="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src 'self'; base-uri 'self'; object-src 'none'"
+        if response.is_sequence and not response.direct_passthrough:      # Files are already read in small blocks.
+            body=response.get_data()
+            if len(body)>PIECE:
+                response.response=[body[i:i+PIECE] for i in range(0,len(body),PIECE)]
         return response
 
     @app.post('/api/v1/market-insights/patterns/scan')
@@ -531,6 +542,36 @@ def create_app(service=None):
     @app.get('/api/v1/health')
     def health():return jsonify(service.health())
 
+    @app.get('/api/v1/market-insights/gap-finder')
+    def gap_finder():
+        return jsonify(service.gap_finder.view(datetime.now(IST)))
+
+    @app.get('/api/v1/market-insights/triple-ema')
+    def triple_ema():
+        return jsonify(service.triple_ema.view(datetime.now(IST)))
+
+    @app.get('/api/v1/market-insights/triple-ema/chart')
+    def triple_ema_chart():
+        segment,number,name=(request.args.get(k,'') for k in ('segment','id','frame'))
+        if segment not in ('NSE_EQ','IDX_I') or not number.isascii() or not number.isdigit() or len(number)>10 or name not in ('1H','1D'):
+            return jsonify(error='Choose a share or index from the Triple EMA tables'),400
+        data=service.triple_ema.chart(segment,number,name)
+        return jsonify(data) if data else (jsonify(error='No saved candles for this chart yet'),404)
+
+    @app.get('/api/v1/market-insights/option-retest')
+    def option_retest():
+        tab=request.args.get('tab','index')
+        if tab not in ('index','stocks'):return jsonify(error='Choose index or stocks'),400
+        return jsonify(service.option_retest.view(tab,datetime.now(IST)))
+
+    @app.get('/api/v1/market-insights/option-retest/chart')
+    def option_retest_chart():
+        segment,number=(request.args.get(k,'') for k in ('segment','id'))
+        if segment not in ('NSE_EQ','IDX_I','MCX_COMM') or not number.isascii() or not number.isdigit() or len(number)>10:
+            return jsonify(error='Choose a name from the breakout and retest tables'),400
+        data=service.option_retest.chart(segment,number,datetime.now(IST))
+        return jsonify(data) if data else (jsonify(error='No candles for this chart yet'),404)
+
     @app.get('/api/v1/market-insights/<module>')
     def module(module):
         if module not in ('dashboard','pre-market','intraday','btst','btst-closing','index-options','fo-stocks','swing-trades','multibagger'):
@@ -547,6 +588,8 @@ def create_app(service=None):
                 ranked=dict(status='MODEL_EVIDENCE_UNAVAILABLE',model=None,items=[])
             items=[r for r in ranked['items'] if r.get('tab','intraday')==module]
             data=dict(data,model_opportunities=dict(ranked,items=items[:8] if module=='fo-stocks' else items))
+        if module=='btst-closing' and hasattr(service,'gap_finder'):
+            data=service.gap_finder.mark(data,datetime.now(IST))
         return jsonify(with_evidence(module,data))
 
     @app.get('/api/v1/market-insights/fii-stock-deals')
@@ -569,6 +612,223 @@ def create_app(service=None):
             return jsonify(status='UNAVAILABLE — NSE POSITION DATABASE',
                            participants={},overall_direction='UNAVAILABLE'),503
 
+    @app.get('/api/v1/market-insights/participant-trend')
+    def participant_trend():
+        try:return jsonify(service.participant_trend(datetime.now(IST)))
+        except Exception:return jsonify(status='UNAVAILABLE',rows=[],expiries=[]),503
+
+    @app.get('/api/v1/fundamentals')
+    def fundamentals_saved():
+        return jsonify(service.fundamentals.saved())
+
+    @app.get('/api/v1/fundamentals/shortlist/<style>')
+    def fundamentals_shortlist(style):
+        try:return jsonify(service.shortlists.snapshot(style))
+        except ValueError as exc:return jsonify(error=str(exc)),400
+
+    @app.get('/api/v1/fundamentals/<symbol>/versions')
+    def fundamentals_versions(symbol):
+        try:return jsonify(service.fundamentals.versions(symbol))
+        except ValueError as exc:return jsonify(error=str(exc)),400
+
+    @app.get('/api/v1/fundamentals/<symbol>/versions/<vid>')
+    def fundamentals_version(symbol,vid):
+        try:return jsonify(service.fundamentals.version(symbol,vid))
+        except ValueError as exc:return jsonify(error=str(exc)),404
+
+    @app.get('/api/v1/fundamentals/<symbol>/compare')
+    def fundamentals_compare(symbol):
+        try:return jsonify(service.fundamentals.compare(symbol,request.args.get('a'),request.args.get('b')))
+        except ValueError as exc:return jsonify(error=str(exc)),400
+
+    @app.get('/api/v1/fundamentals/<symbol>')
+    def fundamentals_report(symbol):
+        try:
+            if request.args.get('make')!='1':
+                r=service.fundamentals.report(symbol)
+                if r is not None:return jsonify(r)
+            assumptions={}
+            for key in ('growth','terminal','discount','cost_of_equity'):
+                v=request.args.get(key)
+                if v not in (None,''):
+                    x=float(v)
+                    if not -20<=x<=40:raise ValueError(f'{key} must be between -20 and 40')
+                    assumptions[key]=x
+            return jsonify(service.fundamentals.analyse(symbol,refresh=request.args.get('refresh')=='1',assumptions=assumptions or None))
+        except PermissionError as exc:return jsonify(error=str(exc)),429
+        except ValueError as exc:return jsonify(error=str(exc)),400
+        except Exception as exc:return jsonify(error=f'Report failed: {type(exc).__name__}'),503
+
+    @app.get('/api/v1/market-insights/sector-flow')
+    def sector_flow():
+        try:return jsonify(service.sector_flow.snapshot())
+        except Exception:return jsonify(error='Sector lists could not be built just now'),503
+
+    @app.get('/api/v1/technical')
+    def technical_saved():
+        return jsonify(service.technical.saved())
+
+    @app.get('/api/v1/technical/paper')
+    def technical_paper():
+        try:return jsonify(service.technical.paper.view())
+        except Exception:return jsonify(error='Paper trades could not be read just now'),503
+
+    @app.post('/api/v1/technical/paper')
+    def technical_paper_open():
+        body=request.get_json(silent=True) or {}
+        try:return jsonify(service.technical.paper_open(body.get('symbol'),body.get('style')))
+        except ValueError as exc:return jsonify(error=str(exc)),400
+        except Exception:return jsonify(error='The paper trade could not be opened just now'),503
+
+    @app.get('/api/v1/technical/paper/fno-stocks')
+    def technical_paper_fno():
+        try:return jsonify(service.technical.tickets.choices())
+        except Exception:return jsonify(error='The F&O list could not be read just now'),503
+
+    @app.get('/api/v1/technical/paper/stock')
+    def technical_paper_preview():
+        try:return jsonify(service.technical.tickets.preview(request.args.get('symbol'),request.args.get('side')))
+        except ValueError as exc:return jsonify(error=str(exc)),400
+        except Exception:return jsonify(error='Dhan could not price this option just now; try again in a moment'),503
+
+    @app.post('/api/v1/technical/paper/stock')
+    def technical_paper_stock():
+        body=request.get_json(silent=True) or {}
+        try:return jsonify(service.technical.tickets.open(body.get('symbol'),body.get('side')))
+        except ValueError as exc:return jsonify(error=str(exc)),400
+        except Exception:return jsonify(error='The paper trade could not be opened just now'),503
+
+    @app.get('/api/v1/expiry/analyse')
+    def expiry_analyse():
+        try:return jsonify(service.expiry.analyse(request.args.get('name') or 'NIFTY',request.args.get('expiry') or None,
+                                                  refresh=request.args.get('refresh')=='1'))
+        except ValueError as exc:return jsonify(error=str(exc)),400
+        except Exception:return jsonify(error='Dhan could not be read for this underlying just now; try again in a moment'),503
+
+    @app.get('/api/v1/chart-link/levels/<symbol>')
+    def chart_link_levels(symbol):
+        # Read-only, for the AI Chart Reader on this PC: Dhan candles by symbol turned into period levels. No account data.
+        if request.remote_addr not in ('127.0.0.1','::1'):return jsonify(error='Local requests only'),403
+        try:return jsonify(service.chart_link.levels(symbol,request.args.get('opening') or 15))
+        except ValueError as exc:return jsonify(error=str(exc)),400
+        except Exception:return jsonify(error='Dhan could not be read for this symbol just now; try again in a moment'),503
+
+    @app.get('/api/v1/chart-link/candles/<symbol>')
+    def chart_link_candles(symbol):
+        if request.remote_addr not in ('127.0.0.1','::1'):return jsonify(error='Local requests only'),403
+        try:return jsonify(service.chart_link.candles(symbol,request.args.get('tf') or '5m',request.args.get('count') or 300))
+        except ValueError as exc:return jsonify(error=str(exc)),400
+        except Exception:return jsonify(error='Dhan could not be read for this symbol just now; try again in a moment'),503
+
+    @app.get('/api/v1/chart-link/drawings/<symbol>')
+    def chart_link_drawings(symbol):
+        # Read-only: zones, trendlines, channels, pitchfork, Fibonacci and a guide from Dhan candles, for the AI Chart Reader.
+        if request.remote_addr not in ('127.0.0.1','::1'):return jsonify(error='Local requests only'),403
+        try:return jsonify(service.chart_link.drawings(symbol,request.args.get('tf') or '5m',request.args.get('count') or 400))
+        except ValueError as exc:return jsonify(error=str(exc)),400
+        except Exception:return jsonify(error='Dhan could not be read for this symbol just now; try again in a moment'),503
+
+    @app.get('/api/v1/combined/<symbol>')
+    def combined_view(symbol):
+        # The combined technical and fundamental assessment: the technical analysis runs if needed (10-40 s); make=1 also makes
+        # a missing fundamental report (one company page).
+        try:return jsonify(service.combined.view(symbol,make=request.args.get('make')=='1',wait=True))
+        except PermissionError as exc:return jsonify(error=str(exc)),429
+        except ValueError as exc:return jsonify(error=str(exc)),400
+        except Exception as exc:return jsonify(error=f'The combined assessment failed: {type(exc).__name__}'),503
+
+    @app.get('/api/v1/research/recent')
+    def research_recent():
+        return jsonify(service.research_desk.recent())
+
+    @app.get('/api/v1/research/<symbol>/history')
+    def research_history(symbol):
+        # The INSTITUTIONAL RESEARCH dashboard's history: fundamental versions, combined and technical journals. Read-only.
+        try:return jsonify(service.research_desk.history(symbol))
+        except ValueError as exc:return jsonify(error=str(exc)),400
+
+    @app.get('/api/v1/chart-link/company/<symbol>')
+    def chart_link_company(symbol):
+        # Read-only, for the AI Chart Reader on this PC: the saved fundamental report and today's technical analysis combined.
+        # Never reads a company page; a technical analysis not made today starts in the background and the answer says so.
+        if request.remote_addr not in ('127.0.0.1','::1'):return jsonify(error='Local requests only'),403
+        try:return jsonify(service.combined.view(symbol,make=False,wait=False))
+        except ValueError as exc:return jsonify(error=str(exc)),400
+        except Exception:return jsonify(error='The combined assessment could not be made just now; try again in a moment'),503
+
+    @app.get('/api/v1/chart-link/mtf/<symbol>')
+    def chart_link_mtf(symbol):
+        # Read-only: the chart's timeframe and the higher ones, built together, for the AI Chart Reader on this PC.
+        if request.remote_addr not in ('127.0.0.1','::1'):return jsonify(error='Local requests only'),403
+        try:return jsonify(service.chart_link.mtf(symbol,request.args.get('tf') or '5m'))
+        except ValueError as exc:return jsonify(error=str(exc)),400
+        except Exception:return jsonify(error='Dhan could not be read for this symbol just now; try again in a moment'),503
+
+    @app.get('/api/v1/expiry/summary')
+    def expiry_summary():
+        return jsonify(service.expiry.summary())
+
+    @app.get('/api/v1/expiry/stocks')
+    def expiry_stocks():
+        return jsonify(service.expiry.stocks)
+
+    @app.get('/api/v1/expiry/performance')
+    def expiry_performance():
+        return jsonify(service.expiry.performance())
+
+    @app.post('/api/v1/technical/paper/expiry')
+    def technical_paper_expiry():
+        body=request.get_json(silent=True) or {}
+        try:return jsonify(service.technical.expiry_paper(body.get('name'),body.get('expiry')))
+        except ValueError as exc:return jsonify(error=str(exc)),400
+        except Exception:return jsonify(error='The paper trade could not be opened just now'),503
+
+    @app.get('/api/v1/technical/strike-oi')
+    def technical_strike_oi():
+        try:return jsonify(service.technical.strike.analyse(request.args.get('index'),request.args.get('strike') or None,request.args.get('expiry') or None))
+        except ValueError as exc:return jsonify(error=str(exc)),400
+        except Exception:return jsonify(error='Dhan could not read this strike just now; try again in a moment'),503
+
+    @app.post('/api/v1/technical/paper/strike')
+    def technical_paper_strike():
+        body=request.get_json(silent=True) or {}
+        try:return jsonify(service.technical.strike_paper(body.get('index'),body.get('strike'),body.get('expiry')))
+        except ValueError as exc:return jsonify(error=str(exc)),400
+        except Exception:return jsonify(error='The paper trade could not be opened just now'),503
+
+    @app.post('/api/v1/technical/paper/<trade_id>/close')
+    def technical_paper_close(trade_id):
+        try:return jsonify(service.technical.paper_close(trade_id))
+        except ValueError as exc:return jsonify(error=str(exc)),400
+        except Exception:return jsonify(error='The paper trade could not be closed just now'),503
+
+    @app.get('/api/v1/technical/<symbol>')
+    def technical_report(symbol):
+        # Read-only: completed Dhan candles for one share on every timeframe. No orders are ever placed.
+        try:return jsonify(service.technical.analyse(symbol,refresh=request.args.get('refresh')=='1'))
+        except ValueError as exc:return jsonify(error=str(exc)),400
+        except Exception as exc:return jsonify(error=f'Technical analysis failed ({type(exc).__name__}); the Dhan candles may be unavailable right now.'),503
+
+    @app.post('/api/v1/fundamentals/<symbol>/ai')
+    def fundamentals_ai(symbol):
+        try:return jsonify(service.fundamentals.start_ai(symbol)),202
+        except ValueError as exc:return jsonify(error=str(exc)),400
+
+    @app.get('/api/v1/market-insights/swing-setups')
+    def swing_setups():
+        try:return jsonify(service.swing_setups())
+        except Exception:return jsonify(status='UNAVAILABLE',rows=[],note='The swing setups are unavailable.'),503
+
+    @app.get('/api/v1/market-insights/opening-top5')
+    def opening_top5():
+        try:return jsonify(service.opening_top5())
+        except Exception:return jsonify(note='The 09:40 list is unavailable.'),503
+
+    @app.get('/api/v1/market-insights/smart-money/<name>')
+    def smart_money(name):
+        if name not in ('intraday','fno','swing','positional','multibagger'):return jsonify(error='Unknown tab'),404
+        return jsonify(service.smart_money_tab(name))
+
     @app.post('/api/v1/market-insights/participant-positioning/refresh')
     def participant_refresh():
         result=service.request_participant_refresh(datetime.now(IST))
@@ -590,9 +850,33 @@ def create_app(service=None):
         expiry=request.args.get('expiry')
         if not symbol:return jsonify(status='SEARCH',note='Enter a Dhan mapped stock or index symbol',disclaimer=DISCLAIMER)
         if len(symbol)>64:return jsonify(error='Invalid symbol'),400
-        try:return jsonify(with_evidence('analyse',service.analyse(symbol,datetime.now(IST),expiry)))
+        # The page's silent one-minute refresh redraws the analysis without adding track-record entries.
+        quiet=dict(record=False) if request.args.get('refresh')=='1' else {}
+        try:return jsonify(with_evidence('analyse',service.analyse(symbol,datetime.now(IST),expiry,**quiet)))
         except ValueError as exc:return jsonify(status='UNAVAILABLE',error=str(exc),disclaimer=DISCLAIMER),400
         except Exception:return jsonify(status='UNAVAILABLE',error='Licensed Dhan data/entitlement unavailable; no trade inferred',disclaimer=DISCLAIMER),503
+
+    @app.get('/api/v1/market-insights/analyse/chart')
+    def analyse_chart():
+        symbol=(request.args.get('symbol') or '').strip()
+        tf=request.args.get('tf') or '5m'
+        if not 0<len(symbol)<=64:return jsonify(error='Invalid symbol'),400
+        from insights.analyse_workflow import FRAMES
+        if tf not in FRAMES:return jsonify(error='Choose one of '+', '.join(FRAMES)),400
+        # The chart asks again every few seconds, so missing candles are a state of the chart, not a server error.
+        try:return jsonify(service.analyse_chart(symbol,tf,datetime.now(IST)))
+        except ValueError as exc:return jsonify(status='UNAVAILABLE',symbol=symbol,timeframe=tf,error=str(exc)[:200])
+        except Exception:return jsonify(status='UNAVAILABLE',symbol=symbol,timeframe=tf,error='Candles are not available from Dhan right now')
+
+    @app.get('/api/v1/market-insights/analyse/renko')
+    def analyse_renko():
+        symbol=(request.args.get('symbol') or '').strip()
+        if not 0<len(symbol)<=64:return jsonify(error='Invalid symbol'),400
+        try:
+            box=request.args.get('box') or None
+            return jsonify(service.analyse_renko(symbol,datetime.now(IST),request.args.get('expiry') or None,box))
+        except ValueError as exc:return jsonify(error=str(exc)),400
+        except Exception:return jsonify(error='One-minute candles are not available from Dhan right now'),503
 
     @app.post('/api/v1/market-insights/dashboard/refresh')
     def refresh_dashboard():

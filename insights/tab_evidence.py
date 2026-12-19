@@ -5,7 +5,9 @@ from math import isfinite
 import pandas as pd
 
 from insights.config import IST
-from insights.pattern_engine import evidence, load_config
+from insights.ai_dashboard import traps
+from insights.pattern_engine import bars_from_frame, evidence, load_config
+from insights import pattern_policy
 
 
 def number(value):
@@ -22,13 +24,18 @@ def as_date_set(calendar):
     return None if calendar is None else {date.fromisoformat(d) if isinstance(d, str) else d for d in calendar}
 
 
-def chart(frame, timeframe, item, now, calendar):
+def chart(frame, timeframe, item, now, calendar, layered=True):
     """Use the actual fetched chart. A scan never downloads candles from a rendering path."""
     if frame is None:
         return {'timeframe': timeframe, 'status': 'Chart unavailable', 'patterns': [], 'asof': None}
     result = evidence(frame, timeframe, now, as_date_set(calendar), tick_size=number(item.get('tick_size')),
-                      config=load_config())
-    return {k: result.get(k) for k in ('timeframe', 'status', 'reason', 'asof', 'bars', 'patterns')}
+                      config=load_config(), continuous=item.get('instrument') not in ('OPTIDX', 'OPTSTK'))
+    out = {k: result.get(k) for k in ('timeframe', 'status', 'reason', 'asof', 'bars', 'patterns', 'price_break')}
+    if layered and result.get('asof'):
+        # An extra layer beside the strategy. It never feeds back into a rule, a score or a level.
+        bars = bars_from_frame(frame, timeframe, now, as_date_set(calendar), item.get('instrument') not in ('OPTIDX', 'OPTSTK'))
+        out['layers'] = traps.layer(bars[-320:], timeframe)
+    return out
 
 
 def identity(item):
@@ -138,11 +145,11 @@ def card(row, tab, now, state, *, status=None, blockers=()):
     return dict(symbol=row.get('symbol') or row.get('underlying'), instrument=row.get('chart_instrument'),
                 strategy=row.get('strategy') or row.get('setup') or 'Chart research', direction=direction,
                 timeframe=' / '.join(all_frames) or row.get('timeframe'), pattern=evidence['pattern'] if evidence else None,
-                patterns=[p['pattern'] for p in compatible], geometry=('Confirmed' if evidence['geometry_confirmed'] else 'Forming') if evidence else 'No matching chart pattern',
+                patterns=[p['pattern'] for p in compatible], tested=evidence.get('tested') if evidence else None, geometry=('Confirmed' if evidence['geometry_confirmed'] else 'Forming') if evidence else 'No matching chart pattern',
                 rule_score=score, ai=asset_model(row,tab,now,state), levels=None if blockers else levels(row),
                 known_at=max((c['asof'] for c in charts if c.get('asof')),default=row.get('signal_at') or row.get('asof')),
                 reasons=list(dict.fromkeys(reasons)), state=status or ('Watch' if blockers else row.get('status','Rule research')),
-                source_tab=tab, holding=row.get('exit_rule') or row.get('trail_rule'), risk=row.get('risk_context'))
+                layers=traps.notes(charts, chart_side), source_tab=tab, holding=row.get('exit_rule') or row.get('trail_rule'), risk=row.get('risk_context'))
 
 
 def square_off(now):
@@ -218,8 +225,11 @@ def pattern_plan(p,item,frame,now,*,vwap_filter=False):
     tick=number(item.get('tick_size'))
     if not tick or tick<=0 or p['direction'] not in ('BUY','SELL') or not p['geometry_confirmed'] or frame is None:
         return None
+    if not pattern_policy.enabled(p):  # Shown on the chart, but its past trades do not justify an entry.
+        return None
     closed=frame.loc[frame.index <= pd.Timestamp(p['time'])]
-    if len(closed)<21:return None
+    # Entry, stop and ATR must come from the detected candle, not an earlier one.
+    if len(closed)<21 or closed.index[-1]!=pd.Timestamp(p['time']):return None
     sign=1 if p['direction']=='BUY' else -1
     from patterns.math import rounded
     close=closed.close
