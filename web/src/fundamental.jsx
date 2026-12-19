@@ -9,13 +9,58 @@ const WORD={BUY:'Buy',SELL:'Sell',HOLD:'Hold'};
 
 async function get(url,options){const r=await fetch(url,{cache:'no-store',...options});const d=await r.json();if(!r.ok)throw Error(d.error||'Request failed');return d;}
 
-function Block({b}){
+const TYPE={actual:'actual (published or traded)',calculated:'calculated from actual figures',estimated:'estimated by the valuation model',
+  assumption:'assumption set by the app',rule:'rule of the app'};
+
+// Small numbered links to the figures a sentence uses; hover shows where each comes from, a click goes to its row in
+// "Figures and Sources".
+function Refs({keys,figs}){
+  if(!keys?.length||!figs) return null;
+  const shown=keys.map(k=>figs.index[k]).filter(Boolean);
+  if(!shown.length) return null;
+  return <sup className="fa-refs">{shown.map((f,i)=><React.Fragment key={f.key}>{i>0&&','}<a href={'#fig-'+f.n}
+    title={`${f.label}: ${f.value??'—'} ${f.unit||''}\n${f.period}\n${TYPE[f.type]||f.type} · ${f.source}${f.retrieved?' · retrieved '+f.retrieved:''}`}>{f.n}</a></React.Fragment>)}</sup>;
+}
+
+function Block({b,figs,appendix}){
   if(b.h) return <h3>{b.h}</h3>;
-  if(b.p) return <p>{b.p}</p>;
-  if(b.ul) return <ul>{b.ul.map((x,i)=><li key={i}>{x}</li>)}</ul>;
+  if(b.p&&b.quote) return <blockquote className="fa-quote">{b.p} <span className="small muted">— company page, quoted as written</span><Refs keys={b.refs} figs={figs}/></blockquote>;
+  if(b.p) return <p>{b.p}<Refs keys={b.refs} figs={figs}/></p>;
+  if(b.ul) return <ul>{b.ul.map((x,i)=><li key={i}>{x}<Refs keys={(b.refs_each||[])[i]} figs={figs}/></li>)}</ul>;
   if(b.table) return <div className="tablewrap"><table><thead><tr>{b.table.head.map(h=><th key={h}>{h}</th>)}</tr></thead>
-    <tbody>{b.table.rows.map((r,i)=><tr key={i}>{r.map((c,k)=><td key={k}>{c}</td>)}</tr>)}</tbody></table></div>;
+    <tbody>{b.table.rows.map((r,i)=><tr key={i} id={appendix?'fig-'+r[0]:undefined}>{r.map((c,k)=><td key={k}>{c}</td>)}</tr>)}</tbody></table>
+    {(b.sources||[]).length>0&&<p className="small muted fa-sources">{b.sources.map((s,i)=><span key={i}>{i>0&&' · '}<b>{s.columns.join(', ')}</b>: {s.source}; {s.period}; {s.type}{s.retrieved?'; retrieved '+s.retrieved:''}</span>)}</p>}
+    </div>;
   return null;
+}
+
+function figureIndex(r){
+  const index={};
+  (r.figures||[]).forEach((f,i)=>{index[f.key]={...f,n:i+1};});
+  return {index};
+}
+
+function Versions({r,onOpen}){
+  const [list,setList]=useState(null),[diff,setDiff]=useState(null),[err,setErr]=useState('');
+  useEffect(()=>{get(ROOT+'/'+r.symbol+'/versions').then(setList).catch(x=>setErr(x.message));},[r.symbol,r.version]);
+  const vs=list?.versions||[];
+  if(err) return <p className="small muted">{err}</p>;
+  if(vs.length<2) return <p className="small muted">This is the only saved version of {r.symbol}'s report. Every new report is kept; once there are two, they can be compared here.</p>;
+  const compare=async id=>{try{setDiff(await get(`${ROOT}/${r.symbol}/compare?a=${id}&b=${r.version||vs[0].id}`));}catch(x){setErr(x.message);}};
+  const fmt=(v,u)=>v===null||v===undefined?'—':typeof v==='number'?v.toLocaleString('en-IN',{maximumFractionDigits:2})+(u&&u!=='₹'?' '+u:''):String(v);
+  return <section className="section" aria-label="Report versions">
+    <h3>Versions of this report ({vs.length})</h3>
+    <div className="tablewrap"><table><thead><tr>{['Made','Price','Rating','Quality','Fair value','Gap','Figures',''].map(h=><th key={h}>{h}</th>)}</tr></thead>
+      <tbody>{vs.map(v=><tr key={v.id}><td>{when(v.built)}{v.id===r.version?' (shown)':''}</td><td>{money(v.price)}</td><td><span className={'fa-rating '+v.rating}>{WORD[v.rating]}</span></td>
+        <td>{v.quality??'—'}</td><td>{money(v.intrinsic)}</td><td>{pct(v.upside)}</td><td>{v.figures}</td>
+        <td>{v.id!==r.version&&<><button type="button" className="triple-more" onClick={()=>onOpen(v.id)}>Open</button> <button type="button" className="triple-more" onClick={()=>compare(v.id)}>What changed since</button></>}</td></tr>)}</tbody></table></div>
+    {diff&&<>
+      <p className="small">From {when(diff.a.built)} to {when(diff.b.built)}: {diff.headline.length} headline change(s), {diff.figures.length} figure(s) changed.</p>
+      {diff.headline.length>0&&<ul>{diff.headline.map(h=><li key={h.key}>{h.label}: {fmt(h.before)} → {fmt(h.after)}</li>)}</ul>}
+      {diff.figures.length>0&&<div className="tablewrap"><table><thead><tr>{['Figure','Before','After','Change','Type','Period now'].map(h=><th key={h}>{h}</th>)}</tr></thead>
+        <tbody>{diff.figures.map(f=><tr key={f.key}><td>{f.label}</td><td>{fmt(f.before,f.unit)}</td><td>{fmt(f.after,f.unit)}</td><td>{f.change===null?'—':(f.change>0?'+':'')+f.change}</td><td>{f.type}</td><td>{f.period_after}</td></tr>)}</tbody></table></div>}
+      <p className="small muted">{diff.note}</p></>}
+  </section>;
 }
 
 function Markdown({text}){
@@ -32,8 +77,9 @@ function Markdown({text}){
     return <p key={i}>{t.replace(/\*\*/g,'')}</p>;})}</div>;
 }
 
-function Report({r,onAi,aiBusy}){
+function Report({r,onAi,aiBusy,onOpen}){
   const ai=r.ai, st=r.ai_state||{};
+  const figs=figureIndex(r);
   return <article className="fa-report" aria-label={'Fundamental Analysis of '+r.name}>
     <h2>Fundamental Analysis of {r.name} <span className="small muted">(NSE: {r.symbol})</span></h2>
     <p className="small muted">Report of {r.asof} · price {money(r.price)} · statements: <a href={r.source} target="_blank" rel="noreferrer">public company page</a> · prices: Dhan daily candles · made {when(r.built)}</p>
@@ -44,7 +90,9 @@ function Report({r,onAi,aiBusy}){
       <div className="tile"><div className="kicker">NEXT YEAR (MODEL)</div><div className="tile-value">{pct(r.expected_return)}</div><div className="small muted">growth + dividend + a third of the gap to fair value</div></div>
     </div>
     <Scorecard sc={r.scorecard}/>
-    {(r.sections||[]).map(s=><section key={s.title} className="section"><h2>{s.title}</h2>{s.blocks.map((b,i)=><Block key={i} b={b}/>)}</section>)}
+    {(r.figures||[]).length>0&&<p className="small muted">Every figure has a small number: hover it for its source, period and type, or click it for its row in "Figures and Sources" at the end.</p>}
+    {(r.sections||[]).map(s=><section key={s.title} className="section"><h2>{s.title}</h2>{s.blocks.map((b,i)=><Block key={i} b={b} figs={figs} appendix={s.title==='Figures and Sources'}/>)}</section>)}
+    <Versions r={r} onOpen={onOpen}/>
     {(r.notes||[]).length>0&&<p className="small muted">Notes: {r.notes.join(' ')}</p>}
     <section className="section" aria-label="AI analyst write-up">
       <h2>AI analyst write-up (economy, sector, management, analyst ratings)</h2>
@@ -93,7 +141,7 @@ export default function FundamentalAnalysis(){
       {r&&<button type="button" className="theme-btn" onClick={()=>window.dispatchEvent(new CustomEvent('open-tab',{detail:{tab:'Technical Analysis',symbol:r.symbol}}))}>Technical analysis of {r.symbol} →</button>}
     </form>
     {error&&<p className="notice warning" role="alert">{error}</p>}
-    {r&&<Report r={r} onAi={onAi} aiBusy={aiBusy}/>}
+    {r&&<Report r={r} onAi={onAi} aiBusy={aiBusy} onOpen={async id=>{try{setR(await get(`${ROOT}/${r.symbol}/versions/${id}`));}catch(x){setError(x.message);}}}/>}
     {saved?.rows?.length>0&&<section className="section" aria-label="Saved reports">
       <h3>Saved reports · rating against what the price did</h3>
       <div className="tablewrap"><table><thead><tr>{['Company','Report date','Price then','Rating','Industry','Quality','Fair value','Model return','Price since'].map(h=><th key={h}>{h}</th>)}</tr></thead>

@@ -333,49 +333,60 @@ def expected_return(val):
     return round(clamp(val['growth']+(val.get('dividend_yield') or 0)+val['upside']/3, -40, 60), 1)
 
 
+class Said(list):
+    """Sentences, each with the figures it uses (keys of insights/fundamentals/provenance.Ledger) in .refs."""
+    def __init__(self):
+        super().__init__()
+        self.refs = []
+
+    def add(self, text, *refs):
+        self.append(text)
+        self.refs.append(list(refs))
+
+
 def risks(m, sh, val, rk, peers_pe):
-    risk, strong = [], []
+    risk, strong = Said(), Said()
     de, ic, cc = m.get('debt_equity'), m.get('interest_cover'), m.get('cash_conversion')
     if not m.get('financial'):
         if _f(de) and de > 1:
-            risk.append(f'High debt: debt is {de:.2f} times equity.')
+            risk.add(f'High debt: debt is {de:.2f} times equity.', 'm:debt_equity')
         if _f(ic) and ic < 3:
-            risk.append(f'Weak interest cover: profit before interest covers interest only {ic:.1f} times.')
+            risk.add(f'Weak interest cover: profit before interest covers interest only {ic:.1f} times.', 'm:interest_cover')
         if _f(cc) and cc < .7:
-            risk.append(f'Profits are not turning into cash: operating cash flow was {cc:.2f} times net profit over 5 years.')
+            risk.add(f'Profits are not turning into cash: operating cash flow was {cc:.2f} times net profit over 5 years.', 'm:cash_conversion')
         if _f(de) and de < .1:
-            strong.append('Almost no debt, so higher interest rates barely touch it.')
+            strong.add('Almost no debt, so higher interest rates barely touch it.', 'm:debt_equity')
         if _f(ic) and ic > 10:
-            strong.append(f'Interest is covered {ic:.0f} times.')
+            strong.add(f'Interest is covered {ic:.0f} times.', 'm:interest_cover')
         if _f(cc) and cc >= .9:
-            strong.append(f'Profits convert to cash ({cc:.2f} times net profit over 5 years).')
+            strong.add(f'Profits convert to cash ({cc:.2f} times net profit over 5 years).', 'm:cash_conversion')
     dd, dd0 = m.get('debtor_days'), m.get('debtor_days_3y_ago')
     if _f(dd) and _f(dd0) and dd0 > 0 and dd > 1.2*dd0:
-        risk.append(f'Customers pay more slowly: debtor days rose from {dd0:.0f} to {dd:.0f} in 3 years.')
+        risk.add(f'Customers pay more slowly: debtor days rose from {dd0:.0f} to {dd:.0f} in 3 years.', 'm:debtor_days_3y_ago', 'm:debtor_days')
     o, o0 = m.get('opm'), m.get('opm_3y_ago')
     if not m.get('financial') and _f(o) and _f(o0) and o < o0-3:
-        risk.append(f'Margins are shrinking: operating margin fell from {o0:.0f}% to {o:.0f}% in 3 years.')
+        risk.add(f'Margins are shrinking: operating margin fell from {o0:.0f}% to {o:.0f}% in 3 years.', 'm:opm_3y_ago', 'm:opm')
     if _f(m.get('profit_cagr3')) and m['profit_cagr3'] < 0:
-        risk.append(f'Profit has fallen {m["profit_cagr3"]:.1f}% a year over 3 years.')
+        risk.add(f'Profit has fallen {m["profit_cagr3"]:.1f}% a year over 3 years.', 'm:profit_cagr3')
     if _f(m.get('roce_avg5')) and m['roce_avg5'] >= 20:
-        strong.append(f'High return on capital: ROCE averaged {m["roce_avg5"]:.0f}% over 5 years, a sign of a durable advantage.')
+        strong.add(f'High return on capital: ROCE averaged {m["roce_avg5"]:.0f}% over 5 years, a sign of a durable advantage.', 'm:roce_avg5')
     pe = val.get('pe')
     if _f(pe) and _f(peers_pe) and pe > 1.5*peers_pe:
-        risk.append(f'Valuation risk: P/E {pe:.1f} is well above the peers\' median {peers_pe:.1f}; disappointment would hurt the price.')
+        risk.add(f'Valuation risk: P/E {pe:.1f} is well above the peers\' median {peers_pe:.1f}; disappointment would hurt the price.', 'v:pe', 'v:peer_pe')
     for key, who in (('promoters', 'Promoters'), ('fii', 'Foreign institutions')):
         ch = sh.get(key+'_change4q')
         if _f(ch) and ch <= -2:
-            risk.append(f'{who} cut their holding by {abs(ch):.1f} points in a year.')
+            risk.add(f'{who} cut their holding by {abs(ch):.1f} points in a year.', f'sh:{key}_change4q')
         elif _f(ch) and ch >= 2:
-            strong.append(f'{who} raised their holding by {ch:.1f} points in a year.')
+            strong.add(f'{who} raised their holding by {ch:.1f} points in a year.', f'sh:{key}_change4q')
     if _f(sh.get('dii_change4q')) and sh['dii_change4q'] >= 2:
-        strong.append(f'Domestic institutions raised their holding by {sh["dii_change4q"]:.1f} points in a year.')
+        strong.add(f'Domestic institutions raised their holding by {sh["dii_change4q"]:.1f} points in a year.', 'sh:dii_change4q')
     if _f(rk.get('beta')) and rk['beta'] > 1.3:
-        risk.append(f'Moves more than the market: beta {rk["beta"]:.2f} against the NIFTY 50.')
+        risk.add(f'Moves more than the market: beta {rk["beta"]:.2f} against the NIFTY 50.', 'rk:beta')
     if _f(rk.get('max_drawdown')) and rk['max_drawdown'] < -50:
-        risk.append(f'Deep falls before: the price fell {abs(rk["max_drawdown"]):.0f}% from a peak within 5 years.')
+        risk.add(f'Deep falls before: the price fell {abs(rk["max_drawdown"]):.0f}% from a peak within 5 years.', 'rk:max_drawdown')
     if _f(rk.get('close')) and _f(rk.get('dma200')) and rk['close'] < rk['dma200']:
-        risk.append('The price is below its 200-day average: the market trend in the share is down for now.')
+        risk.add('The price is below its 200-day average: the market trend in the share is down for now.', 'rk:close', 'rk:dma200')
     return risk, strong
 
 
@@ -393,6 +404,7 @@ def report(st, prices, assumptions=None, now=None):
     rating, why = company_rating(val, q)
     exp = expected_return(val) if val.get('methods') else None
     risk, strong = risks(m, sh, val, rk, val.get('peer_pe'))
+    mon = monitoring(m, val, sh, rk)
     mine = next((p for p in st.get('peers') or [] if p.get('symbol') == st['symbol']), None)
     group = [p for p in st.get('peers') or [] if _f(p.get('sales_q'))]
     sales_qs, profit_qs = quarterly(st.get('quarters', {}), 'Sales', 'Revenue'), quarterly(st.get('quarters', {}), 'Net Profit')
@@ -409,23 +421,29 @@ def report(st, prices, assumptions=None, now=None):
                 expected_return=exp, risks=risk, strengths=strong, peers=peers[:10], peer_share=share, rank=bigger+1,
                 returns=prices.get('returns'), risk_stats=rk, notes=(prices.get('notes') or [])+val.get('notes', []),
                 growth_published=st.get('growth'), self_row=mine, quarter=dict(sales=yoy(sales_qs), profit=yoy(profit_qs)), asof=str(now.date()) if now else None,
-                monitoring=monitoring(m, val, sh, rk))
+                monitoring=mon, monitoring_refs=mon.refs, risk_refs=risk.refs, strength_refs=strong.refs,
+                columns=dict(quarters=st.get('quarters', {}).get('columns') or [], shareholding=(st.get('shareholding') or {}).get('columns') or []),
+                retrieved=st.get('retrieved'))
 
 
 def monitoring(m, val, sh, rk):
-    out = ['Re-run this report after every quarterly result (the page updates within days of the filing) and when the price moves 10%.']
+    out = Said()
+    out.add('Re-run this report after every quarterly result (the page updates within days of the filing) and when the price moves 10%.',
+            'rule:rerun_move')
     iv = val.get('intrinsic')
     if _f(iv):
-        out.append(f'Buy zone: below {rupees(iv/1.15)} (15% under the fair value {rupees(iv)}). Over-valued above {rupees(iv*1.2)}: the rating turns SELL there.')
+        out.add(f'Buy zone: below {rupees(iv/1.15)} (15% under the fair value {rupees(iv)}). Over-valued above {rupees(iv*1.2)}: the rating turns SELL there.',
+                'v:buy_below', 'rule:buy_margin', 'v:intrinsic', 'v:sell_above')
     if _f(m.get('opm')):
-        out.append(f'Margin: operating margin {m["opm"]:.0f}% now; a fall of 3 points or more is a warning.')
+        out.add(f'Margin: operating margin {m["opm"]:.0f}% now; a fall of 3 points or more is a warning.', 'm:opm', 'rule:margin_warning')
     if _f(val.get('implied_growth')):
-        out.append(f'Growth the price assumes: {val["implied_growth"]:.1f}% a year of free-cash-flow growth for 5 years; '
-                   f'compare each year\'s actual growth with it.')
+        out.add(f'Growth the price assumes: {val["implied_growth"]:.1f}% a year of free-cash-flow growth for 5 years; '
+                f'compare each year\'s actual growth with it.', 'v:implied_growth')
     if _f(sh.get('fii')):
-        out.append(f'Ownership: foreign institutions {sh["fii"]:.1f}%, domestic {sh.get("dii") or 0:.1f}%, promoters {sh.get("promoters") or 0:.1f}% '
-                   f'({sh.get("quarter")}); a 2-point fall in a year is a warning.')
+        out.add(f'Ownership: foreign institutions {sh["fii"]:.1f}%, domestic {sh.get("dii") or 0:.1f}%, promoters {sh.get("promoters") or 0:.1f}% '
+                f'({sh.get("quarter")}); a 2-point fall in a year is a warning.', 'sh:fii', 'sh:dii', 'sh:promoters', 'rule:holding_warning')
     if _f(rk.get('dma200')):
-        out.append(f'Trend: 200-day average {rupees(rk["dma200"])}; a close below it means the market is not yet agreeing with the value case.')
-    out.append('The saved report keeps its date, price and rating, so the rating can be checked against what the price did.')
+        out.add(f'Trend: 200-day average {rupees(rk["dma200"])}; a close below it means the market is not yet agreeing with the value case.',
+                'rk:dma200')
+    out.add('The saved report keeps its date, price and rating, so the rating can be checked against what the price did.')
     return out

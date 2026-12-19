@@ -1,65 +1,93 @@
-"""The report in the user's format: title, Introduction, Steps 1-6, Conclusion, Monitoring and Review.
+"""The report in the user's format: title, Introduction, Steps 1-6, Conclusion, Monitoring and Review, Figures and Sources.
 
 Each section is a list of blocks: {'h': subheading}, {'p': text}, {'ul': [items]} or {'table': {'head': [...], 'rows': [[...]]}}.
+Every number in the text comes through the figure ledger (insights/fundamentals/provenance.py): each text block carries
+'refs', the figures it uses, and lists carry 'refs_each', one list per item. Tables carry 'sources': where each column
+comes from. The last section lists every figure with its source, period, retrieval date and type.
 Sections that need current news (economy, regulation, management, analyst ratings) say what the numbers show and leave
 the rest to the AI write-up, which is clearly marked; nothing is invented here.
 """
 from __future__ import annotations
 
-from statistics import median
-
 from insights.fundamentals.analysis import _f, num, pct, rupees
+from insights.fundamentals.provenance import APP_RULES, CALC, DHAN, MODEL, Ledger
 
 NEWS = 'Current economic data, policy and news are not held by the app: use "Write the AI analyst report" for this part (it searches the web and cites its sources).'
 WORD = {'BUY': 'Buy', 'SELL': 'Sell', 'HOLD': 'Hold'}
 
 
-def _ret(x):
-    if not x or not _f(x.get('total')):
-        return 'not enough history'
-    return f"{pct(x['total'])} (CAGR: {pct(x['cagr'])})"
-
-
-def _med(peers, key):
-    v = [p[key] for p in peers if _f(p.get(key))]
-    return median(v) if v else None
-
-
-def build(r):
+def build(r, ledger=None):
+    L = ledger or Ledger(r)
     m, v, sh, rk, peers = r['metrics'], r['valuation'], r['shareholding'], r.get('risk_stats') or {}, r.get('peers') or []
-    ret = r.get('returns') or {}
     name = r.get('name') or r['symbol']
+    page = L.page
+
+    def P(text):
+        return {'p': text, 'refs': L.take()}
+
+    def UL(items):
+        """items: (text, refs) pairs built one at a time, or plain text (then the refs noted so far go with it)."""
+        out, refs = [], []
+        for it in items:
+            if isinstance(it, tuple):
+                out.append(it[0])
+                refs.append(it[1])
+            else:
+                out.append(it)
+                refs.append(L.take())
+        return {'ul': out, 'refs_each': refs, 'refs': sorted({k for x in refs for k in x}, key=lambda k: L.number(k) if k in L.order else 0)}
+
+    def item(text):
+        return (text, L.take())
+
+    def ret(y, who):
+        if not _f(L.get(f'ret:{y}:{who}:total')['value']):
+            L.cur.append(f'ret:{y}:{who}:total')
+            return 'not enough history'
+        return f"{L.n(f'ret:{y}:{who}:total', 'pct')} (CAGR: {L.n(f'ret:{y}:{who}:cagr', 'pct')})"
+
+    def signed(key):
+        x = L.value(key)
+        return ('+' if (x or 0) >= 0 else '') + L.n(key)
+
     out = []
     first = '. '.join((r.get('about') or '').split('. ')[:3]).strip()
-    size = f"₹{r['top']['Market Cap']:,.0f} crore" if _f(r['top'].get('Market Cap')) else 'unknown'
-    intro = [{'p': (first+('.' if first and not first.endswith('.') else '')+' ') +
-              f"{name} is in {r.get('sector') or 'its sector'} ({r.get('industry') or r.get('peer_group') or 'industry not published'}). "
-              f"By market value ({size}) it ranks #{r['rank']} of {len(peers)+1} listed peers"
-              + (f", with {r['peer_share']}% of the peer group's latest-quarter sales." if _f(r.get('peer_share')) else '.')}]
+    size = f"₹{L.n('top:Market Cap', 'num', 0)} crore" if _f(r['top'].get('Market Cap')) else 'unknown'
+    share = L.value('r:peer_share')
+    intro = ([{'p': first+('.' if not first.endswith('.') else ''), 'quote': True, 'refs': L.refer('text:about')}] if first else []) + [
+             P(f"{name} is in {r.get('sector') or 'its sector'} ({r.get('industry') or r.get('peer_group') or 'industry not published'}). "
+               f"By market value ({size}) it ranks #{L.n('r:rank', 'int')} of {L.n('r:peer_count', 'int')} listed peers"
+               + (f", with {L.n('r:peer_share')}% of the peer group's latest-quarter sales." if _f(share) else '.'))]
     for y in (1, 2, 5):
-        row = ret.get(y) or ret.get(str(y)) or {}
-        ind = row.get('industry') or {}
+        ind = ((r.get('returns') or {}).get(y) or (r.get('returns') or {}).get(str(y)) or {}).get('industry') or {}
         intro.append({'h': f'{y}-Year Return:'})
-        intro.append({'ul': [f"Company: {_ret(row.get('company'))}",
-                             f"Industry: {_ret(ind)}" + (f" — average of {ind['peers']} listed peers" if ind.get('peers') else ''),
-                             f"Nifty Index: {_ret(row.get('nifty'))}"]})
+        intro.append(UL([item(f"Company: {ret(y, 'company')}"),
+                         item(f"Industry: {ret(y, 'industry')}" + (f" — average of the listed peers" if ind.get('peers') else '')),
+                         item(f"Nifty Index: {ret(y, 'nifty')}")]))
+    L.refer('ret:1:industry:total', 'ret:1:nifty:total', 'peers:med:profit_q_growth', 'peers:med:sales_q_growth')
+    ind_refs = ['ret:1:industry:total', 'ret:1:nifty:total', 'peers:med:profit_q_growth', 'peers:med:sales_q_growth']
+    rate_refs = L.refer('v:upside', 'r:quality', 'rule:buy_margin', 'rule:buy_quality', 'rule:sell_margin', 'rule:sell_quality')
+    exp_text = (f" Model estimate of the next year's return: {L.n('r:expected_return', 'pct')} (growth + dividend + a third of the gap to fair value)."
+                if _f(r.get('expected_return')) else '')
+    exp_refs = L.take()
     intro.append({'ul': [f"Industry Trend: {WORD[r['industry_rating']]} — " + ('; '.join(r['industry_why']) or 'not enough peer data') + '.',
-                         f"Company: {WORD[r['rating']]} — {r['rating_why']}" +
-                         (f" Model estimate of the next year's return: {pct(r['expected_return'])} (growth + dividend + a third of the gap to fair value)." if _f(r.get('expected_return')) else '')]})
+                         f"Company: {WORD[r['rating']]} — {r['rating_why']}" + exp_text],
+                  'refs_each': [ind_refs, rate_refs + exp_refs], 'refs': ind_refs + rate_refs + exp_refs, 'prebuilt': True})
     out.append(dict(title='Introduction', blocks=intro))
 
-    n1 = (ret.get(1) or ret.get('1') or {}).get('nifty', {}).get('total')
+    fii = _f(sh.get('fii'))
+    dii = _f(sh.get('dii'))
+    n1 = L.get('ret:1:nifty:total')['value']
     eco = [{'h': 'Global Economic Indicators'},
-           {'p': (f"Foreign institutions hold {sh['fii']:.1f}% of {name} ({'+' if (sh.get('fii_change4q') or 0) >= 0 else ''}{sh.get('fii_change4q') or 0:.1f} points in a year): "
-                  "their flows follow global interest rates and the dollar, so a global risk-off phase would show here first. " if _f(sh.get('fii')) else '') + NEWS},
+           P((f"Foreign institutions hold {L.n('sh:fii')}% of {name} ({signed('sh:fii_change4q')} points in a year): "
+              "their flows follow global interest rates and the dollar, so a global risk-off phase would show here first. " if fii else '') + NEWS),
            {'h': 'Indian Economic Indicators'},
-           {'p': (f"The NIFTY 50 returned {pct(n1)} over the last year. " if _f(n1) else '') +
-                 (f"Domestic institutions hold {sh['dii']:.1f}% ({'+' if (sh.get('dii_change4q') or 0) >= 0 else ''}{sh.get('dii_change4q') or 0:.1f} points in a year), a read on Indian savings flowing into the sector. " if _f(sh.get('dii')) else '') + NEWS}]
+           P((f"The NIFTY 50 returned {L.n('ret:1:nifty:total', 'pct')} over the last year. " if _f(n1) else '') +
+             (f"Domestic institutions hold {L.n('sh:dii')}% ({signed('sh:dii_change4q')} points in a year), a read on Indian savings flowing into the sector. " if dii else '') + NEWS)]
     out.append(dict(title='Step 1: Global and National Economic Analysis', blocks=eco))
 
-    sg, pg = _med(peers, 'sales_q_growth'), _med(peers, 'profit_q_growth')
-    i1 = (ret.get(1) or ret.get('1') or {}).get('industry', {}).get('total')
-    i5 = (ret.get(5) or ret.get('5') or {}).get('industry', {}).get('cagr')
+    sg, pg = L.get('peers:med:sales_q_growth')['value'], L.get('peers:med:profit_q_growth')['value']
+    i5 = L.get('ret:5:industry:cagr')['value']
     head = ['Company', 'Market value (₹ Cr)', 'P/E', 'ROCE %', 'Quarter sales (₹ Cr)', 'Sales growth % (YoY)', 'Profit growth % (YoY)']
     me = dict(r.get('self_row') or {})
     for key, q in (('sales_q_growth', 'sales'), ('profit_q_growth', 'profit')):
@@ -69,73 +97,120 @@ def build(r):
              num(me.get('sales_q_growth'), 0), num(me.get('profit_q_growth'), 0)]]
     rows += [[p.get('name') or p.get('symbol'), num(p.get('mcap'), 0), num(p.get('pe')), num(p.get('roce')), num(p.get('sales_q'), 0),
               num(p.get('sales_q_growth'), 0), num(p.get('profit_q_growth'), 0)] for p in peers]
+    peer_src = dict(columns=head[1:], source=f"Company page, peers table ({page['url']})", period='latest quarter as published',
+                    type='actual', retrieved=page['retrieved'])
+    roce, roce_med = L.get('top:ROCE')['value'], L.get('peers:med:roce')['value']
     ind = [{'h': 'Sector Overview'},
-           {'p': f"Peer group: {r.get('peer_group') or r.get('industry') or '—'}. Across {len(peers)} listed peers the median latest-quarter sales growth is "
-                 f"{pct(sg, 0)} and profit growth {pct(pg, 0)}. The peers returned {pct(i1)} over a year" +
-                 (f" and {pct(i5)} a year over five years." if _f(i5) else '.') + ' Technology and regulatory changes: ' + NEWS},
+           P(f"Peer group: {r.get('peer_group') or r.get('industry') or '—'}. Across {L.n('r:peer_count', 'int')} companies compared the median latest-quarter sales growth is "
+             f"{L.n('peers:med:sales_q_growth', 'pct', 0)} and profit growth {L.n('peers:med:profit_q_growth', 'pct', 0)}. The peers returned "
+             f"{L.n('ret:1:industry:total', 'pct')} over a year" +
+             (f" and {L.n('ret:5:industry:cagr', 'pct')} a year over five years." if _f(i5) else '.') + ' Technology and regulatory changes: ' + NEWS),
            {'h': 'Market Share and Competitiveness'},
-           {'table': dict(head=head, rows=rows)},
-           {'p': (f"{name} has {r['peer_share']}% of the listed peer group's latest-quarter sales and ranks #{r['rank']} by market value. " if _f(r.get('peer_share')) else '') +
-                 (f"Its ROCE of {num(r['top'].get('ROCE'), 0)}% compares with the peers' median {num(_med(peers, 'roce'), 0)}%: "
-                  + ('a stronger competitive position.' if (r['top'].get('ROCE') or 0) > (_med(peers, 'roce') or 0) else 'a weaker one.') if _f(r['top'].get('ROCE')) and _f(_med(peers, 'roce')) else '')}]
+           {'table': dict(head=head, rows=rows), 'sources': [peer_src], 'refs': []},
+           P((f"{name} has {L.n('r:peer_share')}% of the listed peer group's latest-quarter sales and ranks #{L.n('r:rank', 'int')} by market value. " if _f(share) else '') +
+             (f"Its ROCE of {L.n('top:ROCE', 'num', 0)}% compares with the peers' median {L.n('peers:med:roce', 'num', 0)}%: "
+              + ('a stronger competitive position.' if (roce or 0) > (roce_med or 0) else 'a weaker one.') if _f(roce) and _f(roce_med) else ''))]
     out.append(dict(title='Step 2: Industry Analysis', blocks=ind))
 
     hist = [[h['year'], num(h['sales'], 0), num(h['opm'], 0), num(h['profit'], 0), num(h['eps'], 2), num(h['roce'], 0), num(h['cfo'], 0), num(h['fcf'], 0), num(h['debt'], 0)]
             for h in m.get('history', [])[-8:]]
+    hist_src = [dict(columns=['Sales ₹ Cr', 'OPM %', 'Net profit ₹ Cr', 'EPS ₹'], source=f"Company page, profit and loss statement ({page['url']})",
+                     period='each financial year shown', type='actual', retrieved=page['retrieved']),
+                dict(columns=['ROCE %'], source='Company page, ratios table', period='each financial year shown', type='actual', retrieved=page['retrieved']),
+                dict(columns=['Operating cash ₹ Cr', 'Free cash ₹ Cr'], source='Company page, cash flow statement', period='each financial year shown',
+                     type='actual', retrieved=page['retrieved']),
+                dict(columns=['Borrowings ₹ Cr'], source='Company page, balance sheet', period='each financial year shown', type='actual',
+                     retrieved=page['retrieved'])]
     fails = [x['signal'] for x in m.get('piotroski_detail', []) if not x['passed']]
+    prom = _f(sh.get('promoters'))
     fin = [{'h': 'Financial Health'},
-           {'table': dict(head=['Year', 'Sales ₹ Cr', 'OPM %', 'Net profit ₹ Cr', 'EPS ₹', 'ROCE %', 'Operating cash ₹ Cr', 'Free cash ₹ Cr', 'Borrowings ₹ Cr'], rows=hist)},
-           {'ul': [f"Growth a year: sales {pct(m.get('sales_cagr5'))} over 5 years ({pct(m.get('sales_cagr3'))} over 3), profit {pct(m.get('profit_cagr5'))} ({pct(m.get('profit_cagr3'))}), EPS {pct(m.get('eps_cagr5'))}.",
-                   f"Profitability: operating margin {num(m.get('opm'), 0)}% (5-year average {num(m.get('opm_avg5'))}%), ROE {num(m.get('roe'))}%, ROCE {num(m.get('roce'), 0)}% (5-year average {num(m.get('roce_avg5'))}%).",
-                   f"Debt: borrowings ₹{num(m.get('debt'), 0)} Cr, {num(m.get('debt_equity'), 2)} times equity; interest covered {num(m.get('interest_cover'))} times.",
-                   f"Cash: operating cash flow {num(m.get('cash_conversion'), 2)} times net profit over 5 years; free cash flow ₹{num(m.get('fcf_base'), 0)} Cr a year (3-year average).",
-                   f"Piotroski score {m.get('piotroski') if m.get('piotroski') is not None else '—'} of 8" + (f" (not met: {', '.join(fails).lower()})." if fails else '.'),
-                   f"Quality score {r['quality'] if r['quality'] is not None else '—'}/100."]},
+           {'table': dict(head=['Year', 'Sales ₹ Cr', 'OPM %', 'Net profit ₹ Cr', 'EPS ₹', 'ROCE %', 'Operating cash ₹ Cr', 'Free cash ₹ Cr', 'Borrowings ₹ Cr'], rows=hist),
+            'sources': hist_src, 'refs': []},
+           UL([item(f"Growth a year: sales {L.n('m:sales_cagr5', 'pct')} over 5 years ({L.n('m:sales_cagr3', 'pct')} over 3), profit {L.n('m:profit_cagr5', 'pct')} "
+                    f"({L.n('m:profit_cagr3', 'pct')}), EPS {L.n('m:eps_cagr5', 'pct')}."),
+               item(f"Profitability: operating margin {L.n('m:opm', 'num', 0)}% (5-year average {L.n('m:opm_avg5')}%), ROE {L.n('m:roe')}%, "
+                    f"ROCE {L.n('m:roce', 'num', 0)}% (5-year average {L.n('m:roce_avg5')}%)."),
+               item(f"Debt: borrowings ₹{L.n('m:debt', 'num', 0)} Cr, {L.n('m:debt_equity', 'num', 2)} times equity; interest covered {L.n('m:interest_cover')} times."),
+               item(f"Cash: operating cash flow {L.n('m:cash_conversion', 'num', 2)} times net profit over 5 years; free cash flow ₹{L.n('m:fcf_base', 'num', 0)} Cr a year (3-year average)."),
+               item(f"Piotroski score {L.n('m:piotroski', 'int')} of 8" + (f" (not met: {', '.join(fails).lower()})." if fails else '.')),
+               item(f"Quality score {L.n('r:quality', 'int')}/100.")]),
            {'h': 'Product Portfolio'},
-           {'p': (r.get('about') or 'No business description published.') + ' Innovation and sustainability: ' + NEWS},
+           {'p': r.get('about'), 'quote': True, 'refs': L.refer('text:about')} if r.get('about') else P('No business description published.'),
+           P('Innovation and sustainability: ' + NEWS),
            {'h': 'Management and Strategy'},
-           {'ul': [f"Promoters hold {num(sh.get('promoters'))}% ({'+' if (sh.get('promoters_change4q') or 0) >= 0 else ''}{num(sh.get('promoters_change4q'))} points in a year)." if _f(sh.get('promoters')) else 'Promoter holding not published.',
-                   f"Capital allocation: ROCE {num(m.get('roce_avg5'))}% over 5 years with {num(m.get('payout'), 0)}% of profit paid as dividend.",
-                   'Strategy, leadership and recent decisions: ' + NEWS]}]
+           UL([item(f"Promoters hold {L.n('sh:promoters')}% ({signed('sh:promoters_change4q')} points in a year)." if prom else 'Promoter holding not published.'),
+               item(f"Capital allocation: ROCE {L.n('m:roce_avg5')}% over 5 years with {L.n('m:payout', 'num', 0)}% of profit paid as dividend."),
+               item('Strategy, leadership and recent decisions: ' + NEWS)])]
     out.append(dict(title='Step 3: Company Analysis', blocks=fin))
 
-    bench = [['P/E', num(v.get('pe')), num(_med(peers, 'pe'))], ['ROCE %', num(r['top'].get('ROCE')), num(_med(peers, 'roce'))],
+    bench = [['P/E', num(v.get('pe')), num(L.get('peers:med:pe')['value'])], ['ROCE %', num(r['top'].get('ROCE')), num(roce_med)],
              ['Latest-quarter sales growth %', num(me.get('sales_q_growth'), 0), num(sg, 0)], ['Latest-quarter profit growth %', num(me.get('profit_q_growth'), 0), num(pg, 0)],
-             ['Dividend yield %', num(r['top'].get('Dividend Yield'), 2), num(_med(peers, 'dividend_yield'), 2)], ['ROE %', num(r['top'].get('ROE')), '—']]
-    c1 = (ret.get(1) or ret.get('1') or {}).get('company', {}).get('total')
-    senti = [f"Foreign institutions {num(sh.get('fii'))}% ({'+' if (sh.get('fii_change4q') or 0) >= 0 else ''}{num(sh.get('fii_change4q'))} points in a year); domestic institutions {num(sh.get('dii'))}% ({'+' if (sh.get('dii_change4q') or 0) >= 0 else ''}{num(sh.get('dii_change4q'))}); public {num(sh.get('public'))}%." if _f(sh.get('fii')) else 'Shareholding not published.']
+             ['Dividend yield %', num(r['top'].get('Dividend Yield'), 2), num(L.get('peers:med:dividend_yield')['value'], 2)], ['ROE %', num(r['top'].get('ROE')), '—']]
+    bench_src = [dict(columns=[name], source=f"P/E calculated from the price and EPS of the last 12 months; the rest from the company page ({page['url']})",
+                      period='latest published', type='actual and calculated', retrieved=page['retrieved']),
+                 dict(columns=["Peers' median"], source=f'{CALC}: median of the listed peers in the peers table', period='latest quarter as published',
+                      type='calculated', retrieved=page['retrieved'])]
+    c1 = L.get('ret:1:company:total')['value']
+    senti = []
+    senti.append(item(f"Foreign institutions {L.n('sh:fii')}% ({signed('sh:fii_change4q')} points in a year); domestic institutions {L.n('sh:dii')}% "
+                      f"({signed('sh:dii_change4q')}); public {L.n('sh:public')}%." if fii else 'Shareholding not published.'))
     if _f(sh.get('holders_change4q')):
-        senti.append(f"Number of shareholders {pct(sh['holders_change4q'])} in a year: {'rising' if sh['holders_change4q'] > 0 else 'falling'} retail interest.")
+        senti.append(item(f"Number of shareholders {L.n('sh:holders_change4q', 'pct')} in a year: {'rising' if sh['holders_change4q'] > 0 else 'falling'} retail interest."))
     if _f(rk.get('close')) and _f(rk.get('high52')):
-        senti.append(f"Price {rupees(rk['close'])}: {pct(100*(rk['close']/rk['high52']-1))} from the 52-week high {rupees(rk['high52'])}, {pct(100*(rk['close']/rk['low52']-1))} from the low {rupees(rk['low52'])}; "
-                     f"{'above' if rk['close'] >= rk.get('dma200', 0) else 'below'} the 200-day average {rupees(rk.get('dma200'))}.")
+        senti.append(item(f"Price {L.n('rk:close', 'rupees')}: {L.n('rk:from_high52', 'pct')} from the 52-week high {L.n('rk:high52', 'rupees')}, "
+                          f"{L.n('rk:from_low52', 'pct')} from the low {L.n('rk:low52', 'rupees')}; "
+                          f"{'above' if rk['close'] >= rk.get('dma200', 0) else 'below'} the 200-day average {L.n('rk:dma200', 'rupees')}."))
     if _f(c1) and _f(n1):
-        senti.append(f"Over a year the share returned {pct(c1)} against the NIFTY 50's {pct(n1)}: {'stronger' if c1 > n1 else 'weaker'} than the market.")
-    senti.append('Analyst ratings and investor commentary: ' + NEWS)
-    out.append(dict(title='Step 4: Comparative Analysis', blocks=[{'h': 'Benchmarking'}, {'table': dict(head=['Measure', name, 'Peers\' median'], rows=bench)},
-                                                                  {'h': 'Market Sentiment'}, {'ul': senti}]))
+        senti.append(item(f"Over a year the share returned {L.n('ret:1:company:total', 'pct')} against the NIFTY 50's {L.n('ret:1:nifty:total', 'pct')}: "
+                          f"{'stronger' if c1 > n1 else 'weaker'} than the market."))
+    senti.append(item('Analyst ratings and investor commentary: ' + NEWS))
+    out.append(dict(title='Step 4: Comparative Analysis', blocks=[{'h': 'Benchmarking'},
+                                                                  {'table': dict(head=['Measure', name, 'Peers\' median'], rows=bench), 'sources': bench_src, 'refs': []},
+                                                                  {'h': 'Market Sentiment'}, UL(senti)]))
 
     meth = [[x['name'], rupees(x['value']), x['how']] for x in v.get('methods', [])]
+    meth_src = [dict(columns=['Value a share'], source=MODEL, period=f"as of {L.built}", type='estimated', retrieved=L.built),
+                dict(columns=['How'], source='The inputs named in each line: statements of the company page, Dhan prices and the assumptions below',
+                     period='as named', type='calculated', retrieved=page['retrieved'])]
+    L.refer('m:fcf_base', 'v:growth', 'v:terminal', 'v:discount', 'v:cost_of_equity', 'a:rf', 'a:erp', 'v:shares_cr', 'm:eps_ttm', 'v:peer_pe')
     up = v.get('upside')
     verdict = ('undervalued' if up >= 15 else 'overvalued' if up <= -15 else 'fairly valued') if _f(up) else 'not valued'
     capm = v.get('capm') or {}
-    val = [{'h': 'Intrinsic Value Calculation'}, {'table': dict(head=['Method', 'Value a share', 'How'], rows=meth)},
-           {'ul': [f"Assumptions: first-stage growth {num(v.get('growth'))}% (the 5-year sales and profit growth, held between 0 and 25%), terminal growth {num(v.get('terminal'))}%, "
-                   f"cost of equity {num(v.get('cost_of_equity'))}% (risk-free {capm.get('rf')}% + beta {capm.get('beta')} × equity premium {capm.get('erp')}%), discount rate {num(v.get('discount'))}%.",
-                   f"Reverse DCF: the price assumes free cash flow grows {num(v.get('implied_growth'))}% a year for 5 years, against {num(v.get('growth'))}% in the past." if _f(v.get('implied_growth')) else 'Reverse DCF: not available.',
-                   f"PEG ratio {num(v.get('peg'), 2)} (below 1 is cheap for its growth, above 2 is expensive)." if _f(v.get('peg')) else 'PEG ratio: not available.']
-            + [n for n in v.get('notes', [])]},
+    assumptions = [item(f"Assumptions: first-stage growth {L.n('v:growth')}% (the 5-year sales and profit growth, held between "
+                        f"{L.n('rule:growth_cap_low', 'int')} and {L.n('rule:growth_cap_high', 'int')}%), terminal growth {L.n('v:terminal')}%, "
+                        f"cost of equity {L.n('v:cost_of_equity')}% (risk-free {L.n('a:rf')}% + beta {L.n('v:beta_used', 'num', 2)} × equity premium {L.n('a:erp')}%), "
+                        f"discount rate {L.n('v:discount')}%." if capm else 'Assumptions: no valuation was made.'),
+                   item(f"Reverse DCF: the price assumes free cash flow grows {L.n('v:implied_growth')}% a year for 5 years, against {L.n('v:growth')}% in the past."
+                        if _f(v.get('implied_growth')) else 'Reverse DCF: not available.'),
+                   item(f"PEG ratio {L.n('v:peg', 'num', 2)} (below 1 is cheap for its growth, above 2 is expensive)." if _f(v.get('peg')) else 'PEG ratio: not available.')]
+    assumptions += [item(n) for n in v.get('notes', [])]
+    val = [{'h': 'Intrinsic Value Calculation'}, {'table': dict(head=['Method', 'Value a share', 'How'], rows=meth), 'sources': meth_src,
+                                                  'refs': ['m:fcf_base', 'v:growth', 'v:terminal', 'v:discount', 'v:cost_of_equity', 'a:rf', 'a:erp',
+                                                           'v:shares_cr', 'm:eps_ttm', 'v:peer_pe']},
+           UL(assumptions),
            {'h': 'Comparison With Market Price'},
-           {'p': f"Fair value {rupees(v.get('intrinsic'))} (the median of the methods above) against the price {rupees(r['price'])}: {pct(up)}. The share looks {verdict}."
-                 if _f(v.get('intrinsic')) else 'No fair value could be worked out from the published figures.'}]
+           P(f"Fair value {L.n('v:intrinsic', 'rupees')} (the median of the methods above) against the price {L.n('rk:close', 'rupees') if _f(rk.get('close')) else L.n('top:Current Price', 'rupees')}: "
+             f"{L.n('v:upside', 'pct')}. The share looks {verdict}." if _f(v.get('intrinsic')) else 'No fair value could be worked out from the published figures.')]
     out.append(dict(title='Step 5: Valuation', blocks=val))
-    out.append(dict(title='Step 6: Risk Assessment', blocks=[{'h': 'Risk Factors'}, {'ul': r['risks'] or ['No red flag in the published numbers.']},
-                                                            {'p': 'Company-specific events (regulation, litigation, management changes): ' + NEWS},
-                                                            {'h': 'Risk Mitigation Strategies'}, {'ul': r['strengths'] or ['No offsetting strength stands out in the numbers.']}]))
-    concl = (f"{name}: quality {r['quality']}/100, fair value {rupees(v.get('intrinsic'))} against the price {rupees(r['price'])} ({pct(up)}). "
+
+    risk_list = {'ul': r['risks'] or ['No red flag in the published numbers.'],
+                 'refs_each': [L.refer(*x) for x in r.get('risk_refs') or []] or [[]], 'prebuilt': True}
+    strong_list = {'ul': r['strengths'] or ['No offsetting strength stands out in the numbers.'],
+                   'refs_each': [L.refer(*x) for x in r.get('strength_refs') or []] or [[]], 'prebuilt': True}
+    for b in (risk_list, strong_list):
+        b['refs'] = sorted({k for x in b['refs_each'] for k in x}, key=L.number)
+    out.append(dict(title='Step 6: Risk Assessment', blocks=[{'h': 'Risk Factors'}, risk_list,
+                                                            P('Company-specific events (regulation, litigation, management changes): ' + NEWS),
+                                                            {'h': 'Risk Mitigation Strategies'}, strong_list]))
+    concl = (f"{name}: quality {L.n('r:quality', 'int')}/100, fair value {L.n('v:intrinsic', 'rupees')} against the price "
+             f"{L.n('rk:close', 'rupees') if _f(rk.get('close')) else L.n('top:Current Price', 'rupees')} ({L.n('v:upside', 'pct')}). "
              f"Industry trend {WORD[r['industry_rating']]}; company {WORD[r['rating']]}. " +
-             (f"Model estimate for the next year: {pct(r['expected_return'])}. " if _f(r.get('expected_return')) else '') +
-             f"{len(r['risks'])} risk flag(s) and {len(r['strengths'])} strength(s) in the numbers.")
-    out.append(dict(title='Conclusion', blocks=[{'p': concl}, {'p': f"Final recommendation for the upcoming year: {WORD[r['rating']].upper()}. {r['rating_why']}"}]))
-    out.append(dict(title='Monitoring and Review', blocks=[{'ul': r['monitoring']}]))
+             (f"Model estimate for the next year: {L.n('r:expected_return', 'pct')}. " if _f(r.get('expected_return')) else '') +
+             f"{L.n('r:risk_count', 'int')} risk flag(s) and {L.n('r:strength_count', 'int')} strength(s) in the numbers.")
+    rate_block = {'p': f"Final recommendation for the upcoming year: {WORD[r['rating']].upper()}. {r['rating_why']}", 'refs': rate_refs, 'prebuilt': True}
+    out.append(dict(title='Conclusion', blocks=[P(concl), rate_block]))
+    mon = {'ul': r['monitoring'], 'refs_each': [L.refer(*x) for x in r.get('monitoring_refs') or [[] for _ in r['monitoring']]], 'prebuilt': True}
+    mon['refs'] = sorted({k for x in mon['refs_each'] for k in x}, key=L.number)
+    out.append(dict(title='Monitoring and Review', blocks=[mon]))
+    out.append(L.appendix())
     return out

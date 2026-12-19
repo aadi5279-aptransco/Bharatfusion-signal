@@ -11,10 +11,15 @@ import numpy as np
 
 from insights.config import IST
 from insights.fundamentals import analysis as A, layout, prices as P, screener as S, writer as W
+from insights.fundamentals.provenance import Ledger
 from insights.fundamentals.scorecard import scorecard
 from insights.smart_money import engine
 
 SYMBOL = re.compile(r'^[A-Z0-9][A-Z0-9&_-]{0,19}$')
+VERSION_ID = re.compile(r'^\d{8}-\d{6}$')
+HEADLINE = (('price', 'Price', 'rupees'), ('rating', 'Company rating', 'text'), ('industry_rating', 'Industry trend', 'text'),
+            ('quality', 'Quality score', 'num'), ('intrinsic', 'Fair value', 'rupees'), ('upside', 'Fair value against the price', 'pct'),
+            ('expected_return', 'Model estimate of the next year', 'pct'))
 
 
 def clean(symbol):
@@ -44,12 +49,12 @@ class Fundamentals:
             try:
                 d = json.loads(path.read_text('utf-8'))
                 if d.get('day') == str(now.date()) or (max_age and (now.date()-datetime.fromisoformat(d['day']).date()).days < max_age):
-                    return d['statements'], d['url']
+                    return dict(d['statements'], retrieved=d['day']), d['url']
             except (OSError, ValueError, KeyError):
                 pass
         st, url = self.fetch(symbol)
         path.write_text(json.dumps(dict(day=str(now.date()), url=url, statements=st), ensure_ascii=False), 'utf-8')
-        return st, url
+        return dict(st, retrieved=str(now.date())), url
 
     def peers(self, st, symbol):
         """Screener's peers, else the same NSE industry in the NIFTY 500 list."""
@@ -88,11 +93,16 @@ class Fundamentals:
             returns, rk = {}, {}
             notes.append(f'Prices from Dhan unavailable ({exc}); returns are left out and the published price is used.')
         r = A.report(st, dict(returns=returns, risk=rk, notes=notes), assumptions, now)
-        r.update(source=url, built=now.isoformat(timespec='seconds'), sections=layout.build(r),
-                 assumptions=assumptions or {}, method=A.__doc__, scorecard=scorecard(r))
+        r.update(source=url, built=now.isoformat(timespec='seconds'), assumptions=assumptions or {}, method=A.__doc__, scorecard=scorecard(r))
+        ledger = Ledger(r)
+        r['sections'] = layout.build(r, ledger)
+        r['figures'] = ledger.records_list()
+        r['version'] = now.strftime('%Y%m%d-%H%M%S')
         if not save:
             return r
-        self._path('reports', f'{symbol}.json').write_text(json.dumps(r, ensure_ascii=False, default=str), 'utf-8')
+        body = json.dumps(r, ensure_ascii=False, default=str)
+        self._path('reports', symbol, f"{r['version']}.json").write_text(body, 'utf-8')     # every report is kept
+        self._path('reports', f'{symbol}.json').write_text(body, 'utf-8')                   # the newest, as before
         self._journal(r)
         ai = self._ai_file(symbol)
         if ai.exists():
@@ -142,6 +152,60 @@ class Fundamentals:
             r['ai'] = json.loads(ai.read_text('utf-8'))
         r['ai_state'] = self._ai.get(symbol)
         return r
+
+    # ---------------------------------------------------------------------------------------------------- versions
+    def versions(self, symbol):
+        """Every saved report of a company, newest first, with its headline figures."""
+        symbol = clean(symbol)
+        folder = self.home/'reports'/symbol
+        out = []
+        for p in sorted(folder.glob('*.json'), reverse=True) if folder.exists() else []:
+            if not VERSION_ID.match(p.stem):
+                continue
+            try:
+                r = json.loads(p.read_text('utf-8'))
+            except (OSError, ValueError):
+                continue
+            v = r.get('valuation') or {}
+            out.append(dict(id=p.stem, built=r.get('built'), price=r.get('price'), rating=r.get('rating'), industry_rating=r.get('industry_rating'),
+                            quality=r.get('quality'), intrinsic=v.get('intrinsic'), upside=v.get('upside'), figures=len(r.get('figures') or [])))
+        return dict(symbol=symbol, versions=out)
+
+    def version(self, symbol, vid):
+        symbol = clean(symbol)
+        if not VERSION_ID.match(str(vid or '')):
+            raise ValueError('A version looks like 20261219-101500.')
+        p = self.home/'reports'/symbol/f'{vid}.json'
+        if not p.exists():
+            raise ValueError(f'No saved report {vid} for {symbol}.')
+        return json.loads(p.read_text('utf-8'))
+
+    def compare(self, symbol, a, b):
+        """What changed from version a to version b: the headline, then every figure whose value changed."""
+        ra, rb = self.version(symbol, a), self.version(symbol, b)
+
+        def head(r, key):
+            return (r.get('valuation') or {}).get(key) if key in ('intrinsic', 'upside') else r.get(key)
+        headline = []
+        for key, label, kind in HEADLINE:
+            x, y = head(ra, key), head(rb, key)
+            if x != y:
+                headline.append(dict(key=key, label=label, before=x, after=y, kind=kind,
+                                     change=round(y-x, 2) if isinstance(x, (int, float)) and isinstance(y, (int, float)) else None))
+        fa = {f['key']: f for f in ra.get('figures') or []}
+        fb = {f['key']: f for f in rb.get('figures') or []}
+        figures = []
+        for key in [k for k in fb if k in fa]:
+            x, y = fa[key].get('value'), fb[key].get('value')
+            same = x == y or (isinstance(x, (int, float)) and isinstance(y, (int, float)) and abs(x-y) < 1e-9)
+            if not same:
+                figures.append(dict(key=key, label=fb[key]['label'], unit=fb[key].get('unit'), type=fb[key].get('type'), before=x, after=y,
+                                    period_before=fa[key].get('period'), period_after=fb[key].get('period'),
+                                    change=round(y-x, 4) if isinstance(x, (int, float)) and isinstance(y, (int, float)) else None))
+        return dict(symbol=clean(symbol), a=dict(id=a, built=ra.get('built')), b=dict(id=b, built=rb.get('built')), headline=headline,
+                    figures=figures, added=[fb[k]['label'] for k in fb if k not in fa], removed=[fa[k]['label'] for k in fa if k not in fb],
+                    note=('Figures from the company page change when the company publishes new results; prices change every day; '
+                          'model figures follow both. A changed period means a newer year or quarter was used.'))
 
     def _ai_file(self, symbol):
         return self._path('ai', f'{symbol}.json')

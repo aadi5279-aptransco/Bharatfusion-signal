@@ -87,9 +87,9 @@ echo     winget install -e --id OpenJS.NodeJS.LTS
 pause
 exit /b 1
 :built
-echo [6/6] Checking Technical Analysis, option cards, strike reading, the expiry tool and its traps, period levels, the Chart Reader link and drawings, paper trades, sector lists, order flow, Scanner and AI Dash board, a few seconds...
+echo [6/6] Checking Technical Analysis, option cards, strike reading, the expiry tool and its traps, period levels, the Chart Reader link and drawings, paper trades, sector lists, order flow, fundamental report sources and versions, Scanner and AI Dash board, a few seconds...
 set "PYTHON_DOTENV_DISABLED=1"
-set "CHECKS=insights.tests.test_technical insights.tests.test_strike_oi insights.tests.test_expiry insights.tests.test_job_lock insights.tests.test_orderflow insights.tests.test_sector_flow insights.tests.test_stock_scanner insights.tests.test_ai_dashboard insights.tests.test_phase4_tabs insights.tests.test_stop_running_app insights.tests.test_levels insights.tests.test_expiry_traps insights.tests.test_chart_link insights.tests.test_drawings insights.tests.test_drawing_patterns"
+set "CHECKS=insights.tests.test_technical insights.tests.test_strike_oi insights.tests.test_expiry insights.tests.test_job_lock insights.tests.test_orderflow insights.tests.test_sector_flow insights.tests.test_stock_scanner insights.tests.test_ai_dashboard insights.tests.test_phase4_tabs insights.tests.test_stop_running_app insights.tests.test_levels insights.tests.test_expiry_traps insights.tests.test_chart_link insights.tests.test_drawings insights.tests.test_drawing_patterns insights.tests.test_fundamentals insights.tests.test_fundamental_provenance"
 .venv\Scripts\python.exe -m unittest -q %CHECKS% >nul 2>&1
 if errorlevel 1 (
  echo The check found a problem. Details:
@@ -115,6 +115,9 @@ echo timeframe ^(1m to 12h, built from Dhan's candles^), 1D, 1W and 1Mo, plus ch
 echo Butterfly, Crab, AB=CD^) and breakout, retest and failed-breakout alerts on candle closes. Each alert shows what
 echo that kind of alert did in the back-test after costs ^(insights\drawing_study.py^). It also builds the higher
 echo timeframes ^(for a 5m chart: 15m, 1h and 1D^) at the same moment and says whether their trends agree.
+echo Fundamental Analysis: every figure now shows its source, period, the day it was read and whether it is actual,
+echo calculated, estimated, an assumption or a rule ^(hover the small number; all are listed under Figures and Sources^).
+echo Every report is kept as a version: open an earlier one or see what changed since.
 echo The Scanner now reloads the F^&O shares' daily candles by itself once each trading day after 15:45.
 echo Paper trades are kept in %USERPROFILE%\.bharatsignal-insights\technical\paper_options.json and survive this setup.
 echo.

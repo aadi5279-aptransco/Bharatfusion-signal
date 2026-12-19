@@ -142,7 +142,7 @@ class AnalysisTests(unittest.TestCase):
         r = A.report(self.st, dict(returns={}, risk=dict(close=900.)))
         titles = [s['title'] for s in layout.build(r)]
         self.assertEqual(titles, ['Introduction', 'Step 1: Global and National Economic Analysis', 'Step 2: Industry Analysis', 'Step 3: Company Analysis',
-                                  'Step 4: Comparative Analysis', 'Step 5: Valuation', 'Step 6: Risk Assessment', 'Conclusion', 'Monitoring and Review'])
+                                  'Step 4: Comparative Analysis', 'Step 5: Valuation', 'Step 6: Risk Assessment', 'Conclusion', 'Monitoring and Review', 'Figures and Sources'])
         text = json.dumps(layout.build(r), ensure_ascii=False)
         for words in ('1-Year Return:', 'Industry Trend:', 'Nifty Index:', 'Intrinsic Value Calculation', 'Risk Mitigation Strategies', 'Market Sentiment'):
             self.assertIn(words, text)

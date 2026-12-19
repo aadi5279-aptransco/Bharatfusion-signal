@@ -626,6 +626,21 @@ def create_app(service=None):
         try:return jsonify(service.shortlists.snapshot(style))
         except ValueError as exc:return jsonify(error=str(exc)),400
 
+    @app.get('/api/v1/fundamentals/<symbol>/versions')
+    def fundamentals_versions(symbol):
+        try:return jsonify(service.fundamentals.versions(symbol))
+        except ValueError as exc:return jsonify(error=str(exc)),400
+
+    @app.get('/api/v1/fundamentals/<symbol>/versions/<vid>')
+    def fundamentals_version(symbol,vid):
+        try:return jsonify(service.fundamentals.version(symbol,vid))
+        except ValueError as exc:return jsonify(error=str(exc)),404
+
+    @app.get('/api/v1/fundamentals/<symbol>/compare')
+    def fundamentals_compare(symbol):
+        try:return jsonify(service.fundamentals.compare(symbol,request.args.get('a'),request.args.get('b')))
+        except ValueError as exc:return jsonify(error=str(exc)),400
+
     @app.get('/api/v1/fundamentals/<symbol>')
     def fundamentals_report(symbol):
         try:

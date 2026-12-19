@@ -310,6 +310,10 @@
 .fa-form input,.fa-form select{padding:9px 11px;border-radius:9px;border:1px solid var(--line);background:var(--panel2);color:var(--ink)}
 .fa-report h2{margin:22px 0 6px}.fa-report h3{margin:16px 0 6px}.fa-report ul{padding-left:20px}.fa-report li{margin:4px 0}
 .fa-rating{display:inline-block;padding:4px 12px;border-radius:99px;font-weight:800;border:1px solid var(--line)}
+.fa-refs{font-size:.68em;margin-left:2px;color:var(--muted)}.fa-refs a{color:var(--accent);text-decoration:none}
+.fa-quote{margin:8px 0;padding:6px 12px;border-left:3px solid var(--line);font-style:italic}
+.fa-sources{margin-top:4px}
+@media print{.fa-refs a{color:inherit}}
 .fa-rating.BUY{color:var(--green);border-color:var(--green)}.fa-rating.SELL{color:var(--red);border-color:var(--red)}.fa-rating.HOLD{color:var(--accent);border-color:var(--accent)}
 @media(max-width:700px){.top5-levels{grid-template-columns:1fr}}
 
