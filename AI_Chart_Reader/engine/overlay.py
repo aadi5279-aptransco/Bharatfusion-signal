@@ -14,7 +14,8 @@ LEVEL_COLOURS = {'previous_week': '#f59e0b', 'previous_day': '#38bdf8', 'current
 LAYER_COLOURS = {'trendlines': '#f59e0b', 'channels': '#22d3ee', 'pitchfork': '#c084fc', 'fibonacci': '#facc15',
                  'patterns': '#e879f9', 'harmonics': '#a3e635', 'htf': '#e5e7eb'}
 ZONE_RGB = {'resistance': (248, 113, 113), 'support': (52, 211, 153), 'inside': (96, 165, 250)}
-LAYERS = ('levels', 'zones', 'trendlines', 'channels', 'pitchfork', 'fibonacci', 'patterns', 'harmonics', 'htf')
+LAYERS = ('levels', 'zones', 'trendlines', 'channels', 'pitchfork', 'fibonacci', 'patterns', 'harmonics', 'htf', 'signals')
+SIGNAL_COLOURS = {1: '#22c55e', -1: '#ef4444', 0: '#94a3b8'}
 KEY_FIB = ('0%', '38.2%', '50%', '61.8%', '78.6%', '100%')
 
 
@@ -97,6 +98,16 @@ def build(reading):
     for d in mt.get('items') or []:
         if d.get('draw') and d.get('visible'):
             shapes += _item_shapes(d, layer='htf', prefix=f"{d.get('htf')} ")
+    pitch = (reading.get('candles') or {}).get('pitch_px') or 8
+    for e in (reading.get('signals') or {}).get('items') or []:
+        col = SIGNAL_COLOURS.get(e.get('dir'), '#94a3b8')
+        name = str(e.get('kind', '')).title().replace('Choch', 'CHoCH')
+        if e.get('y_low') is not None and e.get('y_high') is not None:
+            shapes.append(dict(layer='signals', type='rect', x1=e['x'] - 10 * pitch, y1=e['y_high'], x2=e['x'] + pitch, y2=e['y_low'],
+                               color=col, fill='rgba(148,163,184,.08)', dash=[3, 3], label=name))
+        elif e.get('y') is not None:
+            shapes.append(dict(layer='signals', type='seg', x1=e['x'] - 2 * pitch, y1=e['y'], x2=e['x'] + 3 * pitch, y2=e['y'],
+                               color=col, dash=[], label=name + ('' if (e.get('tested') or {}).get('works') else ' (watch-only)')))
     counts = {k: 0 for k in LAYERS}
     for s in shapes:
         counts[s['layer']] = counts.get(s['layer'], 0) + 1

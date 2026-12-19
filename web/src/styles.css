@@ -602,3 +602,35 @@ line.ta-grid{stroke:var(--line);stroke-width:1;opacity:.6}
 .xp .xp-click{cursor:pointer}.xp .xp-click:hover td{background:var(--panel2)}
 .xp details summary{cursor:pointer;color:var(--accent);margin-top:10px}
 @media (max-width:760px){.xp .xp-card header{grid-template-columns:1fr}.xp .xp-sig{align-items:flex-start}.xp .xp-kv{grid-template-columns:1fr}}
+
+/* INSTITUTIONAL RESEARCH (Phase 10, 19 Dec 2026): ten tabs for one company, PDF of all of them. */
+.ir-search .ta-search-row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.ir-head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin:8px 0}
+.ir-status{display:flex;gap:6px;flex-wrap:wrap}.ir-dot{font-size:11px;padding:2px 8px;border-radius:99px;border:1px solid var(--line);color:var(--muted)}
+.ir-dot.ok{color:var(--green);border-color:var(--green)}.ir-dot.wait{color:var(--accent);border-color:var(--accent)}.ir-dot.bad{color:var(--red);border-color:var(--red)}
+.ir-tabs{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0 12px}
+.ir-page{border:1px solid var(--line);border-radius:12px;padding:14px;margin-bottom:14px}
+.ir-toolbar{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-bottom:8px}.ir-sep{width:12px}
+.ir-layer{display:inline-flex;align-items:center;gap:4px;margin-right:6px}.ir-layer i{display:inline-block;width:10px;height:10px;border-radius:2px}
+.ir-chart svg{width:100%;height:auto;display:block}
+.ir-zone{fill-opacity:.12;stroke-opacity:.6}.ir-zone.support{fill:#34d399;stroke:#34d399}.ir-zone.resistance{fill:#f87171;stroke:#f87171}.ir-zone.inside{fill:#60a5fa;stroke:#60a5fa}
+.ir-prz{fill:#a3e635;fill-opacity:.12;stroke:#a3e635;stroke-opacity:.5}
+.ir-label{font-size:10px;fill:var(--muted)}.ir-level{font-size:10px;fill:var(--text,currentColor)}
+.ir-table th[scope=row]{text-align:left;white-space:nowrap;color:var(--muted);font-weight:600}
+.ir-key{border-color:var(--accent)}
+.ir-range{width:100%;max-width:720px;display:block;margin:6px 0 12px}.ir-range-band{fill:var(--accent);fill-opacity:.15}
+.ir-range-tick{stroke:var(--accent)}.ir-range-price{fill:#f59e0b}
+.ir-history{margin-top:10px}.ir-print-title{display:none}
+@media print{
+  .ir-search,.ir-tabs,.ir-status,.ir-toolbar,.ir-history,.ir button,.utility-bar,.token-banner{display:none!important}
+  .ir-print-title{display:block}.ir-page{border:none;padding:0;break-before:page}.ir-page:first-of-type{break-before:auto}
+  .ir-page h2{font-size:18px;border-bottom:1px solid #999;padding-bottom:4px}.ir .tablewrap{overflow:visible}
+  .ir svg text{fill:#333}
+  html:has(.ir-printing),body:has(.ir-printing),.shell:has(.ir-printing),.content:has(.ir-printing){background:#fff!important;color:#111!important}
+  .shell,.content,.ir,.ir *{background:transparent!important;color:#111!important;box-shadow:none!important}
+  .ir .ta-card,.ir .tile,.ir table,.ir td,.ir th{border-color:#bbb!important}
+  .ir .up,.ir .positive-text{color:#15803d!important}.ir .down,.ir .negative-text{color:#b91c1c!important}
+  .ir .ta-grid{stroke:#ddd}.ir .ir-zone{fill-opacity:.18}
+  .ir table{width:100%!important;table-layout:fixed;font-size:10px}.ir td,.ir th{word-break:break-word;white-space:normal!important}
+  .ir .ta-grid2,.ir .fa-combined-grid{display:block}.ir .ta-card,.ir tr{break-inside:avoid}
+}

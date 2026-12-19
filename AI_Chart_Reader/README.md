@@ -237,6 +237,22 @@ higher timeframes and the Company card still need the app. The zone alerts were 
 (`insights/standalone_study.py` in the app): they lost after costs on both periods (2024-25: -0.080% a trade, profit
 factor 0.72; Dec 2025-Dec 2026: -0.085%, 0.69), so they are watch-only.
 
+## Traps and trend changes (version 0.8, works on any chart)
+
+On every picture, with or without the BharatSignal app, `engine/signals.py` checks the chart's own candles:
+**traps** (a bull or bear trap: a break of the last swing that closes back inside within 3 candles; a liquidity sweep
+or stop hunt: a wick through the last swing that closes back inside; overextension far from the 20-candle average) and
+**early trend changes** (a change of character against the trend, RSI divergence at a new swing, with volume when the
+picture shows volume bars, and compression before a move). They are drawn on a **Traps** layer on the chart and listed
+in the popup. Every check uses only candles up to the one it judges.
+
+Back-test after costs (`insights/chart_signals_study.py` in the app, 129 NSE shares, indices and crude, 2024-2026, rules
+fixed before the run): on 15-minute candles every check lost money, and skipping breakouts that had an opposing warning
+did not make them better. On daily candles held up to 10 days, a bear trap and a sweep of the lows (both bought) passed
+on 2024-25 (+0.40% and +0.29% a trade, profit factor 1.20 and 1.15) but were weak or flat on Dec 2025-Dec 2026 (+0.10%
+and 0.00%); they still did better than buying on any day. No check can see a trend before it starts: treat these as
+warnings to read, not signals, except where the popup says the check passed on daily charts.
+
 ## How often it looks
 
 | Setting | Default | What happens |
@@ -286,7 +302,8 @@ Fibonacci and the guide, on any minute or hour timeframe. Done in Phase 4: chart
 retest and failed-breakout alerts on closes, and their back-test after costs (none made money). Done in Phase 5: the
 drawings on the broker's chart with SHOW/HIDE, and the higher timeframes kept in step. Phases 6-8 (in the app): the
 institutional fundamental engine. Done in Phase 9: the Company card (technical + fundamental combined) and the standalone
-picture-only mode. Next: Phase 10, the INSTITUTIONAL RESEARCH dashboard in the app, then Phase 11, QA.
+picture-only mode. Done in Phase 10: the INSTITUTIONAL RESEARCH dashboard in the app and, in this extension, the trap and
+trend-change checks on any chart. Next: Phase 11, QA.
 
 3 · indicators ·
 4 · Smart Money engine · 5 · several timeframes · 6 · options and expiry · 7 · trade decision and risk ·

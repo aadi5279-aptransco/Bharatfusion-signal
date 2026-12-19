@@ -192,8 +192,38 @@ function renderCompany(r, engineOk) {
   $('coNote').textContent = [c.preparing ? c.technical_reason : '', c.fundamental ? '' : c.fundamental_reason, c.note].filter(Boolean).join(' ');
 }
 
+// Trap and trend-change checks from the chart's own candles (engine/signals.py): work on any chart, with or without the app.
+function renderSignals(r, engineOk) {
+  const card = $('signalsCard');
+  const s = r && r.signals;
+  card.classList.toggle('hidden', !engineOk || !s);
+  if (!engineOk || !s) return;
+  const list = $('sgList');
+  list.replaceChildren();
+  const add = (text, cls) => { const li = document.createElement('li'); if (cls) li.className = cls; li.textContent = text; list.append(li); };
+  if (s.status !== 'READ') { $('sgContext').textContent = 'DATA INSUFFICIENT'; add(s.reason || 'Not enough candles.'); $('sgNote').textContent = ''; return; }
+  const c = s.context || {};
+  $('sgContext').textContent = `${c.trend || '—'} · RSI ${c.rsi ?? '—'}`;
+  for (const e of s.items || []) {
+    const t = e.tested;
+    const note = !t ? '' : t.works ? ' (passed the back-test on daily charts: a small edge, not a promise)'
+      : String(t.line || '').startsWith('Not tested') ? ' (not tested on this timeframe: watch-only)' : ' (lost after costs in the back-test: watch-only)';
+    const li = document.createElement('li');
+    li.className = e.dir > 0 ? 'up' : e.dir < 0 ? 'down' : '';
+    li.textContent = `${e.candles_ago ? e.candles_ago + ' candle(s) ago: ' : 'Last candle: '}${e.text}${note}`;
+    if (t && t.line) li.title = t.line;
+    list.append(li);
+    continue;
+    add(`${e.text}`,
+      e.dir > 0 ? 'up' : e.dir < 0 ? 'down' : '');
+  }
+  if (!(s.items || []).length) add('No trap, sweep, change of character, divergence or compression on the last 3 candles.');
+  $('sgNote').textContent = [s.tested, s.volume === 'none read' ? 'No volume bars read on this chart: divergences use price and RSI only.' : ''].filter(Boolean).join(' ');
+}
+
 function renderReading(r, engineOk, sent) {
   renderGuide(r, engineOk);
+  renderSignals(r, engineOk);
   renderCompany(r, engineOk);
   const card = $('readingCard');
   card.classList.toggle('hidden', !engineOk);

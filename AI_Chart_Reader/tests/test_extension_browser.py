@@ -560,7 +560,8 @@ class DrawingsOnTheChartTests(unittest.TestCase):
             self.assertLess(self.differs(first['id']), 60, 'the switch did not hide the drawings')
             self.assertEqual(b.page.evaluate('window.__clicks'), 1)        # the toolbar click did not reach the page
             b.page.mouse.click(bx, by)
-            self.assertGreater(self.wait_drawn(first['id'], 5), 300)
+            # back on; under load a picture being read may hide them for a few seconds first (seen once in a full run)
+            self.assertGreater(self.wait_drawn(first['id'], 15), 300)
             # 5. Moving the chart (the mouse wheel) hides them at once; they return once the new picture is read.
             b.page.mouse.move(zx, zy)
             b.page.mouse.wheel(0, -120)

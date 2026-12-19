@@ -79,8 +79,9 @@ function Markdown({text}){
 
 // The combined technical + fundamental assessment (insights/combined.py): the investment decision and the trading
 // signals are two separate outputs.
-function Combined({symbol}){
-  const [d,setD]=useState(null),[busy,setBusy]=useState(false),[err,setErr]=useState('');
+export function Combined({symbol,data}){
+  const [own,setD]=useState(null),[busy,setBusy]=useState(false),[err,setErr]=useState('');
+  const d=own||data||null;
   useEffect(()=>{setD(null);setErr('');},[symbol]);
   const load=async()=>{setBusy(true);setErr('');try{setD(await get('/api/v1/combined/'+encodeURIComponent(symbol)));}catch(x){setErr(x.message);}finally{setBusy(false);}};
   const inv=d?.investment;
@@ -114,7 +115,7 @@ function Combined({symbol}){
   </section>;
 }
 
-function Report({r,onAi,aiBusy,onOpen}){
+export function Report({r,onAi,aiBusy,onOpen,noCombined}){
   const ai=r.ai, st=r.ai_state||{};
   const figs=figureIndex(r);
   return <article className="fa-report" aria-label={'Fundamental Analysis of '+r.name}>
@@ -128,7 +129,7 @@ function Report({r,onAi,aiBusy,onOpen}){
         {r.scenarios?.cases&&<><br/>bear {money(r.scenarios.cases.bear?.intrinsic)} · bull {money(r.scenarios.cases.bull?.intrinsic)} · weighted {money(r.scenarios.weighted)}</>}</div></div>
       <div className="tile"><div className="kicker">NEXT YEAR (MODEL)</div><div className="tile-value">{pct(r.expected_return)}</div><div className="small muted">growth + dividend + a third of the gap to fair value</div></div>
     </div>
-    <Combined symbol={r.symbol}/>
+    {!noCombined&&<Combined symbol={r.symbol}/>}
     <Scorecard sc={r.scorecard}/>
     {(r.figures||[]).length>0&&<p className="small muted">Every figure has a small number: hover it for its source, period and type, or click it for its row in "Figures and Sources" at the end.</p>}
     {(r.sections||[]).map(s=><section key={s.title} className="section"><h2>{s.title}</h2>{s.blocks.map((b,i)=><Block key={i} b={b} figs={figs} appendix={s.title==='Figures and Sources'}/>)}</section>)}
@@ -179,6 +180,7 @@ export default function FundamentalAnalysis(){
       {r&&<button type="button" className="theme-btn" disabled={busy} onClick={()=>make(r.symbol,true)}>Refresh statements</button>}
       {r&&<button type="button" className="theme-btn" onClick={()=>window.print()}>Print / save as PDF</button>}
       {r&&<button type="button" className="theme-btn" onClick={()=>window.dispatchEvent(new CustomEvent('open-tab',{detail:{tab:'Technical Analysis',symbol:r.symbol}}))}>Technical analysis of {r.symbol} →</button>}
+      {r&&<button type="button" className="theme-btn" onClick={()=>window.dispatchEvent(new CustomEvent('open-tab',{detail:{tab:'Institutional Research',symbol:r.symbol}}))}>Institutional research of {r.symbol} →</button>}
     </form>
     {error&&<p className="notice warning" role="alert">{error}</p>}
     {r&&<Report r={r} onAi={onAi} aiBusy={aiBusy} onOpen={async id=>{try{setR(await get(`${ROOT}/${r.symbol}/versions/${id}`));}catch(x){setError(x.message);}}}/>}

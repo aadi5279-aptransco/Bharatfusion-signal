@@ -286,6 +286,11 @@ class Store:
                 'levels': Store._levels_short(reading.get('levels')),
                 'guide': Store._guide_short(reading.get('drawings')),
                 'company': reading.get('company'),
+                'signals': {'status': (reading.get('signals') or {}).get('status'), 'context': (reading.get('signals') or {}).get('context'),
+                            'tested': (reading.get('signals') or {}).get('tested'), 'volume': (reading.get('signals') or {}).get('volume'),
+                            'items': [{k: e.get(k) for k in ('kind', 'group', 'dir', 'text', 'candles_ago', 'tested')}
+                                      for e in ((reading.get('signals') or {}).get('items') or [])[:8]]}
+                if reading.get('signals') else None,
                 'mtf': {'status': (reading.get('mtf') or {}).get('status'),
                         'text': ((reading.get('mtf') or {}).get('alignment') or {}).get('text'),
                         'agree': ((reading.get('mtf') or {}).get('alignment') or {}).get('agree')}

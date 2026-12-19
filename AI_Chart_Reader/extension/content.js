@@ -324,7 +324,7 @@
   // until the next picture has been read. The canvas never takes a click; only the small toolbar does, and its clicks
   // never reach the page.
   const LAYER_NAMES = { levels: 'Levels', zones: 'Zones', trendlines: 'Lines', channels: 'Channels', pitchfork: 'Fork',
-    fibonacci: 'Fib', patterns: 'Patterns', harmonics: 'Harmonics', htf: 'Higher TF' };
+    fibonacci: 'Fib', patterns: 'Patterns', harmonics: 'Harmonics', htf: 'Higher TF', signals: 'Traps' };
   let drawingsOn = true, drawingsShown = true, overlayData = null, stale = false, staleWhy = '';
   const hiddenLayers = new Set();
   chrome.storage.local.get('overlayLayers').then(({ overlayLayers = [] }) => {

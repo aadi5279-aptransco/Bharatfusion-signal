@@ -196,7 +196,7 @@ function Gauge({r}){
   </div>;
 }
 
-function SMC({smc}){
+export function SMC({smc}){
   const tfs=Object.keys(smc||{});
   const [tf,setTf]=useState(tfs[0]);
   const s=smc?.[tf]||smc?.[tfs[0]];
@@ -233,7 +233,7 @@ function SMC({smc}){
   </>;
 }
 
-function Volume({v,kind='share'}){
+export function Volume({v,kind='share'}){
   const tfs=Object.entries(v?.by_tf||{});
   return <>
     {v?.note&&<div className="notice">{v.note}</div>}

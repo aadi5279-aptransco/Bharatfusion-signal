@@ -17,7 +17,7 @@ import re
 from bisect import bisect_right
 from datetime import datetime
 
-from . import config, standalone
+from . import config, signals as SG, standalone
 from .coords import ChartMap, Map, app_symbol, app_timeframe, match
 
 FINISHED = ('previous_week', 'previous_day', 'previous_month', 'previous_quarter')
@@ -328,6 +328,7 @@ def link_reading(reading, parsed, link, *, opening=None):
         return reading
     sym, why_s = app_symbol(parsed.get('instrument'))
     tf, why_t = app_timeframe(parsed.get('timeframe'))
+    reading['signals'] = picture_signals(reading, tf or (parsed.get('timeframe') or {}).get('code'))   # from the chart's own candles, always
     state = {'status': 'LINKED', 'symbol': sym, 'timeframe': tf, 'app': getattr(link, 'url', None)}
     if link is None or not getattr(link, 'enabled', False):
         state.update(status='OFF', reason=getattr(link, 'why_off', None) or 'The link to the BharatSignal app is off.')
@@ -387,6 +388,34 @@ def link_reading(reading, parsed, link, *, opening=None):
     reading['mtf'] = _mtf(link, sym, tf, cmap, pane, matched)
     reading['company'] = _company(link, sym, parsed.get('instrument'))
     return reading
+
+
+def picture_signals(reading, tf=None):
+    """Trap and trend-change checks (engine/signals.py) on the picture's completed candles, placed on the picture."""
+    candles = reading.get('candles') or {}
+    items = [c for c in candles.get('items') or [] if all(isinstance(c.get(k), (int, float)) for k in ('o', 'h', 'l', 'c', 'x'))]
+    if items and 'forming' in str(items[-1].get('note') or ''):
+        items = items[:-1]
+    scale = (reading.get('price_scale') or {}).get('map')
+    if len(items) < 30 or not scale:
+        return {'status': 'DATA INSUFFICIENT', 'items': [], 'reason': f'{len(items)} completed candles on the picture; 30 are needed.' if scale else 'No price scale.'}
+    bars = {b.get('candle'): b.get('relative') for b in ((reading.get('volume') or {}).get('bars') or [])}
+    vol = [bars.get(c.get('i')) for c in items]
+    vol = vol if all(isinstance(v, (int, float)) for v in vol) else None
+    found, ctx = SG.scan(items, vol, last=3)
+    m = Map.from_dict(scale)
+    out = []
+    for e in found:
+        c = items[e['i']]
+        y = m.y(e['level']) if e.get('level') is not None else None
+        verdict = SG.verdict(e['kind'], tf)
+        out.append({**e, 'x': c['x'], 'y': round(y, 1) if y is not None and y == y else None,
+                    'y_low': round(m.y(e['low']), 1) if e.get('low') is not None else None,
+                    'y_high': round(m.y(e['high']), 1) if e.get('high') is not None else None,
+                    'tested': verdict, 'candles_ago': len(items) - 1 - e['i']})
+    return {'status': 'READ', 'items': out, 'context': ctx, 'volume': 'picture bars (relative)' if vol else 'none read',
+            'source': 'the candles on the picture (engine/signals.py); works without the BharatSignal app',
+            'tested': SG.TESTED}
 
 
 def _company(link, sym, instrument):

@@ -32,6 +32,7 @@ test('picture pixels become page pixels of the chart area', () => {
   assert.equal(toPage(payload, null), null);
   assert.equal(toPage({ ...payload, size: { w: 0, h: 0 } }, { x: 0, y: 0, w: 800, h: 450 }), null);
   assert.ok(LAYERS.includes('htf'));
+  assert.ok(LAYERS.includes('signals'));                             // Phase 10: traps and trend changes
 });
 
 test('drawings are shown only while the screen matches their picture', () => {

@@ -29,6 +29,7 @@ import SectorFlow from './sector_flow.jsx';
 import SwingSetups from './swing_setups.jsx';
 import FundamentalAnalysis from './fundamental.jsx';
 import TechnicalAnalysis from './technical.jsx';
+import InstitutionalResearch from './research.jsx';
 import {FnoPaper} from './paper_trades.jsx';
 import StrikeOI from './strike_oi.jsx';
 import Expiry from './expiry.jsx';
@@ -39,13 +40,14 @@ const SMART_TABS={'Intraday':'intraday','F&O Stocks':'fno','Swing Trades':'swing
 const AiDashboard=React.lazy(()=>import('./ai_dashboard.jsx'));
 const e=React.createElement;
 const RISK='Rule-based analytics, not investment advice. Entries and targets are not guaranteed. Trading carries risk of loss. No orders are placed.';
-const tabs=[['Dashboard','▦'],['AI Dash board','◈'],['Scanner','▤'],['Positional','◈'],['Analyse','⌕'],['Pre-Market 8 AM','☼'],['Intraday','↗'],['BTST','◷'],['FII Stock Deals','⇄'],['Index Options','⌁'],['F&O Stocks','≋'],['Swing Trades','↝'],['Multibagger','✦'],['Fundamental Analysis','§'],['Technical Analysis','⟋'],['Track Record','▤'],['Model Health','◉']];
+const tabs=[['Dashboard','▦'],['AI Dash board','◈'],['Scanner','▤'],['Positional','◈'],['Analyse','⌕'],['Pre-Market 8 AM','☼'],['Intraday','↗'],['BTST','◷'],['FII Stock Deals','⇄'],['Index Options','⌁'],['F&O Stocks','≋'],['Swing Trades','↝'],['Multibagger','✦'],['Fundamental Analysis','§'],['Technical Analysis','⟋'],['Institutional Research','◎'],['Track Record','▤'],['Model Health','◉']];
 const NAV_GROUPS=[['Overview',['Dashboard','AI Dash board','Track Record','Model Health']],
  ['Trade ideas',['Pre-Market 8 AM','Intraday','BTST','Swing Trades','Positional','Multibagger']],
  ['Derivatives',['Index Options','F&O Stocks']],
- ['Research',['Scanner','Analyse','Fundamental Analysis','Technical Analysis','FII Stock Deals']]];
+ ['Research',['Scanner','Analyse','Fundamental Analysis','Technical Analysis','FII Stock Deals']],
+ ['Institutional Research',['Institutional Research']]];
 const ICON=Object.fromEntries(tabs);
-const route={'Fundamental Analysis':'fundamental','Technical Analysis':'technical','AI Dash board':'ai-dashboard','Model Health':'model-health','Scanner':'scanner','Positional':'positional','Dashboard':'dashboard','Analyse':'analyse','Pre-Market 8 AM':'pre-market','Intraday':'intraday','BTST':'btst','FII Stock Deals':'fii-stock-deals','Index Options':'index-options','F&O Stocks':'fo-stocks','Swing Trades':'swing-trades','Multibagger':'multibagger','Track Record':'track-record'};
+const route={'Institutional Research':'research','Fundamental Analysis':'fundamental','Technical Analysis':'technical','AI Dash board':'ai-dashboard','Model Health':'model-health','Scanner':'scanner','Positional':'positional','Dashboard':'dashboard','Analyse':'analyse','Pre-Market 8 AM':'pre-market','Intraday':'intraday','BTST':'btst','FII Stock Deals':'fii-stock-deals','Index Options':'index-options','F&O Stocks':'fo-stocks','Swing Trades':'swing-trades','Multibagger':'multibagger','Track Record':'track-record'};
 async function api(url,options={}){const res=await fetch(url,{...options,headers:{Accept:'application/json',...(options.headers||{})},cache:'no-store'});const body=await res.json();if(!res.ok)throw Error(body.error||`HTTP ${res.status}`);return body;}
 function Text({children,muted=false}){return e('span',{className:muted?'muted':''},children);}
 function Badge({children,type=''}){return e('span',{className:`badge ${type}`},children);}
@@ -1022,7 +1024,7 @@ function App(){
  const [refreshBusy,setRefreshBusy]=useState(false);const [refreshError,setRefreshError]=useState('');
  useEffect(()=>{document.documentElement.dataset.theme=theme;localStorage.setItem('bharat-theme',theme);},[theme]);
  useEffect(()=>{if(exitState==='requested')return;let alive=true;const load=async()=>{try{const h=await api('/api/v1/health');if(alive)setHealth(h);}catch{if(alive)setHealth({status:'OFFLINE',read_only:true});}};load();const id=setInterval(load,15000);return()=>{alive=false;clearInterval(id);};},[exitState]);
- useEffect(()=>{if(exitState==='requested'||active==='AI Dash board'||active==='Analyse'||active==='Scanner'||active==='Positional'||active==='Fundamental Analysis'||active==='Technical Analysis')return;let alive=true;const load=async()=>{try{const d=await api('/api/v1/market-insights/'+route[active]);if(alive){setData(d);setError('');}}catch(ex){if(alive)setError(ex.message);}};load();const id=setInterval(load,20000);return()=>{alive=false;clearInterval(id);};},[active,exitState]);
+ useEffect(()=>{if(exitState==='requested'||active==='AI Dash board'||active==='Analyse'||active==='Scanner'||active==='Positional'||active==='Fundamental Analysis'||active==='Technical Analysis'||active==='Institutional Research')return;let alive=true;const load=async()=>{try{const d=await api('/api/v1/market-insights/'+route[active]);if(alive){setData(d);setError('');}}catch(ex){if(alive)setError(ex.message);}};load();const id=setInterval(load,20000);return()=>{alive=false;clearInterval(id);};},[active,exitState]);
  const onRefresh=async()=>{
   if(refreshBusy)return;
   setRefreshBusy(true);setRefreshError('');
@@ -1069,7 +1071,7 @@ function App(){
  },[active,data.symbol,data.live]);
  const select=label=>{if(label===active)return;searchVersion.current++;setBusy(false);setActive(route[label]?label:'Dashboard');setError('');setData({});};
  const openFundamental=symbol=>{sessionStorage.setItem('fa-symbol',symbol);select('Fundamental Analysis');};
- useEffect(()=>{const go=ev=>{const {tab,symbol}=ev.detail||{};if(!route[tab])return;if(symbol)sessionStorage.setItem(tab==='Technical Analysis'?'ta-symbol':'fa-symbol',symbol);select(tab);};window.addEventListener('open-tab',go);return()=>window.removeEventListener('open-tab',go);});
+ useEffect(()=>{const go=ev=>{const {tab,symbol}=ev.detail||{};if(!route[tab])return;if(symbol)sessionStorage.setItem(tab==='Technical Analysis'?'ta-symbol':tab==='Institutional Research'?'ir-symbol':'fa-symbol',symbol);select(tab);};window.addEventListener('open-tab',go);return()=>window.removeEventListener('open-tab',go);});
  if(exitState==='requested')return e('main',{className:'content'},e('section',{className:'panel',style:{padding:32}},e('h1',null,'Exit requested'),e('p',null,'BharatSignal is shutting down its local server and background scans. You can close this browser tab.'),e('p',null,'To open it again, double-click START_INSIGHTS.bat. Your settings and saved data are retained.')));
  return e('div',{className:'shell'},
   e('aside',{className:'sidebar'},e('div',{className:'brand'},e('div',{className:'brand-icon'},'B'),e('div',null,e('strong',null,'BHARATSIGNAL'),e('small',null,'FUSION · PRO'))),
@@ -1084,8 +1086,8 @@ function App(){
       '. Live prices, scans and the 09:40 list are paused. Generate a new access token in Dhan Web, paste it into .env as DHAN_ACCESS_TOKEN and restart the app.'):
      health.token?.expires_soon?e('div',{className:'notice warning token-banner'},'The Dhan token expires at '+when(health.token.expires_at)+'. Renew it in Dhan Web before then.'):null,
     e('div',{className:'utility-bar'},e(NotificationCenter,{onOpen:select}),e(DataHealth,{data:health.data_layer}),
-     ['AI Dash board','Fundamental Analysis','Technical Analysis'].includes(active)?null:e(PatternInspector,{tab:active}),e('p',{className:'utility-risk'},RISK)),
-    exitError?e(Notice,{warning:true},exitError):null,data&&data.restored_note&&!['Analyse','AI Dash board','Scanner','Positional','Fundamental Analysis','Technical Analysis'].includes(active)?e(Notice,null,data.restored_note):null,
+     ['AI Dash board','Fundamental Analysis','Technical Analysis','Institutional Research'].includes(active)?null:e(PatternInspector,{tab:active}),e('p',{className:'utility-risk'},RISK)),
+    exitError?e(Notice,{warning:true},exitError):null,data&&data.restored_note&&!['Analyse','AI Dash board','Scanner','Positional','Fundamental Analysis','Technical Analysis','Institutional Research'].includes(active)?e(Notice,null,data.restored_note):null,
     error?e(Notice,{warning:true},error):null,
     active==='Intraday'?e(OpeningTop5):null,
     active==='Intraday'?e(SectorFlow):null,
@@ -1093,8 +1095,9 @@ function App(){
     active==='Index Options'?e(StrikeOI):null,
     ['Index Options','F&O Stocks'].includes(active)?e(Expiry,{key:'expiry-'+active,tab:active==='Index Options'?'index':'stocks'}):null,
     ['Index Options','F&O Stocks'].includes(active)?e(OptionRetest,{key:active,tab:active==='Index Options'?'index':'stocks'}):null,
-    !['Positional','Scanner','Model Health','AI Dash board','Fundamental Analysis','Technical Analysis'].includes(active)&&e(TabEvidence,{info:data.phase4}),
+    !['Positional','Scanner','Model Health','AI Dash board','Fundamental Analysis','Technical Analysis','Institutional Research'].includes(active)&&e(TabEvidence,{info:data.phase4}),
     active==='Fundamental Analysis'?e(FundamentalAnalysis):null,
+    active==='Institutional Research'?e(InstitutionalResearch):null,
     active==='Technical Analysis'?e(TechnicalAnalysis):null,
     ['Intraday','F&O Stocks','Swing Trades'].includes(active)?e(Section,{title:'Scheduled liquidity shortlist',fold:true,hint:(data.liquidity?.status||'Waiting for 09:45')+' · selected '+(data.liquidity?.selected_counts?.[route[active]]??0)},
      e('p',null,'Broad discovery: 09:45, 10:00, 11:00, 12:00, 13:00, 14:00, 15:00 IST. Strategy checks: every 5 minutes on stored selections only.'),

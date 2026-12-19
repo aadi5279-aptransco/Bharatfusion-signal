@@ -737,6 +737,16 @@ def create_app(service=None):
         except ValueError as exc:return jsonify(error=str(exc)),400
         except Exception as exc:return jsonify(error=f'The combined assessment failed: {type(exc).__name__}'),503
 
+    @app.get('/api/v1/research/recent')
+    def research_recent():
+        return jsonify(service.research_desk.recent())
+
+    @app.get('/api/v1/research/<symbol>/history')
+    def research_history(symbol):
+        # The INSTITUTIONAL RESEARCH dashboard's history: fundamental versions, combined and technical journals. Read-only.
+        try:return jsonify(service.research_desk.history(symbol))
+        except ValueError as exc:return jsonify(error=str(exc)),400
+
     @app.get('/api/v1/chart-link/company/<symbol>')
     def chart_link_company(symbol):
         # Read-only, for the AI Chart Reader on this PC: the saved fundamental report and today's technical analysis combined.

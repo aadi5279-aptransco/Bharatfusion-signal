@@ -118,6 +118,8 @@ class InsightsService:
         self.chart_link=ChartLink(self,_holiday_set)    # Read-only levels and candles for the AI Chart Reader.
         from insights.combined import Combined
         self.combined=Combined(self)                    # Technical + fundamental assessment: trading signals and investment decision kept apart.
+        from insights.research_desk import ResearchDesk
+        self.research_desk=ResearchDesk(self)           # INSTITUTIONAL RESEARCH dashboard: a company's history across the engines.
         from insights.sector_flow import SectorFlow
         from insights.technical import data as _ta_data
         self.sector_flow=SectorFlow(self,getattr(self.smart_money,'footprints',None),lambda now:_ta_data.market_open(now,_holiday_set(),dict(segment='IDX_I')))

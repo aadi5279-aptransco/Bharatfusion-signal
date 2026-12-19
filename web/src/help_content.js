@@ -167,6 +167,18 @@ export const TABS = {
       'Press "Technical analysis of SYMBOL →" on a report to open the same company in Technical Analysis for entry, stop and targets.'],
     terms: ['DCF', 'Reverse DCF', 'WACC / cost of equity', 'Beta', 'Justified P/B', 'PEG', 'P/E', 'ROCE', 'ROE', 'CAGR', 'Free cash flow', 'Cash conversion', 'Piotroski score', 'Debt to equity', 'Promoter holding', 'FII / DII', 'Margin of safety'],
   },
+  'Institutional Research': {
+    intro: 'One company in ten tabs, from the app\'s own engines: Dhan candles for the chart, drawings and period levels, the Technical Analysis, the fundamental report and the combined assessment. Every figure keeps its source; nothing is ordered.',
+    steps: ['Type an NSE symbol and press Open. The chart, drawings and period levels come first; the Technical Analysis takes 10 to 40 seconds the first time; the fundamental report opens if one is saved, otherwise it is made (one company page). The coloured labels at the top say what has loaded.',
+      '1. Live Chart Analysis: candles of the chosen timeframe with every zone, trendline, channel, pitchfork, Fibonacci level, pattern, harmonic and the previous week, day, month and quarter levels; tick a layer off to hide it. While the last candle is forming it updates every minute. The guide says what to watch on the next closes.',
+      '2. Trendline Analysis and 3. Support & Resistance list each drawing with its start and end, breakout level, direction, status, confirmation, invalidation, target, quality score, the observation it rests on and what its kind did in the back-test (all lost after costs, so they are watch-only).',
+      '4. Previous Week OHLC: previous week open, high, low, close and midpoint (PWO, PWH, PWL, PWC, PWE), previous day, current day, opening range, previous month and quarter, each with how far the price is from it.',
+      '5. Fibonacci & Harmonic Patterns, 6. SMC Analysis and 7. Volume & Divergence come from the same engines as the Technical Analysis tab.',
+      '8. Fundamental Analysis is the full report with a source for every figure; "Make a new fundamental report" reads the company page again and keeps the earlier one as a version. 9. Valuation Dashboard: every method, the inputs, multiples, the reverse DCF and the bear, base and bull values against the price. 10. Combined Investment Assessment: the investment decision and the trading signals, kept apart.',
+      'History (below the tabs): every saved fundamental report with Open and Compare, and the combined assessment by day with the days its decision changed.',
+      'Export PDF prints all ten tabs one after another, each on a new page: choose "Save as PDF" in the print window.'],
+    terms: ['PWH / PWL', 'Trendline', 'Order block', 'Fair value gap', 'Fibonacci retracement', 'Harmonic PRZ', 'Divergence', 'DCF', 'Reverse DCF', 'Margin of safety'],
+  },
   'Technical Analysis': {
     intro: 'A full technical analysis of one NSE share, index (NIFTY, BANK NIFTY, FINNIFTY, MIDCAP NIFTY, SENSEX, NIFTY sector indices) or MCX Crude Oil on ten timeframes, ending in an intraday, swing and positional plan, or a clear reason to wait.',
     steps: ['Type the NSE symbol (for example RELIANCE), an index (NIFTY, BANKNIFTY, NIFTY IT) or CRUDEOIL and press Analyse, or press one of the index and crude buttons. When the candles of an index carry no volume, the volume checks are left out for it instead of reading as weak; Crude Oil uses the current MCX future and MCX hours (09:00 to 23:30 or 23:55).'

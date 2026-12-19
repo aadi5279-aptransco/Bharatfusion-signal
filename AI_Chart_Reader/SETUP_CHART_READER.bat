@@ -101,6 +101,10 @@ echo plans are watch-only after their back-test^). Make the share's fundamental 
 echo Without the app, or on a chart it does not read ^(any broker, TradingView, options, foreign markets^), the Chart
 echo Reader now draws support and resistance zones, a trendline, Fibonacci and a guide from the picture's own candles,
 echo marked picture-only. Their zone alerts lost after costs in the back-test, so they are watch-only.
+echo Version 0.8.0 checks every chart's own candles for traps ^(bull and bear traps, liquidity sweeps, overextension^)
+echo and early trend changes ^(change of character, RSI divergence, compression^), with or without the app, shown
+echo on a Traps layer and in the popup. Back-tested after costs: all lost on 15-minute candles; on daily candles a
+echo bear trap and a sweep of the lows ^(bought^) kept a small edge that faded on the later year. Watch-only otherwise.
 echo Press Reload on the AI Chart Reader card in chrome://extensions after this setup. Nothing is ever ordered.
 (<nul set /p="%CD%\extension")| clip
 echo.
