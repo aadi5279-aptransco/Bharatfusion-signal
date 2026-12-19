@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "AI Chart Reader",
   "short_name": "Chart Reader",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "description": "Finds the chart on your broker or TradingView page and sends a picture of only the chart to the AI Chart Reader engine on this PC, which reads its prices. No login, no account data, no orders.",
   "minimum_chrome_version": "116",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAvUScp0cxBYVMrl2ZCYgM6KlixFGhPnWgrSP0UsXgIImgfFoagPFSRgnakcPvr2z9d8icMJhI+NWdzluz9bYFOlSm0oOzHU2ZWgkfuR63S8i8wX/q+Tplob8Xnk08hq2ZPXH8o/LSB7eNE/4M2xSaFNdHNI/C6c8mY2uFqwEud0S9J1luZqNUROUUF3TP2Z2U1U53dEX/9YwXi7T453rx2pa1Uc6k0ZQIYW8i35ubTFki71I38iwXz7YVkieGQojXpGfgiA94KHjpXwli+50dsdT6EstnukSPYphkb4+XO8TDZ2Rk5rMscBlCrSuJPbVLD+at+3bRBYdT3bJTMUf5JQIDAQAB",

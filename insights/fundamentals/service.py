@@ -31,6 +31,12 @@ def clean(symbol):
     return s
 
 
+# Found by the Phase 11 live check: the statements source has a page for the NIFTY index itself, and a report was made
+# for it as if it were a company. Indices and commodities are refused here; any page without statements is refused below.
+NOT_COMPANIES = {'NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'SENSEX', 'BANKEX', 'CRUDEOIL', 'NIFTYIT', 'NIFTYNEXT50',
+                 'INDIAVIX', 'GOLD', 'SILVER', 'NATURALGAS'}
+
+
 def _nse_quote(symbol):
     """NSE's classification of a share (the AI dashboard's reader of NSE's quote data)."""
     from insights.ai_dashboard import universe
@@ -148,7 +154,13 @@ class Fundamentals:
     def analyse(self, symbol, now=None, refresh=False, assumptions=None, save=True, max_age=0):
         now = now or datetime.now(IST)
         symbol = clean(symbol)
+        if symbol in NOT_COMPANIES:
+            raise ValueError(f'{symbol} is an index or a commodity, not a company: there is no fundamental report for it. '
+                             'Its technical analysis works as usual.')
         st, url = self.statements(symbol, now, refresh, max_age)
+        if not ((st.get('profit_loss') or {}).get('rows') and (st.get('profit_loss') or {}).get('columns')):
+            raise ValueError(f"{st.get('name') or symbol} has no company statements on its page (an index, a fund or an ETF?): "
+                             'the fundamental report is for companies only.')
         today = str(now.date())
         self._prices = {k: v for k, v in self._prices.items() if k.endswith(today)}
         ids = engine.ids(self.root)

@@ -437,10 +437,15 @@
   addEventListener('keydown', e => { if (/^(Arrow|Page|Home|End)|^[+\-=]$/.test(e.key) && !ours(e)) moved('the chart may have moved'); }, { passive: true, capture: true });
   addEventListener('scroll', () => moved('the page scrolled'), { passive: true, capture: true });
   const setOverlayVisible = on => { if (overlayHost) overlayHost.style.visibility = on ? 'visible' : 'hidden'; };
-  const repaint = () => Promise.race([
-    new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))),
-    new Promise(r => setTimeout(r, 120)),
-  ]);
+  // Wait until the hidden drawings have really left the screen: two painted frames. A busy PC can take longer than a
+  // fixed 120 ms (the old race), and a picture taken too early carried the drawings, which then never matched the clean
+  // screen again (seen in the Phase 11 full test run). The cap is only for a tab that stops painting.
+  const repaint = () => new Promise(resolve => {
+    let done = false;
+    const finish = () => { if (!done) { done = true; resolve(); } };
+    requestAnimationFrame(() => requestAnimationFrame(finish));
+    setTimeout(finish, 1000);
+  });
 
   // ---------------------------------------------------------------- monitoring loop
 
