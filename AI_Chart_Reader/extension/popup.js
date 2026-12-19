@@ -159,8 +159,42 @@ function renderGuide(r, engineOk) {
   $('guideNote').textContent = [g.tested, g.note].filter(Boolean).join(' ');
 }
 
+// The company view from the BharatSignal app (a share only): fundamentals and technicals combined, with the investment
+// decision and the trading signals kept apart. Text only, built with textContent.
+function renderCompany(r, engineOk) {
+  const card = $('companyCard');
+  const c = r && r.company;
+  card.classList.toggle('hidden', !engineOk || !c);
+  if (!engineOk || !c) return;
+  const sum = $('coSummary'), why = $('coWhy'), trades = $('coTrades');
+  sum.replaceChildren(); why.replaceChildren(); trades.replaceChildren();
+  const add = (list, text, cls) => { const li = document.createElement('li'); if (cls) li.className = cls; li.textContent = text; list.append(li); };
+  if (c.status !== 'READ') {
+    $('coDecision').textContent = 'DATA INSUFFICIENT'; $('coDecision').className = 'pill muted';
+    add(sum, c.reason || 'No company view.'); $('coHorizon').textContent = ''; $('coNote').textContent = '';
+    return;
+  }
+  const inv = c.investment || {};
+  const dec = $('coDecision');
+  dec.textContent = `${inv.decision}${inv.conviction ? ' · ' + inv.conviction : ''}`;
+  dec.className = `pill ${inv.decision === 'BUY' ? 'good' : inv.decision === 'SELL' ? 'warnpill' : 'muted'}`;
+  for (const x of c.summary || []) add(sum, `${x.label}: ${x.value}`);
+  $('coHorizon').textContent = inv.horizon ? `· ${inv.horizon}` : '';
+  if (inv.rule) add(why, inv.rule);
+  for (const w of inv.why || []) add(why, w);
+  if (inv.entry_zone) add(why, `Entry zone ${fmt(inv.entry_zone[0])}–${fmt(inv.entry_zone[1])} · stop ${fmt(inv.stop_loss)} (technical invalidation)`);
+  for (const t of c.trading || []) {
+    const word = String(t.signal || '');
+    add(trades, `${t.style}: ${word}${t.note ? ' — ' + t.note : ''}${t.watch_only ? ' (watch-only)' : ''}`,
+      word.startsWith('BUY') ? 'up' : word.startsWith('SELL') ? 'down' : '');
+  }
+  if (!(c.trading || []).length) add(trades, c.technical_reason || 'No technical analysis yet.');
+  $('coNote').textContent = [c.preparing ? c.technical_reason : '', c.fundamental ? '' : c.fundamental_reason, c.note].filter(Boolean).join(' ');
+}
+
 function renderReading(r, engineOk, sent) {
   renderGuide(r, engineOk);
+  renderCompany(r, engineOk);
   const card = $('readingCard');
   card.classList.toggle('hidden', !engineOk);
   if (!engineOk) return;

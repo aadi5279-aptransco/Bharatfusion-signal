@@ -1,9 +1,10 @@
 """Optional, read-only link to the BharatSignal app on this PC, for candle dates and period levels.
 
-The Chart Reader asks the app three questions by symbol: the candles of a timeframe, the period levels (previous week,
-previous day, current day, opening range, previous month, previous quarter), and the drawings with a guide (zones,
-trendlines, channels, pitchfork, Fibonacci). The app answers from Dhan's candles. No
-account data, no orders. Only an address on this PC is accepted, and no proxy is used.
+The Chart Reader asks the app by symbol: the candles of a timeframe, the period levels (previous week, previous day,
+current day, opening range, previous month, previous quarter), the drawings with a guide (zones, trendlines, channels,
+pitchfork, Fibonacci), the higher timeframes, and for a share the company view (its fundamental report and technical
+analysis combined). The app answers from Dhan's candles and its saved reports. No account data, no orders. Only an
+address on this PC is accepted, and no proxy is used.
 
 Settings (environment): CHART_READER_APP_URL (default http://127.0.0.1:8765), CHART_READER_APP_LINK=0 turns it off.
 Without the app the picture is still read; dates and period levels are then DATA INSUFFICIENT.
@@ -20,8 +21,9 @@ from urllib.error import HTTPError, URLError
 
 DEFAULT_URL = 'http://127.0.0.1:8765'
 LOCAL = ('127.0.0.1', 'localhost', '::1')
-TTL = {'levels': 60.0, 'candles': 20.0, 'drawings': 20.0, 'mtf': 20.0}
-WAIT = {'levels': 30.0, 'candles': 20.0, 'drawings': 30.0, 'mtf': 45.0}     # the app reads Dhan first: its first answer can take 10-20 s
+TTL = {'levels': 60.0, 'candles': 20.0, 'drawings': 20.0, 'mtf': 20.0, 'company': 300.0}
+WAIT = {'levels': 30.0, 'candles': 20.0, 'drawings': 30.0, 'mtf': 45.0, 'company': 20.0}   # the app reads Dhan first: its first answer can take 10-20 s
+PREPARING_TTL = 15.0    # a company view whose technical side is still being made is asked again soon
 
 
 class AppLink:
@@ -95,6 +97,18 @@ class AppLink:
         """The chart's timeframe and the higher ones, built at the same moment (insights/chart_link.mtf)."""
         return self._get(f"/api/v1/chart-link/mtf/{urllib.parse.quote(str(symbol), safe='')}", {'tf': tf},
                          TTL['mtf'], WAIT['mtf'])
+
+    def company(self, symbol):
+        """The share's saved fundamental report and today's technical analysis combined (insights/combined.py): an investment
+        decision and the trading signals, kept apart. The app never reads a company page for this."""
+        path = f"/api/v1/chart-link/company/{urllib.parse.quote(str(symbol), safe='')}"
+        body, err = self._get(path, {}, TTL['company'], WAIT['company'])
+        if body and body.get('preparing'):
+            with self.lock:
+                key = (path, ())
+                if key in self.cache:
+                    self.cache[key] = (time.monotonic() - (TTL['company'] - PREPARING_TTL),) + self.cache[key][1:]
+        return body, err
 
     def state(self):
         return {'enabled': self.enabled, 'url': self.url, 'why_off': self.why_off,

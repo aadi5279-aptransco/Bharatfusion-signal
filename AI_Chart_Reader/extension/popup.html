@@ -8,7 +8,7 @@
 <body class="popup">
 <header>
   <strong>AI Chart Reader</strong>
-  <span class="pill muted">Phase 5 · draws on your chart</span>
+  <span class="pill muted">Phase 9 · chart + company</span>
 </header>
 
 <section id="engine" class="row between"><span><span class="dot"></span><span id="engineText">Checking the engine…</span></span>
@@ -55,6 +55,16 @@
   <div class="small"><b>Watch on the next closes</b></div>
   <ul id="watchList" class="small guide"></ul>
   <p id="guideNote" class="small muted"></p>
+</section>
+
+<section class="card hidden" id="companyCard">
+  <div class="row between"><b>Company · BharatSignal</b><span id="coDecision" class="pill muted">—</span></div>
+  <ul id="coSummary" class="small guide"></ul>
+  <div class="small"><b>Investment decision</b> <span id="coHorizon" class="muted"></span></div>
+  <ul id="coWhy" class="small guide"></ul>
+  <div class="small"><b>Trading signals</b> <span class="muted">(separate from the investment decision)</span></div>
+  <ul id="coTrades" class="small guide"></ul>
+  <p id="coNote" class="small muted"></p>
 </section>
 
 <section class="grid">

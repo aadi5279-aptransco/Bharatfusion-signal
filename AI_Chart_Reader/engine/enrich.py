@@ -7,6 +7,9 @@ levels       previous week / day, current day, opening range, previous month / q
 drawings     zones, trendlines, channels, a pitchfork and Fibonacci from the app (insights/drawings.py), each placed on
              the picture: a point (candle time, price) goes to x through the matched candles, counted in candles, so a
              line keeps its slope per candle; prices go to y through the scale. A guide says what to watch.
+             Without the app's drawings (app stopped, link off, or a chart the app does not read: any broker, TradingView,
+             options, foreign markets) engine/standalone.py draws from the picture's own candles, labelled picture-only.
+company      for an NSE share: the app's fundamental report and technical analysis combined (Phase 9).
 """
 from __future__ import annotations
 
@@ -14,7 +17,7 @@ import re
 from bisect import bisect_right
 from datetime import datetime
 
-from . import config
+from . import config, standalone
 from .coords import ChartMap, Map, app_symbol, app_timeframe, match
 
 FINISHED = ('previous_week', 'previous_day', 'previous_month', 'previous_quarter')
@@ -331,12 +334,15 @@ def link_reading(reading, parsed, link, *, opening=None):
     elif why_s or why_t:
         state.update(status='NOT LINKED', reason=why_s or why_t)
     reading['chart_link'] = state
+    tf_label = tf or (parsed.get('timeframe') or {}).get('label') or (parsed.get('timeframe') or {}).get('code')
     if state['status'] != 'LINKED':
         reading['levels'] = {'status': 'DATA INSUFFICIENT', 'groups': [],
                              'reason': state['reason'] + ' Period levels need the app (the picture shows no dates).'}
-        reading['drawings'] = {'status': 'DATA INSUFFICIENT', 'items': [], 'guide': None,
-                               'reason': state['reason'] + ' Drawings and the guide need the app (Dhan candles).'}
+        # Standalone: any chart on any site still gets zones, a trendline, Fibonacci and a guide from its own candles.
+        reading['drawings'] = standalone.analyse(reading, tf_label, state['reason'])
         reading['mtf'] = {'status': 'DATA INSUFFICIENT', 'items': [], 'reason': state['reason']}
+        reading['company'] = None if (parsed.get('instrument') or {}).get('kind') != 'equity' else \
+            {'status': 'DATA INSUFFICIENT', 'reason': state['reason'] + ' The company view needs the BharatSignal app.'}
         return reading
 
     candles = reading.get('candles') or {}
@@ -376,5 +382,27 @@ def link_reading(reading, parsed, link, *, opening=None):
     app_times = [c['t'] for c in app_rows]
     reading['levels'] = _levels(link, sym, opening, cmap, pane, app_times, matched)
     reading['drawings'] = _drawings(link, sym, tf, cmap, app_rows, pane, matched)
+    if reading['drawings'].get('status') != 'READ':          # the app gave none: draw from the picture itself
+        reading['drawings'] = standalone.analyse(reading, tf_label, reading['drawings'].get('reason'))
     reading['mtf'] = _mtf(link, sym, tf, cmap, pane, matched)
+    reading['company'] = _company(link, sym, parsed.get('instrument'))
     return reading
+
+
+def _company(link, sym, instrument):
+    """For a share: the app's combined view, trimmed to what the popup shows. Indices and crude oil have no company."""
+    if (instrument or {}).get('kind') != 'equity':
+        return None
+    if not hasattr(link, 'company'):
+        return {'status': 'DATA INSUFFICIENT', 'reason': 'This link cannot ask for the company view.'}
+    got, err = link.company(sym)
+    if not got or got.get('error') or not got.get('investment'):
+        return {'status': 'DATA INSUFFICIENT', 'reason': err or (got or {}).get('error') or 'No answer.'}
+    inv, f, t = got['investment'], got.get('fundamental') or {}, got.get('technical') or {}
+    return {'status': 'READ', 'symbol': got.get('symbol'), 'name': got.get('name'), 'built': got.get('built'),
+            'summary': [x for x in got.get('summary') or [] if x.get('label') not in ('INVESTMENT DECISION', 'TIME HORIZON')],
+            'investment': {k: inv.get(k) for k in ('decision', 'horizon', 'rule', 'entry_zone', 'stop_loss', 'conviction')} | {'why': (inv.get('why') or [])[:4]},
+            'trading': [{k: x.get(k) for k in ('style', 'signal', 'note', 'watch_only', 'horizon')} for x in got.get('trading') or []],
+            'fundamental': f.get('available', False), 'fundamental_reason': None if f.get('available') else f.get('reason'),
+            'technical': t.get('available', False), 'technical_reason': None if t.get('available') else t.get('reason'),
+            'preparing': bool(got.get('preparing')), 'note': got.get('note')}

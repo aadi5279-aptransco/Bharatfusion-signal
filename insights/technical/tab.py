@@ -117,6 +117,8 @@ class TechnicalTab:
             return out
 
     def _save(self, r):
+        if not r.get('timeframes') and not (r.get('overview') or {}).get('available'):
+            return                                        # no candles were read (Dhan down): keep the last good saved report
         try:
             self._path('reports', f"{r['symbol']}.json").write_text(json.dumps(r, ensure_ascii=False), 'utf-8')
             path = self._path('journal.json')

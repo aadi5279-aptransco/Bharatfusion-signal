@@ -728,6 +728,24 @@ def create_app(service=None):
         except ValueError as exc:return jsonify(error=str(exc)),400
         except Exception:return jsonify(error='Dhan could not be read for this symbol just now; try again in a moment'),503
 
+    @app.get('/api/v1/combined/<symbol>')
+    def combined_view(symbol):
+        # The combined technical and fundamental assessment: the technical analysis runs if needed (10-40 s); make=1 also makes
+        # a missing fundamental report (one company page).
+        try:return jsonify(service.combined.view(symbol,make=request.args.get('make')=='1',wait=True))
+        except PermissionError as exc:return jsonify(error=str(exc)),429
+        except ValueError as exc:return jsonify(error=str(exc)),400
+        except Exception as exc:return jsonify(error=f'The combined assessment failed: {type(exc).__name__}'),503
+
+    @app.get('/api/v1/chart-link/company/<symbol>')
+    def chart_link_company(symbol):
+        # Read-only, for the AI Chart Reader on this PC: the saved fundamental report and today's technical analysis combined.
+        # Never reads a company page; a technical analysis not made today starts in the background and the answer says so.
+        if request.remote_addr not in ('127.0.0.1','::1'):return jsonify(error='Local requests only'),403
+        try:return jsonify(service.combined.view(symbol,make=False,wait=False))
+        except ValueError as exc:return jsonify(error=str(exc)),400
+        except Exception:return jsonify(error='The combined assessment could not be made just now; try again in a moment'),503
+
     @app.get('/api/v1/chart-link/mtf/<symbol>')
     def chart_link_mtf(symbol):
         # Read-only: the chart's timeframe and the higher ones, built together, for the AI Chart Reader on this PC.

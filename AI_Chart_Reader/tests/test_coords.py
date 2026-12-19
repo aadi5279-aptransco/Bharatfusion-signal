@@ -68,6 +68,26 @@ class FakeLink:
         self.asked.append(('mtf', symbol, tf))
         return (self.mtf_body, None) if self.mtf_body else (None, 'no other timeframes')
 
+    company_body = None
+
+    def company(self, symbol):
+        self.asked.append(('company', symbol))
+        return (self.company_body, None) if self.company_body else (None, 'The BharatSignal app gave no company view.')
+
+
+def company_body(preparing=False):
+    """Like the app's /api/v1/chart-link/company answer (insights/combined.py)."""
+    return dict(symbol='RELIANCE', name='Reliance Industries', built='2026-12-19T11:00:00+05:30', preparing=preparing,
+                summary=[dict(label='COMPANY QUALITY', value='STRONG (78/100)'), dict(label='VALUATION', value='FAIRLY VALUED'),
+                         dict(label='INVESTMENT DECISION', value='HOLD'), dict(label='TIME HORIZON', value='LONG-TERM (a year and more)')],
+                investment=dict(decision='HOLD', horizon='LONG-TERM (a year and more)', rule='The company rating is HOLD.',
+                                why=['Fundamentals: fair value.', 'Keep it if you hold it.'], entry_zone=[1200.0, 1240.0], stop_loss=1180.0,
+                                conviction='MEDIUM'),
+                trading=[dict(style='intraday', signal='NO TRADE', note='Fundamentals do not change a failed technical set-up.', watch_only=True),
+                         dict(style='swing', signal='BUY (developing)', note=None, watch_only=True)],
+                fundamental=dict(available=True), technical=dict(available=not preparing, reason='being prepared' if preparing else None),
+                note='Research, not advice.')
+
 
 def hours():
     """One-hour candle start times (IST seconds) on the three days of times(): 09:15, 10:15 ... 15:15."""
@@ -349,7 +369,8 @@ class DrawingPlacementTests(unittest.TestCase):
     def test_no_drawings_from_the_app(self):
         r = read_picture(self.data)
         link_reading(r, PARSED, FakeLink(self.rows, levels_body(self.candles)))
-        self.assertEqual(r['drawings']['status'], 'DATA INSUFFICIENT')
+        self.assertEqual((r['drawings']['status'], r['drawings']['source']), ('READ', 'picture'))   # Phase 9: drawn from the picture
+        self.assertIn('no drawings', r['drawings']['app_reason'])
         self.assertEqual(r['levels']['status'], 'READ')                 # levels still come
 
     def test_summary_carries_the_guide(self):
@@ -360,6 +381,62 @@ class DrawingPlacementTests(unittest.TestCase):
         self.assertEqual(g['watch'][0]['side'], 'above')
         self.assertGreaterEqual(g['drawn'], 2)
         self.assertEqual(g['alerts'][0]['works'], False)
+
+
+class CompanyViewTests(unittest.TestCase):
+    """Phase 9: for a share, the app's combined fundamental and technical view rides along with the reading."""
+    @classmethod
+    def setUpClass(cls):
+        cls.candles = random_candles(160, seed=21)
+        cls.data, cls.truth = render(cls.candles)
+        cls.rows = app_rows(cls.candles)
+        cls.share = {'instrument': {'status': 'READ', 'kind': 'equity', 'symbol': 'RELIANCE'}, 'timeframe': PARSED['timeframe']}
+
+    def link(self, body):
+        link = FakeLink(self.rows, levels_body(self.candles), drawings=drawings_body(self.rows))
+        link.company_body = body
+        return link
+
+    def test_a_share_gets_the_company_view_and_the_popup_its_short_form(self):
+        from engine.store import Store
+        r = read_picture(self.data)
+        link = self.link(company_body())
+        link_reading(r, self.share, link)
+        c = r['company']
+        self.assertEqual((c['status'], c['symbol'], c['investment']['decision']), ('READ', 'RELIANCE', 'HOLD'))
+        self.assertNotIn('INVESTMENT DECISION', [x['label'] for x in c['summary']])     # shown once, as the decision
+        self.assertEqual([t['signal'] for t in c['trading']], ['NO TRADE', 'BUY (developing)'])
+        self.assertIn(('company', 'RELIANCE'), link.asked)
+        self.assertEqual(Store.summary(r)['company']['investment']['entry_zone'], [1200.0, 1240.0])
+
+    def test_an_index_has_no_company_and_a_silent_app_is_said(self):
+        r = read_picture(self.data)
+        link = self.link(company_body())
+        link_reading(r, PARSED, link)                                                   # NIFTY
+        self.assertIsNone(r['company'])
+        self.assertNotIn('company', [a[0] for a in link.asked])
+        r = read_picture(self.data)
+        link_reading(r, self.share, self.link(None))
+        self.assertEqual(r['company']['status'], 'DATA INSUFFICIENT')
+        self.assertIn('no company view', r['company']['reason'])
+
+    def test_a_technical_side_still_being_made_is_asked_again_soon(self):
+        calls = []
+
+        class Opener:
+            def open(self, req, timeout=None):
+                calls.append(req.full_url)
+                return io.BytesIO(json.dumps(company_body(preparing=True)).encode())
+        link = AppLink(url='http://127.0.0.1:8765', opener=Opener())
+        body, err = link.company('RELIANCE')
+        self.assertTrue(body['preparing'])
+        self.assertTrue(calls[0].startswith('http://127.0.0.1:8765/api/v1/chart-link/company/RELIANCE'))
+        link.company('RELIANCE')
+        self.assertEqual(len(calls), 1)                                                 # cached for now ...
+        key = next(iter(link.cache))
+        import time as _t
+        self.assertLess(_t.monotonic() - link.cache[key][0], 400)
+        self.assertGreaterEqual(_t.monotonic() - link.cache[key][0], 300 - 15 - 1)     # ... but only for about 15 s
 
 
 class HigherTimeframeAndOverlayTests(unittest.TestCase):

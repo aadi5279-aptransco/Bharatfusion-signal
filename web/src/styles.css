@@ -314,6 +314,11 @@
 .fa-quote{margin:8px 0;padding:6px 12px;border-left:3px solid var(--line);font-style:italic}
 .fa-sources{margin-top:4px}
 @media print{.fa-refs a{color:inherit}}
+.fa-combined-grid{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:16px;align-items:start}
+@media (max-width:900px){.fa-combined-grid{grid-template-columns:1fr}}
+.fa-combined th[scope=row]{text-align:left;white-space:nowrap;font-size:.8em;letter-spacing:.04em;color:var(--muted)}
+.fa-decision{border:1px solid var(--line);border-radius:12px;padding:12px 14px}.fa-decision.BUY{border-color:var(--green)}.fa-decision.SELL{border-color:var(--red)}
+.fa-decision.WAIT,.fa-decision.HOLD{border-color:var(--accent)}
 .fa-conviction{font-size:.55em;font-weight:700;margin-left:8px;color:var(--muted)}.fa-conviction.HIGH{color:var(--green)}.fa-conviction.LOW{color:var(--red)}
 .fa-rating.BUY{color:var(--green);border-color:var(--green)}.fa-rating.SELL{color:var(--red);border-color:var(--red)}.fa-rating.HOLD{color:var(--accent);border-color:var(--accent)}
 @media(max-width:700px){.top5-levels{grid-template-columns:1fr}}

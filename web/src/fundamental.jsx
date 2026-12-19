@@ -77,6 +77,43 @@ function Markdown({text}){
     return <p key={i}>{t.replace(/\*\*/g,'')}</p>;})}</div>;
 }
 
+// The combined technical + fundamental assessment (insights/combined.py): the investment decision and the trading
+// signals are two separate outputs.
+function Combined({symbol}){
+  const [d,setD]=useState(null),[busy,setBusy]=useState(false),[err,setErr]=useState('');
+  useEffect(()=>{setD(null);setErr('');},[symbol]);
+  const load=async()=>{setBusy(true);setErr('');try{setD(await get('/api/v1/combined/'+encodeURIComponent(symbol)));}catch(x){setErr(x.message);}finally{setBusy(false);}};
+  const inv=d?.investment;
+  return <section className="section fa-combined" aria-label="Combined technical and fundamental assessment">
+    <h3>Combined assessment · technical + fundamental</h3>
+    {!d&&<p className="small muted">Adds the Technical Analysis of {symbol} (10 to 40 seconds the first time) to this report: an investment decision for a
+      long-term holding, and the trading signals kept apart from it.</p>}
+    {!d&&<button type="button" className="theme-btn" disabled={busy} onClick={load}>{busy?'Combining…':'Combine with the technical analysis'}</button>}
+    {err&&<p className="notice warning" role="alert">{err}</p>}
+    {d&&<>
+      <div className="fa-combined-grid">
+        <div className="tablewrap"><table><tbody>{d.summary.map(x=><tr key={x.label}><th scope="row">{x.label}</th><td>{x.value}</td></tr>)}</tbody></table></div>
+        <div className={'fa-decision '+(inv.decision||'').replace(/\s.*/,'')}>
+          <div className="kicker">INVESTMENT DECISION · {inv.horizon}</div>
+          <div className="tile-value">{inv.decision}{inv.conviction&&<span className="fa-conviction"> {inv.conviction} conviction</span>}</div>
+          <p className="small"><b>Rule:</b> {inv.rule}</p>
+          <ul className="small">{(inv.why||[]).map((w,i)=><li key={i}>{w}</li>)}</ul>
+          {inv.entry_zone&&<p className="small">Entry zone {money(inv.entry_zone[0])}–{money(inv.entry_zone[1])} ({inv.entry_source}) · stop {money(inv.stop_loss)}</p>}
+        </div>
+      </div>
+      <h4>Trading signals · separate from the investment decision</h4>
+      <div className="tablewrap"><table><thead><tr>{['Style','Signal','Entry','Stop','Targets','Note','Back-test'].map(h=><th key={h}>{h}</th>)}</tr></thead>
+        <tbody>{d.trading.map(t=><tr key={t.style}><td>{t.horizon}</td><td><b>{t.signal}</b>{t.why?<div className="small muted">{t.why}</div>:null}</td>
+          <td>{money(t.entry)}</td><td>{money(t.stop)}</td><td>{(t.targets||[]).map(money).join(' · ')||'—'}</td><td className="small">{t.note||'—'}</td>
+          <td className="small muted">{t.tested||'—'}</td></tr>)}</tbody></table></div>
+      {d.technical?.available===false&&<p className="small muted">Technical side: {d.technical.reason}</p>}
+      {d.technical?.stale&&<p className="notice warning">{d.technical.stale}</p>}
+      <details className="small"><summary>How the two are combined (written rules)</summary><ul>{d.rules.map((x,i)=><li key={i}>{x}</li>)}</ul></details>
+      <p className="small muted">{d.tested} {d.note} Made {when(d.built)} · <button type="button" className="triple-more" disabled={busy} onClick={load}>{busy?'Combining…':'Make again'}</button></p>
+    </>}
+  </section>;
+}
+
 function Report({r,onAi,aiBusy,onOpen}){
   const ai=r.ai, st=r.ai_state||{};
   const figs=figureIndex(r);
@@ -91,6 +128,7 @@ function Report({r,onAi,aiBusy,onOpen}){
         {r.scenarios?.cases&&<><br/>bear {money(r.scenarios.cases.bear?.intrinsic)} · bull {money(r.scenarios.cases.bull?.intrinsic)} · weighted {money(r.scenarios.weighted)}</>}</div></div>
       <div className="tile"><div className="kicker">NEXT YEAR (MODEL)</div><div className="tile-value">{pct(r.expected_return)}</div><div className="small muted">growth + dividend + a third of the gap to fair value</div></div>
     </div>
+    <Combined symbol={r.symbol}/>
     <Scorecard sc={r.scorecard}/>
     {(r.figures||[]).length>0&&<p className="small muted">Every figure has a small number: hover it for its source, period and type, or click it for its row in "Figures and Sources" at the end.</p>}
     {(r.sections||[]).map(s=><section key={s.title} className="section"><h2>{s.title}</h2>{s.blocks.map((b,i)=><Block key={i} b={b} figs={figs} appendix={s.title==='Figures and Sources'}/>)}</section>)}

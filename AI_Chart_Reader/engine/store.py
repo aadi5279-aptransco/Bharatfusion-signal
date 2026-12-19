@@ -285,6 +285,7 @@ class Store:
                 if reading.get('chart_map') else None,
                 'levels': Store._levels_short(reading.get('levels')),
                 'guide': Store._guide_short(reading.get('drawings')),
+                'company': reading.get('company'),
                 'mtf': {'status': (reading.get('mtf') or {}).get('status'),
                         'text': ((reading.get('mtf') or {}).get('alignment') or {}).get('text'),
                         'agree': ((reading.get('mtf') or {}).get('alignment') or {}).get('agree')}

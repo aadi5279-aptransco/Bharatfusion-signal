@@ -95,7 +95,13 @@ echo 1D, 1W and 1Mo, with SHOW/HIDE per layer on the captures page. Each alert s
 echo Version 0.6.0 draws them on your broker's chart itself, with a small SHOW/HIDE bar above the chart and the higher
 echo timeframes in grey. They are hidden in every picture, never take a click, and disappear while the chart moves
 echo until the new picture is read. Turn this off in the extension's Settings if you only want the captures page.
-echo Press Reload on the AI Chart Reader card in chrome://extensions after this setup. No buy or sell signals.
+echo Version 0.7.0 adds a Company card to the popup for a share: the BharatSignal app's fundamental report and
+echo technical analysis combined, with the investment decision and the trading signals kept apart ^(the trading
+echo plans are watch-only after their back-test^). Make the share's fundamental report in the app first.
+echo Without the app, or on a chart it does not read ^(any broker, TradingView, options, foreign markets^), the Chart
+echo Reader now draws support and resistance zones, a trendline, Fibonacci and a guide from the picture's own candles,
+echo marked picture-only. Their zone alerts lost after costs in the back-test, so they are watch-only.
+echo Press Reload on the AI Chart Reader card in chrome://extensions after this setup. Nothing is ever ordered.
 (<nul set /p="%CD%\extension")| clip
 echo.
 echo SETUP COMPLETE.

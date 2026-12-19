@@ -218,6 +218,25 @@ one's structure, nearest resistance and support (judged against the same current
 lines and key Fibonacci levels are drawn on this chart: a higher timeframe's line is placed at the fraction of its own
 candle that each of this chart's candles falls in, so a 1-hour line keeps its true slope on a 5-minute chart.
 
+## Company card and standalone mode (Phase 9)
+
+**Company card** (an NSE share's chart, with the BharatSignal app running): the popup shows the app's fundamental report
+and its Technical Analysis combined (`insights/combined.py` in the app): company quality, fundamental and technical
+outlook, valuation, market structure, the entry zone (validated support) and stop (technical invalidation), then two
+separate outputs: the **investment decision** (BUY / WAIT / HOLD / SELL, long-term) and the **trading signals**
+(intraday, swing, positional, exactly as the Technical Analysis gives them, watch-only after their back-test). Good
+fundamentals never rescue a failed technical set-up; a bullish chart never overrides a SELL or a serious financial or
+governance concern. The app never reads a company page for this: make the share's fundamental report in the app first.
+A technical analysis not made today starts in the background and shows a few seconds later; when Dhan cannot be read,
+the last saved analysis is used and dated.
+
+**Standalone mode** (the app stopped, the link off, or a chart the app does not read: any broker, TradingView, options,
+foreign markets): the engine draws support and resistance zones, a trendline, Fibonacci of the last leg and a guide from
+the candles it read off the picture itself (`engine/standalone.py`), marked "(picture)". Candle dates, period levels,
+higher timeframes and the Company card still need the app. The zone alerts were back-tested on 129 instruments
+(`insights/standalone_study.py` in the app): they lost after costs on both periods (2024-25: -0.080% a trade, profit
+factor 0.72; Dec 2025-Dec 2026: -0.085%, 0.69), so they are watch-only.
+
 ## How often it looks
 
 | Setting | Default | What happens |
@@ -265,8 +284,9 @@ Done in drawing-engine Phase 2: the chart coordinate system (price and time to p
 manual calibration) and the period levels with SHOW/HIDE. Done in Phase 3: zones, trendlines, channels, pitchfork,
 Fibonacci and the guide, on any minute or hour timeframe. Done in Phase 4: chart patterns and harmonics, breakout,
 retest and failed-breakout alerts on closes, and their back-test after costs (none made money). Done in Phase 5: the
-drawings on the broker's chart with SHOW/HIDE, and the higher timeframes kept in step. Next (Phases 6-8): the
-institutional fundamental engine (see `docs/CONTINUATION_AUDIT.md`).
+drawings on the broker's chart with SHOW/HIDE, and the higher timeframes kept in step. Phases 6-8 (in the app): the
+institutional fundamental engine. Done in Phase 9: the Company card (technical + fundamental combined) and the standalone
+picture-only mode. Next: Phase 10, the INSTITUTIONAL RESEARCH dashboard in the app, then Phase 11, QA.
 
 3 · indicators ·
 4 · Smart Money engine · 5 · several timeframes · 6 · options and expiry · 7 · trade decision and risk ·
