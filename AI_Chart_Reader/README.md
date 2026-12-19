@@ -61,7 +61,12 @@ This folder stands on its own. It does not need the BharatSignal app and can be 
    what was read drawn on it (a box on each candle, the price labels used, the current-price line, the lines), the
    reading table, the last five candles and every cross-check.
 8. To turn the engine off, press **Engine Off** in the popup or on the captures page, or double-click
-   `STOP_CHART_READER.bat`. Monitoring stops first; saved pictures stay.
+   `STOP_CHART_READER.bat`. One press switches everything off, also while monitoring runs: monitoring stops (from the
+   captures page or the .bat, at the extension's next look, within about 5 s) and the engine closes at once, even in
+   the middle of reading a picture. Saved pictures stay.
+
+The step-by-step manual for daily use, every drawing and warning, and a first live-day checklist is
+`AI_Chart_Reader_User_Manual.pdf` in this folder (its source is `docs/user_manual.html`).
 
 Shortcuts: Alt+Shift+R opens the popup, Alt+Shift+M starts/stops monitoring, Alt+Shift+C captures now.
 

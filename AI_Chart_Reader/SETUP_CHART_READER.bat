@@ -110,6 +110,7 @@ echo longer catch them in a picture ^(they then stayed hidden^). Found by the Ph
 echo Version 0.8.2: Engine Off now switches everything off in one press, also while monitoring runs. Monitoring stops
 echo by itself whenever the engine is off ^(popup, captures page, closed window^), and the engine closes at once
 echo instead of first finishing the picture it was reading.
+echo How to work with it, step by step: AI_Chart_Reader_User_Manual.pdf in this folder.
 echo Press Reload on the AI Chart Reader card in chrome://extensions after this setup. Nothing is ever ordered.
 (<nul set /p="%CD%\extension")| clip
 echo.
