@@ -388,6 +388,61 @@ class ExtensionInBrowserTests(unittest.TestCase):
 
 
 @unittest.skipUnless(os.getenv('CHART_READER_BROWSER_TEST') == '1', 'browser run: use RUN_FULL_TEST.bat')
+class EngineOffWhileMonitoringTests(unittest.TestCase):
+    """Fixed 19 Dec 2026: Engine Off on the captures page turned the engine off but the extension kept monitoring, taking
+    pictures nobody read, until Stop was pressed. Off from either place, while monitoring, must stop monitoring too."""
+
+    def setUp(self):
+        try:
+            import playwright  # noqa: F401
+        except ImportError:
+            raise unittest.SkipTest('Playwright is not installed.')
+        if not find_browser():
+            raise unittest.SkipTest('No browser.')
+        self.b = Browser(off_switch=True)
+        self.b.sw.evaluate(f"chrome.storage.local.set({{settings: {{serverUrl: 'http://127.0.0.1:{self.b.port}', captureSec: 3}}}})")
+        self.b.open('https://in.tradingview.com/chart/abc/')
+        self.pop = self.b.popup()
+        self.assertTrue(self.b.message(self.pop, {'type': 'popup:start', 'tabId': self.b.tab})['ok'])
+        self.assertTrue(self.b.wait_frames(1))
+        self.pop.wait_for_timeout(2500)
+        self.assertEqual(self.pop.inner_text('#btnToggle'), 'Stop')
+
+    def tearDown(self):
+        self.b.close()
+
+    def wait_not_monitoring(self, timeout=15):
+        end = time.time() + timeout
+        while time.time() < end and self.pop.inner_text('#btnToggle') != 'Start monitoring':
+            self.pop.wait_for_timeout(500)
+        return self.pop.inner_text('#btnToggle') == 'Start monitoring'
+
+    def test_off_in_the_popup(self):
+        self.pop.click('#btnEngine')
+        self.b.thread.join(timeout=10)
+        self.assertFalse(self.b.thread.is_alive(), 'the engine did not stop')
+        self.assertTrue(self.wait_not_monitoring(5), 'monitoring went on after Engine Off')
+        self.pop.wait_for_function("document.getElementById('engineText').textContent === 'Engine off'", timeout=3000)
+        self.assertIn('engine was turned off', self.pop.inner_text('#note'))
+
+    def test_off_on_the_captures_page(self):
+        with self.b.ctx.expect_page() as info:          # its own window, so the chart stays the tab on screen
+            self.b.sw.evaluate(f"chrome.windows.create({{url: 'http://127.0.0.1:{self.b.port}/', width: 900, height: 700}})")
+        viewer = info.value
+        viewer.wait_for_load_state()
+        viewer.wait_for_selector('#btnOff:not([disabled])')
+        viewer.once('dialog', lambda d: d.accept())
+        viewer.click('#btnOff')
+        self.b.thread.join(timeout=10)
+        self.assertFalse(self.b.thread.is_alive(), 'the engine did not stop')
+        self.assertTrue(self.wait_not_monitoring(), 'the extension went on monitoring after Engine Off on the captures page')
+        self.assertIn('engine is off', self.pop.inner_text('#note'))
+        self.assertEqual(self.pop.inner_text('#engineText'), 'Engine off')
+        state = self.b.message(self.pop, {'type': 'popup:status', 'tabId': self.b.tab})
+        self.assertFalse(state['monitoring'])
+
+
+@unittest.skipUnless(os.getenv('CHART_READER_BROWSER_TEST') == '1', 'browser run: use RUN_FULL_TEST.bat')
 class EngineSwitchTests(unittest.TestCase):
     """Engine Off and Engine On from the popup. On uses the helper that setup registers for this Windows user."""
 

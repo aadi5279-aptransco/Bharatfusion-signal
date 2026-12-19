@@ -533,12 +533,12 @@ async function refresh() {
 }
 
 $('btnOff').addEventListener('click', async () => {
-  if (!confirm('Turn the AI Chart Reader engine off? Monitoring stops; saved pictures are kept. Turn it on again from the extension popup (Engine On) or with START_CHART_READER.bat.')) return;
+  if (!confirm('Turn the AI Chart Reader engine off? Monitoring in the extension stops by itself within a few seconds; saved pictures are kept. Turn it on again from the extension popup (Engine On) or with START_CHART_READER.bat.')) return;
   try {
     await fetch('/api/stop', { method: 'POST', headers: { 'X-Chart-Reader': '1', 'Content-Type': 'application/json' }, body: '{}' });
   } catch { /* it stops while answering */ }
   engineOff = true;
-  showOff('Engine is off. Turn it on with Engine On in the extension popup, or double-click START_CHART_READER.bat. Saved pictures are kept.');
+  showOff('Engine is off. Monitoring in the extension stops by itself within a few seconds. Turn it on with Engine On in the extension popup, or double-click START_CHART_READER.bat. Saved pictures are kept.');
 });
 $('showMarks').addEventListener('change', () => refresh());
 refresh(); setInterval(refresh, 5000);

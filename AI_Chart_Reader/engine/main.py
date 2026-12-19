@@ -1,6 +1,7 @@
 """Start the AI Chart Reader engine on this PC: python -m engine.main"""
 from __future__ import annotations
 
+import os
 import secrets
 import socket
 import sys
@@ -52,11 +53,17 @@ def main():
         server.run()
     finally:
         if app.state.worker is not None:
-            app.state.worker.stop()
+            app.state.worker.stop(timeout=0.5)
         try:
             token_file.unlink()
         except OSError:
             pass
+    if app.state.worker is not None and app.state.worker.thread.is_alive():
+        # Off means off now. The picture reader was inside one reading (7 s or more on a full-screen chart) and waiting
+        # for it kept the engine open after Engine Off. The picture is saved; only that one reading is left undone.
+        print('Engine off. The picture that was being read is saved but not read.')
+        sys.stdout.flush()
+        os._exit(0)
     return 0
 
 

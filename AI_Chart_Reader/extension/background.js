@@ -173,12 +173,30 @@ async function finish(tabId, info, result, s) {
   return { ...result, engineError: info.engineError || null };
 }
 
+// Monitoring needs the engine. When it is off, however it was turned off (the popup, the captures page, closing its
+// window, the setup), monitoring stops at the next look instead of taking pictures nobody reads.
+const ENGINE_GONE = 'Stopped because the engine is off. Turn it on (Engine On), then press Start monitoring.';
+
+async function engineAnswers() {
+  for (let i = 0; i < 2; i++) {
+    try {
+      if ((await engine('/api/ping', { timeout: 2000 }))?.app === 'AI Chart Reader') return true;
+    } catch { /* asked again once below */ }
+    if (i === 0) await sleep(500);
+  }
+  return false;
+}
+
 async function handleTick(msg, sender) {
   const tabId = sender.tab?.id;
   if (tabId === undefined || sender.frameId !== 0) return { ok: false, error: 'Only the top page may ask for a capture.' };
   const monitored = await getMonitored();
   const manual = msg.reason === 'manual';
   if (!monitored[tabId] && !manual) return { ok: true, monitoring: false };
+  if (!manual && !(await engineAnswers())) {
+    await stop(tabId, ENGINE_GONE);
+    return { ok: true, monitoring: false, state: 'stopped', note: ENGINE_GONE };
+  }
   const s = await loadSettings();
   const info = await tabInfo(tabId);
   info.host = msg.page?.host || info.host;
@@ -341,9 +359,17 @@ async function engineOn() {
 
 async function engineOff() {
   const monitored = await getMonitored();
-  for (const id of Object.keys(monitored)) await stop(Number(id), 'Stopped because the engine was turned off.');
+  for (const id of Object.keys(monitored)) {
+    try { await stop(Number(id), 'Stopped because the engine was turned off.'); } catch { /* a closed tab must not keep the engine on */ }
+  }
   try {
-    return await engine('/api/stop', { method: 'POST', json: {}, timeout: 4000 });
+    const r = await engine('/api/stop', { method: 'POST', json: {}, timeout: 4000 });
+    // The engine closes about a second after it answers; wait for that, so the popup does not still say "Engine on".
+    for (let i = 0; i < 16; i++) {
+      await sleep(250);
+      try { await engine('/api/ping', { timeout: 500 }); } catch { break; }
+    }
+    return r;
   } catch (e) {
     return { ok: false, error: 'The engine did not answer: it may already be off.' };
   }

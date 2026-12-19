@@ -107,6 +107,9 @@ echo on a Traps layer and in the popup. Back-tested after costs: all lost on 15-
 echo bear trap and a sweep of the lows ^(bought^) kept a small edge that faded on the later year. Watch-only otherwise.
 echo Version 0.8.1 waits until its drawings have really left the screen before each picture, so a busy PC can no
 echo longer catch them in a picture ^(they then stayed hidden^). Found by the Phase 11 full test run.
+echo Version 0.8.2: Engine Off now switches everything off in one press, also while monitoring runs. Monitoring stops
+echo by itself whenever the engine is off ^(popup, captures page, closed window^), and the engine closes at once
+echo instead of first finishing the picture it was reading.
 echo Press Reload on the AI Chart Reader card in chrome://extensions after this setup. Nothing is ever ordered.
 (<nul set /p="%CD%\extension")| clip
 echo.

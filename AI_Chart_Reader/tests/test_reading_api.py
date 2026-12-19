@@ -171,5 +171,69 @@ class NativeHostTests(unittest.TestCase):
         self.assertIsNone(native_host.read_message(stdin))
 
 
+
+class EngineOffQuitsAtOnceTests(unittest.TestCase):
+    """Fixed 19 Dec 2026: after Engine Off the engine kept running until the picture it was reading was done (11 s on a
+    full-screen TradingView chart). A real engine process, a reading that would take a minute, then Off: it must end
+    within seconds, and remove its exit token."""
+
+    def test_off_during_a_reading(self):
+        import os
+        import socket
+        import subprocess
+        import sys
+        import urllib.request
+        import uuid
+        from pathlib import Path
+        home = Path(__file__).resolve().parents[1]
+        with socket.socket() as s:
+            s.bind(('127.0.0.1', 0))
+            port = s.getsockname()[1]
+        data = tempfile.TemporaryDirectory()
+        slow = ('import sys, time\n'
+                'import engine.vision.reader as r\n'
+                'r.read_picture = lambda *a, **k: time.sleep(60) or {"status": "DATA INSUFFICIENT", "confidence": 0}\n'
+                'from engine.main import main\n'
+                'sys.exit(main())\n')
+        env = dict(os.environ, CHART_READER_PORT=str(port), CHART_READER_DATA=data.name)
+        proc = subprocess.Popen([sys.executable, '-c', slow], cwd=str(home), env=env,
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        base = f'http://127.0.0.1:{port}'
+
+        def call(path, body=None, ctype='application/json'):
+            headers = dict(EXT, **{'Content-Type': ctype}) if body is not None else {}
+            req = urllib.request.Request(base + path, data=body, headers=headers, method='POST' if body is not None else 'GET')
+            with urllib.request.urlopen(req, timeout=5) as r:
+                return json.loads(r.read())
+        try:
+            end = time.time() + 30
+            while time.time() < end:
+                try:
+                    call('/api/ping')
+                    break
+                except OSError:
+                    time.sleep(0.3)
+            picture, _ = render(random_candles(120, seed=3))
+            b = uuid.uuid4().hex
+            body = (f'--{b}\r\nContent-Disposition: form-data; name="meta"\r\n\r\n{json.dumps(meta())}\r\n--{b}\r\n'
+                    f'Content-Disposition: form-data; name="image"; filename="c.png"\r\nContent-Type: image/png\r\n\r\n'
+                    ).encode() + picture + f'\r\n--{b}--\r\n'.encode()
+            self.assertTrue(call('/api/capture', body, f'multipart/form-data; boundary={b}')['reading_queued'])
+            end = time.time() + 10
+            while time.time() < end and not call('/api/status')['reader']['reading_now']:
+                time.sleep(0.2)
+            self.assertTrue(call('/api/status')['reader']['reading_now'])
+            pressed = time.time()
+            self.assertEqual(call('/api/stop', b'{}')['status'], 'stopping')
+            proc.wait(timeout=20)
+            self.assertLess(time.time() - pressed, 6, 'the engine waited for the reading after Engine Off')
+            self.assertFalse((Path(data.name) / 'engine.token').exists())
+        finally:
+            if proc.poll() is None:
+                proc.kill()
+                proc.wait()
+            data.cleanup()
+
+
 if __name__ == '__main__':
     unittest.main()
