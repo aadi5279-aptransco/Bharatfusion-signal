@@ -20,7 +20,7 @@ export default function PositionalPanel(){
     e('td',null,e('strong',null,r.symbol),e('small',null,r.exchange+' · '+r.side),e('small',null,r.strategy+' · '+r.timeframe),e('small',null,'Signal: '+when(r.signal_at)),e('small',null,'Last checked: '+when(r.checked_at))),
     e('td',null,money(r.entry)),e('td',null,money(r.t1)),e('td',null,money(r.t2)),e('td',null,money(r.sl),e('small',null,r.risk_pct+'% risk')),
     e('td',null,money(r.last_price),e('small',null,r.price_at||'Awaiting completed market candle')),
-    e('td',{className:'positional-reason'},e('strong',{className:r.status.startsWith('READY')?'positive-text':'muted'},r.status),e('p',null,r.reason),
+    e('td',{className:'positional-reason'},e('strong',{className:r.status.startsWith('READY')?'positive-text':'muted'},r.status),r.checked_note?e('p',{className:'small muted'},r.checked_note):null,e('p',null,r.reason),
      e('details',null,e('summary',null,'Entry, targets & exit rules'),e('p',null,r.entry_basis),e('p',null,r.target_basis),e('p',null,r.exit_rule),r.ema9!=null?e('p',null,'EMA9: ',money(r.ema9),' · Trendline: ',money(r.trendline),' · Volume: ',r.volume_ratio.toFixed(2),'× · ',r.adjustment_status,' · Anchors: ',r.pivot1_at,' (',money(r.pivot1_price),') → ',r.pivot2_at,' (',money(r.pivot2_price),')'):null))))))),
   !list.length?e('p',{className:'scanner-empty'},data.updated_at?'No qualifying setups in this scan/filter. Check coverage and source errors below.':'Waiting for the first background scan.'):null);
  return e('div',{className:'positional-panel'},e(TabEvidence,{info:data?.phase4}),

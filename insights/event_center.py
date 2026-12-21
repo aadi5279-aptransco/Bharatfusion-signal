@@ -30,7 +30,9 @@ def impact(title):
             (r'\b(oil|crude|opec|energy|gas)\b','Energy','Oil & gas, airlines, paints'),
             (r'\b(tariff|war|sanction|conflict|trade deal)\b','Global risk / trade','Indices, exporters, importers'),
             (r'\b(gdp|employment|payroll|jobs|unemployment|industrial production|budget|tax|gst)\b','Growth / policy','Indices and cyclical sectors'),
-            (r'\b(earnings|profit|results|merger|acquisition)\b','Company news','Named companies and peers')]
+            (r'\b(earnings|profit|results|merger|acquisition)\b','Company news','Named companies and peers'),
+            (r'\b(sensex|nifty|stock market|stocks?|shares|sebi|ipo|rupee|bond yields?|fii|fpi|bank of england|wall street)\b',
+             'Markets','Indices and named shares')]
     for pattern,tag,sectors in groups:
         if re.search(pattern,title,re.I):return tag,sectors
     return 'General market context','Relevance requires review'

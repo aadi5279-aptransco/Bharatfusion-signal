@@ -45,5 +45,39 @@ class JobLockTests(unittest.TestCase):
         self.assertFalse(lock.locked())
 
 
+    def test_the_scheduler_breathes_between_jobs_and_the_lock_says_who_waits(self):
+        # Found live on 21 Dec 2026: a scheduler tick held the lock through every job (2.5 of every 5 minutes, over 4
+        # minutes after a mid-session start) and the Positional scan scanned 0 of 50 shares all session.
+        from insights.service import InsightsService
+        lock = JobLock()
+        tick = type('Tick', (), {})()
+        tick._job_lock, tick._tick_holds = lock, True
+        self.assertTrue(lock.acquire(priority=True))
+        got = []
+
+        def batch():
+            while not got:
+                if lock.acquire(timeout=.2):
+                    got.append(threading.current_thread().name)
+                    time.sleep(.1)
+                    lock.release()
+        t = threading.Thread(target=batch, name='PositionalScan')
+        t.start()
+        time.sleep(.3)
+        self.assertTrue(lock.others_waiting())
+        self.assertIn('PositionalScan', lock.usage()['asking'])
+        InsightsService._breathe(tick)                    # between two jobs: the batch gets one turn
+        t.join(2)
+        self.assertEqual(got, ['PositionalScan'])
+        self.assertTrue(tick._tick_holds)
+        self.assertTrue(lock.locked())                    # and the scheduler holds it again
+        self.assertEqual(lock.usage()['held_by'], threading.current_thread().name)
+        lock.release()
+        u = lock.usage()
+        self.assertIn('PositionalScan', u['holders'])
+        self.assertIsNone(u['held_by'])
+        InsightsService._breathe(type('Idle', (), {'_job_lock': lock, '_tick_holds': False})())   # nothing held: no-op
+
+
 if __name__ == '__main__':
     unittest.main()

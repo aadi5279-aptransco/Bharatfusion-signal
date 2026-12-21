@@ -143,6 +143,27 @@ class WorkerTests(unittest.TestCase):
         self.s._run(self.now);self.s.holidays=lambda:None;self.s._run(self.now)
         r=self.s.snapshot();self.assertTrue(r['stale']);self.assertEqual(r['refresh']['status'],'FAILED')
         self.assertTrue(all(x['status']=='STALE SCAN — DO NOT USE' for x in r['rows']))
+    def test_daily_rows_checked_today_stay_usable_during_the_session(self):
+        # Fixed 21 Dec 2026: during the session every row older than 10 minutes said "STALE SCAN — DO NOT USE",
+        # although a daily setup comes from completed sessions and the scan works through 496 shares in batches.
+        self.s._run(self.now)
+        rows = self.s.store._read('positional', {'rows': []})
+        assert rows['rows']
+        for r in rows['rows']:
+            r['timeframe'] = 'Daily'
+        self.s.store._write('positional', rows)
+        later = self.now+timedelta(minutes=40)
+        with patch('insights.positional.is_market_session', return_value=True):
+            got = self.s.snapshot(later)['rows']
+            self.assertTrue(all(x['status'] != 'STALE SCAN — DO NOT USE' for x in got))
+            self.assertTrue(all('40 min ago' in x.get('checked_note', '') for x in got))
+            next_day = self.s.snapshot(later+timedelta(days=1))['rows']
+            self.assertTrue(all(x['status'] == 'NOT RE-CHECKED TODAY — REVIEW ENTRY' for x in next_day))
+            for r in rows['rows']:
+                r['timeframe'] = 'INTRADAY 15m'
+            self.s.store._write('positional', rows)
+            self.assertTrue(all(x['status'] == 'STALE SCAN — DO NOT USE' for x in self.s.snapshot(later)['rows']))
+
     def test_five_minute_schedule_and_no_overlap(self):
         event=threading.Event()
         with patch.object(self.s,'_run',side_effect=lambda now:event.wait(2)):

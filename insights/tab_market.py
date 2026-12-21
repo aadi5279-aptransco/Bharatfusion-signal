@@ -51,7 +51,7 @@ def packets(url,body,now):
     return [row(max(days),max(days)+timedelta(days=7),groups[max(days)])] if days else []
 
 
-MARKET_FEEDS=('BBC Business','RBI','Federal Reserve','ECB','PIB')
+CENTRAL_BANKS=('RBI','Federal Reserve','ECB')                # their headlines are market news by themselves
 
 class ContextRefresh:
     def __init__(self,store,fetch=public_json):
@@ -76,7 +76,9 @@ class ContextRefresh:
         news=service.event_center.snapshot().get('news',[])
         # Only market news: a headline the event centre tagged (rates, energy, trade, growth, company news) or one from a
         # business or central-bank feed. A general world headline is not market evidence.
-        news=[a for a in news if a.get('tag') not in (None,'General market context') or a.get('source') in MARKET_FEEDS]
+        # Only a central bank's own feed counts as market news whatever its headline: the BBC Business and PIB feeds also
+        # carry general stories ("Hundreds given free meals at Christmas event" was shown as market news on 21 Dec 2026).
+        news=[a for a in news if a.get('tag') not in (None,'General market context') or a.get('source') in CENTRAL_BANKS]
         for article in news:
             if number(article.get('at')) is None or not str(article.get('url','')).startswith('https://'):continue
             observed=datetime.fromtimestamp(article['at'],IST)

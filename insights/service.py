@@ -399,7 +399,8 @@ class InsightsService:
           token=token,
           source='DHAN',read_only=True,orders_enabled=False,data_layer=self.broker.data_status() if callable(getattr(self.broker,'data_status',None)) else {},updated_at=dict(self._timestamps),last_error=self._last_error,
           holiday_calendar='CONFIGURED' if _holiday_set() is not None else 'NOT CONFIGURED — scans blocked',
-          manual_refresh=dict(self._manual_refresh),disclaimer=DISCLAIMER)
+          manual_refresh=dict(self._manual_refresh),disclaimer=DISCLAIMER,
+          scan_lock=self._job_lock.usage() if callable(getattr(self._job_lock,'usage',None)) else None)
 
     def _official_close(self,item,now,day):
         """The official close of `item` on `day` from Dhan's daily candles, read once per session day; None if not there."""
@@ -1308,6 +1309,7 @@ class InsightsService:
         selected=self.liquidity.selected('fo-stocks',now)
         picks=list(selected)
         for item in picks:
+            self._breathe('fo-liquidity-monitor')           # about ten Dhan reads a share: let waiting batches in between shares
             opening_setups.extend(self._opening_setups(item,now))
             fib_setups.extend(self._fib_setups(item,now))
             future=item.get('future')
@@ -1514,6 +1516,7 @@ class InsightsService:
             verified_fpi_buys=set()
         failures=0;insufficient=0
         for item in universe:
+            self._breathe('longterm-scan')
             try:
                 # At least 20 fully completed months for EMA20 and 300
                 # completed sessions for 200-day/52w templates.
@@ -1655,6 +1658,7 @@ class InsightsService:
         # Waits for the lock (background batches step aside) instead of giving up while a long batch runs.
         if not self._job_lock.acquire(timeout=SCHEDULED_WAIT,priority=True):
             return dict(status='SCAN ALREADY RUNNING')
+        self._tick_holds=True
         if morning:
             try:
                 key=(local.date().isoformat(),'premarket-8am')
@@ -1685,7 +1689,7 @@ class InsightsService:
             except (BrokerUnavailable,ValueError,KeyError,TypeError) as exc:
                 with self._lock:self._last_error='premarket: '+str(exc)[:160]
                 return dict(status='PRE-MARKET WATCHLIST UNAVAILABLE')
-            finally:self._job_lock.release()
+            finally:self._tick_holds=False;self._job_lock.release()
         if after_close:
             try:
                 retry_key=(local.date().isoformat(),'phase4-close-replay',int(local.timestamp())//300)
@@ -1716,7 +1720,7 @@ class InsightsService:
                 with self._lock:self._last_error='longterm: '+str(exc)[:160]
                 return dict(status='DAILY LONGTERM UNAVAILABLE')
             finally:
-                self._job_lock.release()
+                self._tick_holds=False;self._job_lock.release()
         completed=[]
         try:
             date=now.date().isoformat()
@@ -1726,6 +1730,7 @@ class InsightsService:
                 index_key=(date,'index-options-monitor',(now.hour*60+now.minute)//5)
                 if index_key not in self._done:
                     try:
+                        self._breathe('index-options-monitor')
                         self.scan_index_options(now);completed.append('index-options-monitor')
                         self._done.add(index_key)
                     except (BrokerUnavailable,ValueError,KeyError,TypeError) as exc:
@@ -1734,11 +1739,13 @@ class InsightsService:
                 dash_key=(date,'dashboard-refresh',(now.hour*60+now.minute)//5)
                 if dash_key not in self._done and (date,'dashboard') in self._done:
                     try:
+                        self._breathe('dashboard-refresh')
                         self.dashboard(now);completed.append('dashboard-refresh')
                         self._done.add(dash_key)
                     except (BrokerUnavailable,ValueError,KeyError,TypeError) as exc:
                         with self._lock:self._last_error='dashboard: '+str(exc)[:160]
             if (local.hour,local.minute)>=(9,45):
+                self._breathe('liquidity-refresh')
                 self.refresh_liquidity(local)
             jobs=[
                 ('dashboard',(9,20),self.dashboard),
@@ -1765,6 +1772,7 @@ class InsightsService:
                     self._done.add(key)
                     continue
                 try:
+                    self._breathe(name)
                     job(now)
                     completed.append(name)
                     self._done.add(key)
@@ -1778,6 +1786,7 @@ class InsightsService:
                     if monitor_key in self._done:continue
                     self._done.add(monitor_key)
                     try:
+                        self._breathe(name)
                         job(now);completed.append(name)
                     except (BrokerUnavailable,ValueError,KeyError,TypeError) as exc:
                         with self._lock:self._last_error=f'{name}: {str(exc)[:160]}'
@@ -1786,6 +1795,7 @@ class InsightsService:
                 if key not in self._done:
                     if 'dashboard' not in completed:
                         try:
+                            self._breathe('dashboard-refresh')
                             self.dashboard(now)
                             completed.append('dashboard-refresh')
                         except (BrokerUnavailable,ValueError,KeyError,TypeError) as exc:
@@ -1794,6 +1804,7 @@ class InsightsService:
                 key=(date,'outcomes',minute//5)
                 if key not in self._done:
                     try:
+                        self._breathe('outcomes')
                         self.reconcile_outcomes(now)
                         from insights.tab_outcomes import reconcile
                         reconcile(self,now,calendar)
@@ -1803,7 +1814,23 @@ class InsightsService:
                         shortlist_count=len(self._shortlist),
                         shortlist_finalized=self._shortlist_finalized)
         finally:
-            self._job_lock.release()
+            if self._tick_holds:
+                self._tick_holds=False
+                self._job_lock.release()
+
+    def _breathe(self,doing=None):
+        """Between two scheduled jobs, let a waiting background batch (Positional, the 09:30 follow-up, index order flow)
+        make one request, then take the lock back with priority. A tick held the lock through every job, 2.5 of every 5
+        minutes and over 4 minutes after a mid-session start, and the Positional scan got no turn all session (21 Dec 2026)."""
+        lock=self._job_lock
+        lock.doing=doing                       # shown in the health report's scan_lock, to find a job that holds it long
+        if not getattr(self,'_tick_holds',False) or not callable(getattr(lock,'others_waiting',None)) or not lock.others_waiting():
+            return
+        self._tick_holds=False
+        lock.release()
+        time.sleep(.5)
+        lock.acquire(priority=True)            # a background batch holds it for one request at a time
+        self._tick_holds=True
 
     def start(self):
         if self._thread:return

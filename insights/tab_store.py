@@ -174,7 +174,8 @@ def performance(rows):
     wealth=peak=dd=0.
     for r in returns:
         wealth+=r;peak=max(peak,wealth);dd=max(dd,peak-wealth)
-    return dict(issued=len(rows),net_resolved=len(returns),pending_or_unpriced=len(rows)-len(returns),
+    carried=sum(1 for r in resolved if any(str(v).endswith('+carried-forward') for v in r.get('fee_versions') or []))
+    return dict(issued=len(rows),net_resolved=len(returns),pending_or_unpriced=len(rows)-len(returns),fees_carried_forward=carried,
                 win_rate_pct=round(100*sum(r>0 for r in returns)/len(returns),2) if returns else None,
                 expectancy_r=round(sum(returns)/len(returns),4) if returns else None,
                 avg_r=round(sum(returns)/len(returns),4) if returns else None,
