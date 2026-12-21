@@ -340,7 +340,9 @@
       .bar{position:fixed;display:none;pointer-events:auto;font:600 10px/18px "Segoe UI",system-ui,sans-serif;background:rgba(11,15,20,.9);border:1px solid #1f2a37;border-radius:6px;padding:1px 2px;white-space:nowrap;color:#d7dee8}
       .bar button{font:inherit;color:#d7dee8;background:transparent;border:0;border-radius:4px;padding:0 5px;cursor:pointer}
       .bar button:hover{background:#1f2a37}.bar button.off{color:#64748b;text-decoration:line-through}
-      .bar .state{color:#fcd34d;padding:0 5px}`;
+      .bar .state{color:#fcd34d;padding:0 5px}
+      .bar .verdict{font-weight:700;padding:0 7px;border-radius:3px;margin-right:4px}
+      .bar .verdict.buy{background:#15803d;color:#fff}.bar .verdict.sell{background:#b91c1c;color:#fff}.bar .verdict.none{background:#334155;color:#e2e8f0}`;
     box = document.createElement('div'); box.className = 'box';
     tag = document.createElement('div'); tag.className = 'tag';
     canvas = document.createElement('canvas'); canvas.className = 'draw';
@@ -370,7 +372,7 @@
   // the chart on screen still matches the picture they were read from: a scroll, zoom or drag of the chart hides them
   // until the next picture has been read. The canvas never takes a click; only the small toolbar does, and its clicks
   // never reach the page.
-  const LAYER_NAMES = { levels: 'Levels', zones: 'Zones', trendlines: 'Lines', channels: 'Channels', pitchfork: 'Fork',
+  const LAYER_NAMES = { verdict: 'Plan', levels: 'Levels', zones: 'Zones', trendlines: 'Lines', channels: 'Channels', pitchfork: 'Fork',
     fibonacci: 'Fib', patterns: 'Patterns', harmonics: 'Harmonics', htf: 'Higher TF', signals: 'Traps' };
   let drawingsOn = true, drawingsShown = true, overlayData = null, stale = false, staleWhy = '';
   const hiddenLayers = new Set();
@@ -446,6 +448,14 @@
     const r = lastRegion, o = overlayData;
     bar.replaceChildren();
     if (stale) { const st = document.createElement('span'); st.className = 'state'; st.textContent = 'updating…'; bar.append(st); }
+    // The one verdict first: STRONG BUY / STRONG SELL / NO TRADE (engine/verdict.py). It takes no click.
+    const call = o?.verdict?.call;
+    if (call && !stale) {
+      const v = document.createElement('span');
+      v.className = 'verdict ' + (call === 'STRONG BUY' ? 'buy' : call === 'STRONG SELL' ? 'sell' : 'none');
+      v.textContent = call;
+      bar.append(v);
+    }
     for (const [id, name] of Object.entries(LAYER_NAMES)) {
       const n = (o?.counts || {})[id] || 0;
       if (!n) continue;

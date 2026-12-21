@@ -14,7 +14,7 @@ LEVEL_COLOURS = {'previous_week': '#f59e0b', 'previous_day': '#38bdf8', 'current
 LAYER_COLOURS = {'trendlines': '#f59e0b', 'channels': '#22d3ee', 'pitchfork': '#c084fc', 'fibonacci': '#facc15',
                  'patterns': '#e879f9', 'harmonics': '#a3e635', 'htf': '#e5e7eb'}
 ZONE_RGB = {'resistance': (248, 113, 113), 'support': (52, 211, 153), 'inside': (96, 165, 250)}
-LAYERS = ('levels', 'zones', 'trendlines', 'channels', 'pitchfork', 'fibonacci', 'patterns', 'harmonics', 'htf', 'signals')
+LAYERS = ('verdict', 'levels', 'zones', 'trendlines', 'channels', 'pitchfork', 'fibonacci', 'patterns', 'harmonics', 'htf', 'signals')
 SIGNAL_COLOURS = {1: '#22c55e', -1: '#ef4444', 0: '#94a3b8'}
 KEY_FIB = ('0%', '38.2%', '50%', '61.8%', '78.6%', '100%')
 
@@ -75,6 +75,29 @@ def _item_shapes(d, layer=None, prefix=''):
     return out
 
 
+def _verdict_shapes(reading):
+    """A STRONG call's entry, stop and target across the price pane (engine/verdict.py). NO TRADE draws nothing."""
+    v = reading.get('verdict') or {}
+    m = (reading.get('price_scale') or {}).get('map')
+    pane = (reading.get('layout') or {}).get('price_pane')
+    if not str(v.get('call', '')).startswith('STRONG') or not m or not pane:
+        return []
+    from .coords import Map
+    mp = Map.from_dict(m)
+    x1, x2 = pane[0], pane[2]
+    buy = v.get('side') == 'BUY'
+    out = []
+    for key, col, dash, name in (('entry', '#e5e7eb', [], ('BUY above ' if buy else 'SELL below ') if v.get('waiting') else ('BUY ' if buy else 'SELL ')),
+                                 ('stop', '#f87171', [6, 4], 'Stop '), ('target', '#34d399', [6, 4], 'Target ')):
+        price = v.get(key)
+        if isinstance(price, (int, float)):
+            y = mp.y(price)
+            if y == y and pane[1] <= y <= pane[3]:
+                label = (v['call'] + ' · ' if key == 'entry' else '') + name + _money(price)
+                out.append(dict(layer='verdict', type='seg', x1=x1, y1=round(y, 1), x2=x2, y2=round(y, 1), color=col, dash=dash, label=label))
+    return out
+
+
 def build(reading):
     """Everything to draw for one reading, in picture pixels, with the counts per layer."""
     shapes = []
@@ -108,6 +131,7 @@ def build(reading):
         elif e.get('y') is not None:
             shapes.append(dict(layer='signals', type='seg', x1=e['x'] - 2 * pitch, y1=e['y'], x2=e['x'] + 3 * pitch, y2=e['y'],
                                color=col, dash=[], label=name + ('' if (e.get('tested') or {}).get('works') else ' (watch-only)')))
+    shapes += _verdict_shapes(reading)
     counts = {k: 0 for k in LAYERS}
     for s in shapes:
         counts[s['layer']] = counts.get(s['layer'], 0) + 1
@@ -128,4 +152,5 @@ def payload(reading, summary=None):
             'size': o['size'], 'pane': o['pane'], 'shapes': o['shapes'], 'counts': o['counts'],
             'matched': (reading.get('chart_map') or {}).get('status') == 'MATCHED',
             'guide': (g.get('summary') or [])[:2] + [w.get('text') for w in (g.get('watch') or [])[:3]],
-            'alignment': (mt.get('alignment') or {}).get('text'), 'tested': g.get('tested')}
+            'alignment': (mt.get('alignment') or {}).get('text'), 'tested': g.get('tested'),
+            'verdict': {k: (reading.get('verdict') or {}).get(k) for k in ('call', 'side', 'entry', 'stop', 'target', 'waiting')}}

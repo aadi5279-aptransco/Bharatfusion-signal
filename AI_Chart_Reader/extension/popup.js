@@ -222,7 +222,31 @@ function renderSignals(r, engineOk) {
   $('sgNote').textContent = [s.tested, s.volume === 'none read' ? 'No volume bars read on this chart: divergences use price and RSI only.' : ''].filter(Boolean).join(' ');
 }
 
+// STRONG BUY / STRONG SELL / NO TRADE (engine/verdict.py): STRONG only from a rule that passed its back-test on both periods.
+function renderVerdict(r, engineOk) {
+  const card = $('verdictCard');
+  const v = r && r.verdict;
+  card.classList.toggle('hidden', !engineOk || !v);
+  if (!engineOk || !v) return;
+  const strong = String(v.call || '').startsWith('STRONG');
+  card.className = `card verdict ${strong ? (v.side === 'BUY' ? 'buy' : 'sell') : 'none'}`;
+  $('vCall').textContent = v.call || 'NO TRADE';
+  $('vRule').textContent = strong ? (v.waiting ? 'enter only on the break' : 'today') : 'no tested rule fires';
+  const lv = [];
+  if (strong) {
+    if (Number.isFinite(v.entry)) lv.push(`${v.waiting ? (v.side === 'BUY' ? 'Buy above' : 'Sell below') : 'Entry'} ${fmt(v.entry)}`);
+    if (Number.isFinite(v.stop)) lv.push(`Stop ${fmt(v.stop)}`);
+    if (Number.isFinite(v.target)) lv.push(`Target ${fmt(v.target)}`);
+    if (v.exit_rule) lv.push(v.exit_rule);
+  }
+  $('vLevels').textContent = lv.join(' · ');
+  const ul = $('vWhy');
+  ul.replaceChildren(...(v.why || []).slice(0, 4).map(t => { const li = document.createElement('li'); li.textContent = t; return li; }));
+  $('vLean').textContent = v.lean && v.lean.length ? `${v.lean_note || 'Watch-only'} ${v.lean.join(' · ')}` : '';
+}
+
 function renderReading(r, engineOk, sent) {
+  renderVerdict(r, engineOk);
   renderGuide(r, engineOk);
   renderSignals(r, engineOk);
   renderCompany(r, engineOk);

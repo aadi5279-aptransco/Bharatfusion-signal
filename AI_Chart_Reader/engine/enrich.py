@@ -17,7 +17,7 @@ import re
 from bisect import bisect_right
 from datetime import datetime
 
-from . import config, signals as SG, standalone
+from . import config, signals as SG, standalone, verdict as VD
 from .coords import ChartMap, Map, app_symbol, app_timeframe, match
 
 FINISHED = ('previous_week', 'previous_day', 'previous_month', 'previous_quarter')
@@ -325,6 +325,7 @@ def link_reading(reading, parsed, link, *, opening=None):
     scale_d = (reading.get('price_scale') or {}).get('map')
     if not scale_d:
         reading['chart_link'] = {'status': 'NOT LINKED', 'reason': 'No price scale on this picture.'}
+        reading['verdict'] = {'call': 'NO TRADE', 'why': ['The price scale could not be read, so no level can be given.']}
         return reading
     sym, why_s = app_symbol(parsed.get('instrument'))
     tf, why_t = app_timeframe(parsed.get('timeframe'))
@@ -344,6 +345,7 @@ def link_reading(reading, parsed, link, *, opening=None):
         reading['mtf'] = {'status': 'DATA INSUFFICIENT', 'items': [], 'reason': state['reason']}
         reading['company'] = None if (parsed.get('instrument') or {}).get('kind') != 'equity' else \
             {'status': 'DATA INSUFFICIENT', 'reason': state['reason'] + ' The company view needs the BharatSignal app.'}
+        reading['verdict'] = VD.decide(reading, None, tf_label, parsed.get('instrument'), why_no_app=state['reason'])
         return reading
 
     candles = reading.get('candles') or {}
@@ -387,7 +389,16 @@ def link_reading(reading, parsed, link, *, opening=None):
         reading['drawings'] = standalone.analyse(reading, tf_label, reading['drawings'].get('reason'))
     reading['mtf'] = _mtf(link, sym, tf, cmap, pane, matched)
     reading['company'] = _company(link, sym, parsed.get('instrument'))
+    reading['verdict'] = _verdict(link, sym, reading, tf_label, parsed.get('instrument'))
     return reading
+
+
+def _verdict(link, sym, reading, tf_label, instrument):
+    """STRONG BUY / STRONG SELL / NO TRADE (engine/verdict.py) from the app's tested lists and the picture."""
+    app, err = (link.verdict(sym) if hasattr(link, 'verdict') else (None, 'This link cannot ask for the tested lists.'))
+    if app is not None and app.get('error'):
+        app, err = None, app['error']
+    return VD.decide(reading, app, tf_label, instrument, why_no_app=err)
 
 
 def picture_signals(reading, tf=None):

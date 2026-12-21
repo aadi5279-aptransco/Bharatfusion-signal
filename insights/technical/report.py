@@ -728,6 +728,18 @@ def resolve(service, symbol, now, norm):
         matches = [x for x in members if key in (norm(x.get('symbol', '')), norm(x.get('ticker', '')))]
         if len({(x['segment'], str(x['id'])) for x in matches}) == 1:
             item = matches[0]
+    if item is None:
+        # Any other NSE share: the evening build's symbol -> Dhan id list (about 3,000 shares, the one the 09:30 lists use).
+        # QUICKHEAL, 44% above its 20-day average on 21 Dec 2026, could not be opened anywhere else in the app.
+        try:
+            from insights.smart_money import engine as SME
+            ids = SME.ids(getattr(service, 'root', None) or '')
+        except Exception:
+            ids = {}
+        hit = next((s for s in ids if norm(s) == key), None)
+        if hit:
+            item = dict(segment='NSE_EQ', id=str(ids[hit]), kind='stock', instrument='EQUITY', symbol=hit, ticker=hit,
+                        exchange='NSE', source='evening share list')
     if item is None or item.get('kind') == 'volatility':
         raise ValueError(f'{symbol.strip().upper()} was not found in the Dhan instrument list. Try an NSE symbol (RELIANCE), an index '
                          '(NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY, SENSEX, NIFTY IT) or CRUDEOIL.')

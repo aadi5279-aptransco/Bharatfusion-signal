@@ -21,8 +21,8 @@ from urllib.error import HTTPError, URLError
 
 DEFAULT_URL = 'http://127.0.0.1:8765'
 LOCAL = ('127.0.0.1', 'localhost', '::1')
-TTL = {'levels': 60.0, 'candles': 20.0, 'drawings': 20.0, 'mtf': 20.0, 'company': 300.0}
-WAIT = {'levels': 30.0, 'candles': 20.0, 'drawings': 30.0, 'mtf': 45.0, 'company': 20.0}   # the app reads Dhan first: its first answer can take 10-20 s
+TTL = {'levels': 60.0, 'candles': 20.0, 'drawings': 20.0, 'mtf': 20.0, 'company': 300.0, 'verdict': 30.0}
+WAIT = {'levels': 30.0, 'candles': 20.0, 'drawings': 30.0, 'mtf': 45.0, 'company': 20.0, 'verdict': 20.0}   # the app reads Dhan first: its first answer can take 10-20 s
 PREPARING_TTL = 15.0    # a company view whose technical side is still being made is asked again soon
 
 
@@ -97,6 +97,10 @@ class AppLink:
         """The chart's timeframe and the higher ones, built at the same moment (insights/chart_link.mtf)."""
         return self._get(f"/api/v1/chart-link/mtf/{urllib.parse.quote(str(symbol), safe='')}", {'tf': tf},
                          TTL['mtf'], WAIT['mtf'])
+
+    def verdict(self, symbol):
+        """Today's tested lists in the app that include this share (insights/service.chart_verdict)."""
+        return self._get(f"/api/v1/chart-link/verdict/{urllib.parse.quote(str(symbol), safe='')}", {}, TTL['verdict'], WAIT['verdict'])
 
     def company(self, symbol):
         """The share's saved fundamental report and today's technical analysis combined (insights/combined.py): an investment

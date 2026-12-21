@@ -216,6 +216,38 @@ class InsightsService:
         out['fno_known']=bool(fno)
         return out
 
+    def chart_verdict(self,symbol):
+        """Today's tested lists that include one share, for the AI Chart Reader's STRONG BUY / STRONG SELL / NO TRADE (the
+        user, 21 Dec 2026). Only a rule whose back-test after costs had a profit factor of 1.1 or more on both periods is
+        marked passes=True; the Chart Reader calls STRONG only from those. Read-only: nothing is ordered."""
+        from insights.smart_money import results as R
+        def passes(t):
+            return all((t.get(p) or {}).get('pf') is not None and t[p]['pf']>=1.1 for p in ('EARLIER','LATER'))
+        def tested(t):
+            return ' · '.join(f"{p}: {t[p]['mean']:+.2f}% a trade, {t[p]['n']} trades, PF {t[p].get('pf','?')}" for p in ('EARLIER','LATER') if p in t)
+        key=_norm(str(symbol));now=datetime.now(IST);today=now.date().isoformat()
+        rules=[]
+        top=self.opening_top5()
+        for read,d,t in (('09:30',top.get('early') or {},R.OPENING_0930),('09:40',top,R.OPENING)):
+            if d.get('day')!=today:continue
+            for x in d.get('picks') or []:
+                if _norm(str(x.get('symbol','')))!=key or x.get('skip'):continue
+                two=(x.get('target') or 1.)>=2
+                rules.append(dict(rule=f'Big money footprints at {read}',side=x['side'],entry=x.get('entry'),stop=x.get('stop'),
+                                  target=x.get('target2') if two else x.get('target1'),state=x.get('state'),net=x.get('net'),
+                                  exit_rule='Enter only on the break of the opening range by 11:15; out at the stop, the target or 15:15.',
+                                  passes=passes(t),tested=tested(t)))
+        st=self.stretch_0930()
+        if st.get('day')==today:
+            for x in st.get('rows') or []:
+                if _norm(str(x.get('symbol','')))!=key:continue
+                rules.append(dict(rule='Stretched 25% from the 20-day average at 09:30',side=x['side'],entry=x.get('entry'),stop=None,
+                                  target=None,state='CLOSED' if st.get('closed') else 'OPEN',net=x.get('net'),
+                                  exit_rule='Out at the close. No stop was tested.',passes=passes(R.STRETCH),tested=tested(R.STRETCH),
+                                  fno=x.get('fno')))
+        return dict(symbol=str(symbol).upper(),day=today,checked=now.isoformat(timespec='seconds'),rules=rules,
+                    note='Only the app\'s lists that passed their back-test after costs on both periods can make a STRONG call.')
+
     def swing_setups(self):
         from insights.smart_money import swing_edge
         from insights.config import IST,is_market_session

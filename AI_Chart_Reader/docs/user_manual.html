@@ -47,6 +47,8 @@
   .arch .box b { display: block; font-size: 10.2pt; }
   .arch .arrow { text-align: center; font-size: 16pt; color: var(--accent); }
   .tick { color: var(--ok); font-weight: 700; }
+  /* manual only: denser tables, so each section stays on one A4 page */
+  table { font-size: 9.2pt; } th, td { padding: 4px 7px; } .note, .warn, .ok { padding: 6px 10px; margin: 7px 0; }
 </style>
 </head>
 <body>
@@ -55,7 +57,7 @@
 <section class="page cover">
   <div>
     <div class="band">
-      <div class="kicker">User manual · version 0.8.3 · Chrome or Edge on Windows</div>
+      <div class="kicker">User manual · version 0.9.0 · Chrome or Edge on Windows</div>
       <h1>AI Chart Reader</h1>
       <p>How to switch it on, watch a chart at any broker or on TradingView, read every drawing and warning it puts on
         the chart, use the Company card and the captures page, switch it off, and what to check on your first live day.</p>
@@ -107,7 +109,7 @@
     <li><b class="t">Open your chart</b>Log in to your broker yourself as usual (Kite, Dhan, Angel One, Upstox, Groww,
       Fyers) or open TradingView. Any timeframe works: 1, 3, 5, 15 minutes, hours, daily, weekly.</li>
     <li><b class="t">Click the AI Chart Reader icon and press <b>Engine On</b></b>The top line turns to
-      <b>Engine on (version 0.8.3)</b>. You can also double-click <code>AI_Chart_Reader\START_CHART_READER.bat</code>
+      <b>Engine on (version 0.9.0)</b>. You can also double-click <code>AI_Chart_Reader\START_CHART_READER.bat</code>
       instead; then keep its window open (closing it switches the engine off). Shortcut to open the popup:
       <span class="k">Alt+Shift+R</span>.</li>
     <li><b class="t">Check what it found</b><b>Site</b>, <b>Chart</b>, <b>Instrument</b>, <b>Timeframe</b> and
@@ -138,6 +140,11 @@
   <h2>2 · The popup, piece by piece</h2>
   <table>
     <tr><th style="width:27%">What you see</th><th>What it means</th></tr>
+    <tr><td><b>STRONG BUY · STRONG SELL · NO TRADE</b><br>the card at the top</td><td>One verdict for the chart. <b>STRONG</b> appears
+      only when a rule that passed its back-test after costs on both test periods picks this share today: the app's 09:30 or
+      09:40 big-money Top 5 (while its trade is open) or the 25% stretch from the 20-day average. It shows the entry (or "buy
+      above / sell below" while waiting for the break), stop, target and exit rule. Everything else is <b>NO TRADE</b>, with the
+      reason; the chart's own trap checks are listed under it as watch-only, because none passed on both periods.</td></tr>
     <tr><td><b>Engine on / Engine off</b><br>button <b>Engine On</b> / <b>Engine Off</b></td><td>Whether the local engine
       runs. Engine Off switches everything off in one press: monitoring stops and the engine closes (section 7).</td></tr>
     <tr><td><b>Site · Chart · Instrument · Timeframe</b></td><td>The website, how the chart was found (automatic, with a
@@ -178,6 +185,8 @@
     bar sits just above the chart's top-right corner. Each button is a layer with its count, for example
     <span class="k">Zones 4</span>: click it to hide or show that layer (remembered). <span class="k">⚙</span> opens the
     captures page. <span class="k">AI ◉</span> hides or shows all drawings at once (<span class="k">AI ○</span> = hidden).
+    The bar starts with the verdict (<span class="k">STRONG BUY</span>, <span class="k">STRONG SELL</span> or
+    <span class="k">NO TRADE</span>); for a STRONG call the <span class="k">Plan</span> layer draws its entry, stop and target.
     Hover over the bar to read the Guide as a tooltip.</p>
   <table>
     <tr><th style="width:17%">Bar button</th><th>What is drawn</th><th style="width:27%">How to read it</th></tr>
@@ -318,7 +327,7 @@
     you saw); a screenshot helps.</p>
   <ol class="steps">
     <li><b class="t">Before 09:15: switch on</b>Renew the Dhan token if needed, start the app (<code>START_INSIGHTS.bat</code>),
-      then <b>Engine On</b>. The popup shows <b>Engine on (version 0.8.3)</b>.</li>
+      then <b>Engine On</b>. The popup shows <b>Engine on (version 0.9.0)</b>.</li>
     <li><b class="t">09:20: a linked chart</b>Open NIFTY 5-minute on TradingView or your broker, <b>Start monitoring</b>. Within
       about 10 seconds: Picture reading filled, <b>Candle times</b> and <b>Period levels</b> shown, the bar on the chart with
       <span class="k">Levels</span> <span class="k">Zones</span> <span class="k">Lines</span>…, and the Guide filled.</li>

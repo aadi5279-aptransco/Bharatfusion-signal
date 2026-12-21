@@ -747,6 +747,13 @@ def create_app(service=None):
         try:return jsonify(service.research_desk.history(symbol))
         except ValueError as exc:return jsonify(error=str(exc)),400
 
+    @app.get('/api/v1/chart-link/verdict/<symbol>')
+    def chart_link_verdict(symbol):
+        # Read-only, for the AI Chart Reader on this PC: today's tested lists that include this share.
+        if request.remote_addr not in ('127.0.0.1','::1'):return jsonify(error='Local requests only'),403
+        try:return jsonify(service.chart_verdict(symbol))
+        except Exception as exc:return jsonify(error=f'The tested lists could not be read just now ({type(exc).__name__})'),503
+
     @app.get('/api/v1/chart-link/company/<symbol>')
     def chart_link_company(symbol):
         # Read-only, for the AI Chart Reader on this PC: the saved fundamental report and today's technical analysis combined.

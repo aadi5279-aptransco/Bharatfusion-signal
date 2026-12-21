@@ -116,6 +116,10 @@ echo again ^(one stray candle no longer spoils it; times are kept as far back as
 echo over the chart ^(sign-in, ad-blocker, menu^) pauses the pictures and says so, and a chart that says its data is
 echo delayed ^(TradingView "15 min delayed"^) is shown as delayed. Update the BharatSignal app too ^(1-hour candles
 echo with the 15:15 bar, and today's daily candle^).
+echo Version 0.9.0: every chart now shows one verdict, STRONG BUY, STRONG SELL or NO TRADE, at the top of the popup
+echo and on the chart's bar, with the entry, stop and target drawn on the chart ^(layer "Plan"^). STRONG comes only
+echo from a rule that passed its back-test after costs on both periods ^(the app's 09:30 and 09:40 big-money lists and
+echo the 25%% stretch from the 20-day average^); the chart's own trap checks did not, so they show as watch-only.
 echo How to work with it, step by step: AI_Chart_Reader_User_Manual.pdf in this folder.
 echo Press Reload on the AI Chart Reader card in chrome://extensions after this setup. Nothing is ever ordered.
 (<nul set /p="%CD%\extension")| clip

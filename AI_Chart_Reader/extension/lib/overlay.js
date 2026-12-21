@@ -4,7 +4,7 @@
 // picture they were read from: a ticking candle is fine, a scroll, a zoom or a new candle (a big change) is not.
 import { changedPct, classify } from './frame_diff.js';
 
-export const LAYERS = ['levels', 'zones', 'trendlines', 'channels', 'pitchfork', 'fibonacci', 'patterns', 'harmonics', 'htf', 'signals'];
+export const LAYERS = ['verdict', 'levels', 'zones', 'trendlines', 'channels', 'pitchfork', 'fibonacci', 'patterns', 'harmonics', 'htf', 'signals'];
 const SAFE_COLOUR = /^(#[0-9a-f]{3,8}|rgba?\([\d\s.,]+\)|transparent)$/i;
 
 export function fresh(frameThumb, nowThumb, s) {

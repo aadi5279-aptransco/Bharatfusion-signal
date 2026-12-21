@@ -6,6 +6,12 @@ body.page { max-width:720px; margin:0 auto; padding:24px; }
 header { display:flex; align-items:center; justify-content:space-between; margin-bottom:10px; }
 header strong { font-size:15px; }
 .card { background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:10px 12px; margin-bottom:10px; }
+.verdict { border-width:2px; }
+.verdict .verdict-call { font-size:18px; letter-spacing:.02em; }
+.verdict.buy { border-color:#16a34a; } .verdict.buy .verdict-call { color:#22c55e; }
+.verdict.sell { border-color:#dc2626; } .verdict.sell .verdict-call { color:#f87171; }
+.verdict.none .verdict-call { color:#cbd5e1; }
+.verdict ul { margin:4px 0 0 16px; padding:0; }
 .row { display:flex; align-items:center; gap:8px; margin-bottom:10px; }
 .row.between { justify-content:space-between; margin-bottom:4px; }
 .kv { display:flex; justify-content:space-between; gap:10px; padding:3px 0; border-bottom:1px solid var(--line); }
