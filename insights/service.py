@@ -200,7 +200,12 @@ class InsightsService:
     def opening_top5(self):
         op=getattr(self.smart_money,'opening',None)
         if op is None:return dict(note='The smart money engine is not running.')
-        return op.snapshot()
+        out=op.snapshot()
+        # Shares with stock options are marked, so the F&O Stocks tab can show the same 09:30 and 09:40 reads for them.
+        fno=self.fno_symbols() or set()
+        for x in (out.get('picks') or [])+((out.get('early') or {}).get('picks') or []):x['fno']=_norm(str(x.get('symbol','')))in fno
+        out['fno_known']=bool(fno)
+        return out
 
     def swing_setups(self):
         from insights.smart_money import swing_edge

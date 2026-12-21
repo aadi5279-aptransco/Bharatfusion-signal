@@ -78,6 +78,22 @@ class OpeningTests(unittest.TestCase):
         self.assertEqual(O.lean(dict(row, rel=.1, flow=0.))[0], '')
         self.assertEqual(O.lean(dict(row, hold=.1, flow=-.2, rel=-.9))[0], 'SELL')
 
+    def test_the_0930_read_uses_only_15_minutes_and_a_vwap_stop(self):
+        early = O.opening(candles(15), '2026-12-16', 2e5, 99., check=15)
+        later = O.opening(candles(200, after=(15, np.linspace(90, 80, 185))), '2026-12-16', 2e5, 99., check=15)
+        for k in ('rvol', 'hold', 'flow', 'persist', 'range_high', 'range_low', 'price', 'change'):
+            self.assertEqual(early[k], later[k], k)
+        self.assertGreater(early['hold'], .8)                                   # held from 09:20, as in the study
+        self.assertIsNone(O.opening(candles(10), '2026-12-16', 2e5, 99., check=15))
+        x = O.levels(dict(side='BUY', range_high=101., range_low=100., vwap=100.5), 'VWAP', 2.)
+        self.assertEqual((x['entry'], x['stop'], x['target1'], x['target2'], x['target']), (101., 100.5, 101.5, 102., 2.))
+        self.assertIn('wrong side', O.levels(dict(side='BUY', range_high=101., range_low=100., vwap=101.2), 'VWAP', 2.)['skip'])
+        o = c = np.full(375, 100.)
+        h, l = o+.02, o-.1
+        h = h.copy(); h[20] = 100.2                                             # the break of 100.05 comes at 09:35
+        self.assertEqual(O.walk(o, h, l, c, True, 100.05, 99.5, 2., upto=30, check=15)[0], 'IN TRADE')
+        self.assertEqual(O.walk(o, h, l, c, True, 100.05, 99.5, 2., upto=30, check=25)[0], 'WAITING')
+
     def test_levels_put_the_stop_beyond_the_range_and_skip_untested_widths(self):
         x = O.levels(dict(side='BUY', range_high=101., range_low=100.))
         self.assertEqual((x['entry'], x['stop'], x['target1'], x['target2']), (101., 100., 102., 103.))
@@ -131,10 +147,35 @@ class LiveTests(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def test_nothing_is_built_before_09_40(self):
-        self.op.tick(DAY.replace(hour=9, minute=39))
+    def test_nothing_is_built_before_09_30_and_the_0940_list_waits_its_turn(self):
+        # Changed 21 Dec 2026 (the user: big moves can come by 09:40): the footprints are read at 09:30 too.
+        self.op.tick(DAY.replace(hour=9, minute=29))
         self.assertEqual(self.sm.broker.asked, [])
-        self.assertIn('built at 09:40', self.op.snapshot(DAY.replace(hour=9, minute=39))['note'])
+        got = self.op.snapshot(DAY.replace(hour=9, minute=29))
+        self.assertIn('built at 09:30', got['early']['note'])
+        self.assertIn('built at 09:40', got['note'])
+        now = DAY.replace(hour=9, minute=31)
+        self.op.tick(now)
+        got = self.op.snapshot(now)
+        self.assertEqual(got['early']['day'], '2026-12-16')
+        self.assertIn('built at 09:40', got['note'])
+        self.assertIn('09:30', got['early']['tested'])
+
+    def test_the_0930_list_reads_the_first_15_minutes_with_its_own_tested_plan(self):
+        now = DAY.replace(hour=9, minute=31)
+        self.op.tick(now)
+        early = self.op.snapshot(now)['early']
+        sides = {x['symbol']: x['side'] for x in early['picks']+early['wide']}
+        self.assertEqual(sides, {'AAA': 'BUY', 'BBB': 'SELL'})
+        for x in early['picks']:
+            self.assertEqual(x['target'], 2.)
+            self.assertAlmostEqual(x['stop'], round(x['vwap'], 2), places=2)       # the stop is the 09:30 VWAP
+            self.assertEqual(x['guide']['target'] if isinstance(x.get('guide'), dict) and 'target' in x['guide'] else x['target2'], x['target2'])
+        later = O.Opening(self.sm, self.op.fp)
+        later.tick(DAY.replace(hour=9, minute=41))
+        both = later.snapshot(DAY.replace(hour=9, minute=41))
+        self.assertEqual(both['early']['day'], '2026-12-16')                    # the 09:30 list is kept when the 09:40 one comes
+        self.assertEqual(both['day'], '2026-12-16')
 
     def test_the_top_list_has_a_buy_and_a_sell_with_levels_and_is_kept_on_disk(self):
         now = DAY.replace(hour=9, minute=41)
@@ -156,8 +197,8 @@ class LiveTests(unittest.TestCase):
     def test_a_share_whose_range_is_too_wide_is_listed_but_not_picked(self):
         original = O.levels
 
-        def wide(row):
-            got = original(row)
+        def wide(row, *a, **k):
+            got = original(row, *a, **k)
             if row['symbol'] == 'BBB':
                 got.update(skip='No trade: the stop would be 5.00% away, outside the tested 0.3–3%.', risk_pct=5.)
             return got

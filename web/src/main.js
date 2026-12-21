@@ -1091,6 +1091,7 @@ function App(){
     error?e(Notice,{warning:true},error):null,
     active==='Intraday'?e(OpeningTop5):null,
     active==='Intraday'?e(SectorFlow):null,
+    active==='F&O Stocks'?e(OpeningTop5,{tab:'fno'}):null,
     active==='F&O Stocks'?e(FnoPaper):null,
     active==='Index Options'?e(StrikeOI):null,
     ['Index Options','F&O Stocks'].includes(active)?e(Expiry,{key:'expiry-'+active,tab:active==='Index Options'?'index':'stocks'}):null,

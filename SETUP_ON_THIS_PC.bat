@@ -133,6 +133,9 @@ echo docs\QA_REPORT_PHASE11.md. No order can be placed: a test scans the code fo
 echo The Scanner now reloads the F^&O shares' daily candles by itself once each trading day after 15:45.
 echo AI Chart Reader link: 1-hour, 2-hour and 4-hour candles are built from 15-minute ones, so each day has the
 echo 15:15 bar that broker charts draw, and the daily candles include today's while the market is open.
+echo Intraday and F^&O Stocks: big money and institutional footprints are now read at 09:30 too ^(first look, the first
+echo 15 minutes^), so moves that start by 09:40 are not missed. Its trade ^(break of the 09:15-09:30 range, stop at the
+echo 09:30 VWAP, target 2R^) made +0.06%% and +0.18%% a trade after costs on the two test periods. 09:40 stays as the second look.
 echo Paper trades are kept in %USERPROFILE%\.bharatsignal-insights\technical\paper_options.json and survive this setup.
 echo.
 echo SETUP COMPLETE.

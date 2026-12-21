@@ -19,6 +19,11 @@ The trade, for each variant below:
   rules       the stop is checked before the target inside a minute (the worse case); a stop closer than 0.3% or
               wider than 3% of the price skips the trade; 0.1% round-trip costs; every trade is closed at 15:15
 
+09:30 version, written 21 December 2026 before its results were seen (the user: big moves can come by 09:40, so the
+read must be ready at 09:30): OPENING_STUDY_CHECK=15, every measure from 09:15 to 09:29, the opening range is 09:15-09:29,
+and hold counts the minutes from 09:20 (09:30 leaves none after 09:30). Same grid, chosen on EARLIER the same way;
+LATER had been read for the 09:40 version, so its 09:30 result is reported as seen twice.
+
 R (2 or 3) and the 2 x 2 x 2 x 3 trade variants are chosen on EARLIER (2024-01-01 to 2025-11-30) by the average net
 result per trade, with at least 100 trades. LATER (2025-12-01 to 2026-12-14) is read once with the choice fixed.
 The same table answers the second question: do the Top 5 move more than usual after 09:40 (expansion, 1.0 = usual)?
@@ -29,6 +34,7 @@ from __future__ import annotations
 
 from concurrent.futures import ProcessPoolExecutor
 import itertools
+import os
 import sys
 
 import numpy as np
@@ -37,7 +43,8 @@ import pandas as pd
 from insights.smart_money.footprint_study import EXIT, HOME, grid, lean, measures, summary
 from insights.smart_money.intraday_study import minutes
 
-CHECK = 25                     # 09:40.
+CHECK = int(os.environ.get('OPENING_STUDY_CHECK', '25'))   # 25 = 09:40; 15 = 09:30 (the user's 21 Dec 2026 request: big moves
+                                                           # can come by 09:40, so the read must be ready at 09:30)
 LAST_BREAK = 120               # A break must come by 11:15.
 COST = .1
 MIN_RISK, MAX_RISK = .3, 3.

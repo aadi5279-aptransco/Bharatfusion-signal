@@ -80,7 +80,8 @@ def measures(sym, days, g, ct):
     spike = v[:, :ct].max(axis=1)/np.maximum(cum[:, ct-1], 1)
     tp = (h+l+c)/3
     vwap = np.cumsum(tp*v, axis=1)/np.maximum(cum, 1)
-    hold = (c[:, 15:ct] > vwap[:, 15:ct]).mean(axis=1)
+    hf = 15 if ct >= 25 else 5                       # a 09:30 check (ct 15) has no minutes after 09:30: hold from 09:20
+    hold = (c[:, hf:ct] > vwap[:, hf:ct]).mean(axis=1)
     span = h-l
     clv = np.where(span > 0, ((c-l)-(h-c))/np.where(span > 0, span, 1), 0)
     flow = (clv[:, :ct]*v[:, :ct]).sum(axis=1)/np.maximum(cum[:, ct-1], 1)

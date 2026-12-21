@@ -73,7 +73,7 @@ def measure(frame, volume20):
     m = ((f.index.hour*60+f.index.minute)-555).to_numpy()
     keep = (m >= 0) & (m < 375)
     f, m = f[keep], m[keep]
-    if len(f) < 15:
+    if len(f) < 12:
         return None
     o, h, l, c, v = (f[k].to_numpy(float) for k in ('open', 'high', 'low', 'close', 'volume'))
     total = v.sum()
@@ -87,7 +87,7 @@ def measure(frame, volume20):
     spike = float(v.max()/total)
     tp = (h+l+c)/3
     vwap = np.cumsum(tp*v)/np.maximum(np.cumsum(v), 1)
-    late = m >= 15
+    late = m >= (15 if m[-1] >= 24 else 5)           # as footprint_study: a 09:30 read holds from 09:20 (none after 09:30 yet)
     hold = float((c[late] > vwap[late]).mean()) if late.any() else .5
     span = h-l
     clv = np.where(span > 0, ((c-l)-(h-c))/np.where(span > 0, span, 1), 0)

@@ -135,6 +135,22 @@ OPENING_TEXT = ('Measured on one-minute candles of 60 NSE shares, Jan 2024 – D
                 'waiting for the break lost (−0.14% a trade). Only about a third of the picks break their range by 11:15: no break, '
                 'no trade.')
 
+# opening_study.py with OPENING_STUDY_CHECK=15, 21 December 2026 (the user: big moves can come by 09:40, so read at 09:30).
+# Hold from 09:20; the trade chosen on EARLIER among the same 60 variants: volume 3 times usual, WITH the lean, entry on a
+# break of the 09:15-09:29 range by 11:15, stop at the 09:30 VWAP, target 2R, out at 15:15, 0.1% costs. LATER was read for
+# the 09:40 version before, so its 09:30 result is seen twice.
+OPENING_0930 = {
+    'EARLIER': dict(n=284, days=200, mean=.064, low=-.143, high=.272, won=40, pf=1.11, up=.022, down=.147, expansion=1.68, triggered=69),
+    'LATER': dict(n=174, days=115, mean=.175, low=-.03, high=.38, won=49, pf=1.37, up=.17, down=.184, expansion=1.71, triggered=72),
+    'with_0940_rule': dict(EARLIER=-.173, LATER=.047),   # The 09:40 rule (range stop, 1R) used at 09:30 instead.
+}
+OPENING_0930_TEXT = ('Measured on one-minute candles of 60 NSE shares, Jan 2024 – Dec 2026, reading only 09:15–09:29. The 09:30 Top 5 moved '
+                     '1.68 times their usual range afterwards (1.71 in the later year), so the busy shares are found before the big moves. '
+                     'Trading them only on a break of the 09:15–09:30 range by 11:15, stop at the 09:30 VWAP, target 2R, made +0.06% a trade '
+                     'after costs (284 trades, 40% won, profit factor 1.11) in Jan 2024 – Nov 2025 and +0.18% (174 trades, 49% won, profit '
+                     'factor 1.37) in Dec 2025 – Dec 2026, seen twice; both ranges include zero. BUY and SELL picks both made money. The 09:40 '
+                     'read below did better per trade (+0.12% and +0.28%) on fewer trades: it is the second look. No break, no trade.')
+
 # breakout_study.py: before-the-breakout bases. List = bought at the next close after the first listing, held 20 (swing) or
 # 60 (positional) sessions, excess over the average liquid share after 0.5% costs. Trade = bought at the first close above
 # the resistance within 20 sessions, stop at the base low on a close. Chosen on EARLIER, LATER read once, 15 December 2026.
