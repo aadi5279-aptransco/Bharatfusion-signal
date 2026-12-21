@@ -11,6 +11,9 @@
   const MIN_H = 150;
   const ACCOUNT_WORDS = /client\s*id|user\s*id|funds|margin|balance|p\s*&\s*l|holdings|positions|portfolio|e-?mail|@|pan\b|mobile/i;
   const NUMERIC = /^[+\-−]?[\d,]+(\.\d+)?$/;
+  // The chart's own "data is late" badge, e.g. TradingView's "15 min delayed" without a real-time plan.
+  const DELAYED = /\bdelay(ed)?\b/i;
+  const COVER_SHARE = 0.12;
   const QUERY_KEYS = ['symbol', 'tradingsymbol', 'tsym', 'sym', 'scrip', 'interval', 'resolution', 'tf', 'timeframe', 'period', 'exchange', 'segment'];
 
   const LIBRARIES = [
@@ -187,7 +190,50 @@
       }
       range.detach?.();
     }
+    texts.delay_text = delayBadge(doc, chartEl);
     return texts;
+  }
+
+  // A short label that says the chart's data is late. Looked for in the chart first, then in the page around it.
+  function delayBadge(doc, chartEl) {
+    for (const root of [chartEl && chartEl.nodeType === 1 && chartEl.tagName !== 'IFRAME' ? chartEl : null, doc.body]) {
+      if (!root) continue;
+      const walker = doc.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+      let n = 0;
+      for (let node = walker.nextNode(); node && n < 4000; node = walker.nextNode(), n++) {
+        const t = clean(node.nodeValue, 40);
+        if (t && t.length <= 30 && DELAYED.test(t) && /\d|data|delayed$/i.test(t) && node.parentElement && shown(node.parentElement)) return t;
+      }
+    }
+    return '';
+  }
+
+  // Something on top of the chart that is not part of it (a site's sign-up or ad-blocker box, a menu, a panel): the
+  // picture would show it instead of candles. Points across the chart are tested for what is on top there.
+  function coverOf(region, best) {
+    let host = best && best.el;
+    try { while (host && host.ownerDocument !== document) host = host.ownerDocument.defaultView.frameElement; } catch { host = null; }
+    if (!host || !region) return null;
+    let n = 0, hit = 0, what = null;
+    for (let i = 0; i < 8; i++) {
+      for (let j = 0; j < 6; j++) {
+        const t = document.elementFromPoint(region.x + region.w * (0.04 + 0.92 * i / 7), region.y + region.h * (0.06 + 0.88 * j / 5));
+        n++;
+        if (!t || t === host || host.contains(t) || t.contains(host) || (overlayHost && (t === overlayHost || overlayHost.contains(t)))) continue;
+        hit++;
+        if (!what) {
+          what = t.closest('[role="dialog"],[role="alertdialog"],dialog,[aria-modal="true"]') ? 'a dialog box'
+            : t.closest('[role="menu"],[role="listbox"],[role="tooltip"]') ? 'a menu' : 'another part of the page';
+        }
+      }
+    }
+    if (what === 'another part of the page') {
+      // A sign-up or message box usually lies on a see-through backdrop over the whole page: name the box, not the backdrop.
+      const box = [...document.querySelectorAll('[role="dialog"],[role="alertdialog"],dialog[open],[aria-modal="true"]')].find(shown);
+      if (box) what = 'a dialog box';
+      else if (hit / n >= 0.9) what = 'a box over the whole page (a sign-in, ad-blocker or message window)';
+    }
+    return { share: Math.round(100 * hit / n) / 100, what, blocks: hit / n >= COVER_SHARE };
   }
 
   function pageInfo() {
@@ -269,6 +315,7 @@
     const reportPointer = cands.some(c => c.report?.pointerOver);
     return {
       ok: true, region: region && round(region), chart, texts, page: pageInfo(),
+      covered: best && region ? coverOf(region, best) : null,
       viewport: { w: vw, h: vh, dpr: devicePixelRatio }, visibility: document.visibilityState,
       pointerOverChart: pointerIn(region) || reportPointer,
     };

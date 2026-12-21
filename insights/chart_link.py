@@ -25,7 +25,12 @@ from insights.technical import data as DA
 from insights.technical.report import resolve
 
 FETCH = {'1m': (1, 4), '5m': (5, 20), '15m': (15, 45), '1h': (60, 85)}
-BASES = ((60, '1h'), (15, '15m'), (5, '5m'), (1, '1m'))     # any other minute timeframe is built from the largest that divides it
+# Any other minute or hour timeframe is built from the largest of these that divides it, counted from the session open.
+# Hours are built from 15-minute candles, not fetched: Dhan's 60-minute series has no 15:15-15:30 bar, so its days have 6
+# bars where every broker chart and TradingView draw 7, and the Chart Reader could not match a 1-hour chart (seen live,
+# 21 Dec 2026: 20.7 px off). 2h and 4h were built from those 60-minute bars and slipped the same way.
+BASES = ((15, '15m'), (5, '5m'), (1, '1m'))
+HOURS_LOOKBACK = 85                                   # days of 15-minute candles behind an hour timeframe, as for 1h before
 PERIOD = {'1W': 'W', '1Mo': 'M'}
 TIMEFRAMES = ('1m', '3m', '5m', '15m', '30m', '1h', '4h', '1D', '1W', '1Mo')   # the common ones; tf_spec takes any N minutes or hours
 MAX_MINUTES = 720
@@ -91,7 +96,7 @@ MTF_LAYERS = ('zones', 'trendlines', 'channels', 'fibonacci')
 def tf_spec(tf):
     """How a timeframe is read: ('fetch', code) from Dhan, ('built', source code, minutes) from shorter Dhan candles
     counted from each session's open (as NSE charts draw them), ('daily',) or ('period', 'W' or 'M')."""
-    if tf in FETCH:
+    if tf in FETCH and tf != '1h':
         return ('fetch', tf)
     if tf == '1D':
         return ('daily',)
@@ -164,6 +169,39 @@ class ChartLink:
                 d = d[d.index.date < t.date()]          # Dhan can add today's MCX candle while it still trades.
         return d
 
+    def _with_today(self, item, now, daily):
+        """Dhan's daily history has no row for the running day, but every broker chart and TradingView show today's
+        candle. Without it the Chart Reader matched a daily chart one day off (seen live on 21 Dec 2026) and the running
+        week and month left today out. While the session runs, and after it until Dhan publishes the day, today's candle
+        is built from today's 5-minute candles."""
+        from insights.exchange_calendar import session_kind
+        t = now.astimezone(IST)
+        if daily is None or not len(daily) or daily.index[-1].date() >= t.date() or t.weekday() > 4:
+            return daily
+        open_, _ = DA.hours(item, t.date())
+        if t.hour*60+t.minute < open_:
+            return daily
+        if item.get('kind') != 'commodity':
+            try:
+                if session_kind(t.date(), self.holidays()) == 'CLOSED':
+                    return daily
+            except Exception:
+                pass
+        try:
+            five = self.service.broker.history(item, now, minutes=5, lookback_days=5)
+        except Exception:
+            return daily
+        if five is None or not len(five):
+            return daily
+        today = five[five.index.date == t.date()]
+        if not len(today):
+            return daily
+        day = pd.Timestamp(t.date())
+        day = day.tz_localize(daily.index.tz) if daily.index.tz is not None else day
+        row = pd.DataFrame([dict(open=float(today['open'].iloc[0]), high=float(today['high'].max()), low=float(today['low'].min()),
+                                 close=float(today['close'].iloc[-1]), volume=float(today['volume'].sum()))], index=[day])
+        return pd.concat([daily[['open', 'high', 'low', 'close', 'volume']], row])
+
     @staticmethod
     def _describe(item):
         return dict(symbol=item.get('ticker') or item.get('symbol'), name=item.get('symbol'), kind=item.get('kind'),
@@ -224,14 +262,15 @@ class ChartLink:
                 forming = bool(last_end is not None and now < min(last_end, last_end.normalize()+pd.Timedelta(minutes=close)))
             elif spec[0] == 'built':
                 src, m = spec[1], spec[2]
-                raw = broker.history(item, now, minutes=FETCH[src][0], lookback_days=FETCH[src][1])
+                raw = broker.history(item, now, minutes=FETCH[src][0],
+                                     lookback_days=FETCH[src][1] if m < 60 else max(FETCH[src][1], HOURS_LOOKBACK))
                 full = DA.bucket(raw, m, now+pd.Timedelta(days=1), open_, close)       # keep the running one too
                 f = full
                 if f is not None and len(f):
                     t = f.index[-1]
                     forming = bool(now < min(t+pd.Timedelta(minutes=m), t.normalize()+pd.Timedelta(minutes=close)))
             else:
-                daily = self._daily(item, now)
+                daily = self._with_today(item, now, self._daily(item, now))
                 if tf == '1D':
                     f = daily
                     forming = False

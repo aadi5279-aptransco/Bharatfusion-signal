@@ -10,7 +10,7 @@ let engineOn = false;
 const CHANGE_TEXT = { first: 'first look', none: 'no change', minor: 'small change', major: 'big change' };
 const STATE_TEXT = {
   capturing: 'Monitoring', paused: 'Paused', 'no-chart': 'No chart found', 'needs-permission': 'Needs one click',
-  error: 'Capture problem', stopped: 'Not monitoring',
+  error: 'Capture problem', stopped: 'Not monitoring', covered: 'Chart covered',
 };
 
 async function currentTabId() {
@@ -79,7 +79,8 @@ async function render() {
     $('checks').textContent = 'Start the engine to read the instrument and timeframe.';
   } else {
     const notes = [...(parsed?.instrument_checks || []), ...(parsed?.timeframe_checks || [])];
-    $('checks').textContent = notes.length ? `Sources disagree: ${notes.join('; ')}` : '';
+    $('checks').textContent = [notes.length ? `Sources disagree: ${notes.join('; ')}` : '', parsed?.data_delay?.note || '']
+      .filter(Boolean).join(' ');
   }
 
   monitoring = st.monitoring;

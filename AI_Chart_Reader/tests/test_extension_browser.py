@@ -388,6 +388,74 @@ class ExtensionInBrowserTests(unittest.TestCase):
 
 
 @unittest.skipUnless(os.getenv('CHART_READER_BROWSER_TEST') == '1', 'browser run: use RUN_FULL_TEST.bat')
+class ChartCoveredAndDelayedTests(unittest.TestCase):
+    """Seen live on 21 Dec 2026: TradingView's ad-blocker and sign-up boxes covered half the chart and the half-hidden
+    chart was read as if nothing were wrong, with the drawings painted over the box; and its "15 min delayed" badge was
+    not passed on. A box over the chart must pause the pictures (and hide the drawings) and say so; a delay badge must
+    be shown."""
+
+    @classmethod
+    def setUpClass(cls):
+        try:
+            import playwright  # noqa: F401
+        except ImportError:
+            raise unittest.SkipTest('Playwright is not installed.')
+        if not find_browser():
+            raise unittest.SkipTest('No browser.')
+        cls.b = Browser()
+        cls.b.sw.evaluate(f"chrome.storage.local.set({{settings: {{serverUrl: 'http://127.0.0.1:{cls.b.port}', captureSec: 3}}}})")
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.b.close()
+
+    def test_a_box_over_the_chart_pauses_and_says_so(self):
+        b = self.b
+        b.open('https://in.tradingview.com/chart/abc/')
+        pop = b.popup()
+        b.message(pop, {'type': 'popup:start', 'tabId': b.tab})
+        self.assertTrue(b.wait_frames(1))
+        b.page.evaluate("""() => {
+            const r = document.querySelector('.chart-container').getBoundingClientRect();
+            const d = document.createElement('div');
+            d.id = 'signup'; d.setAttribute('role', 'dialog');
+            Object.assign(d.style, {position: 'fixed', left: (r.left + r.width * 0.3) + 'px', top: (r.top + r.height * 0.15) + 'px',
+              width: (r.width * 0.5) + 'px', height: (r.height * 0.7) + 'px', background: '#fff', zIndex: 100});
+            d.textContent = 'Join the community!';
+            document.body.append(d);
+        }""")
+        end = time.time() + 15
+        while time.time() < end and pop.inner_text('#stateText') != 'Chart covered':
+            pop.wait_for_timeout(500)
+        self.assertEqual(pop.inner_text('#stateText'), 'Chart covered')
+        self.assertIn('covered by a dialog box', pop.inner_text('#note'))
+        frames = len(b.frames())
+        pop.wait_for_timeout(7000)
+        self.assertEqual(len(b.frames()), frames, 'pictures were taken while a box covered the chart')
+        b.page.evaluate("() => document.getElementById('signup').remove()")
+        end = time.time() + 15
+        while time.time() < end and pop.inner_text('#stateText') == 'Chart covered':
+            pop.wait_for_timeout(500)
+        self.assertEqual(pop.inner_text('#stateText'), 'Monitoring')
+        b.message(pop, {'type': 'popup:stop', 'tabId': b.tab})
+        pop.close()
+
+    def test_delay_badge_is_shown(self):
+        b = self.b
+        b.open('https://in.tradingview.com/chart/abc/')
+        b.page.evaluate("""() => {
+            const s = document.createElement('span'); s.textContent = '15 min delayed';
+            document.querySelector('[data-name="legend-series-item"]').append(s);
+        }""")
+        pop = b.popup()
+        end = time.time() + 10
+        while time.time() < end and 'behind the market' not in pop.inner_text('#checks'):
+            pop.wait_for_timeout(500)
+        self.assertIn('15 minutes behind the market', pop.inner_text('#checks'))
+        pop.close()
+
+
+@unittest.skipUnless(os.getenv('CHART_READER_BROWSER_TEST') == '1', 'browser run: use RUN_FULL_TEST.bat')
 class EngineOffWhileMonitoringTests(unittest.TestCase):
     """Fixed 19 Dec 2026: Engine Off on the captures page turned the engine off but the extension kept monitoring, taking
     pictures nobody read, until Stop was pressed. Off from either place, while monitoring, must stop monitoring too."""

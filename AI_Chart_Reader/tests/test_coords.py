@@ -225,6 +225,16 @@ class MatchTests(unittest.TestCase):
         m = match(self.items(), rows, self.scale(), self.reading['candles']['pitch_px'])
         self.assertEqual((m['status'], m['offset']), ('MATCHED', 3))
 
+    def test_one_bad_candle_does_not_spoil_the_match(self):
+        # Fixed 21 Dec 2026, seen live on TradingView: one candle cut at the picture's edge missed by 288 px and tilted the
+        # fit for the other 157, which then all missed by 3.4 px, so no candle got its time.
+        items = self.items()
+        bad = dict(items[0], y=dict(items[0]['y'], h=items[0]['y']['h'] + 288, l=items[0]['y']['l'] + 300))
+        m = match([bad] + items[1:], app_rows(self.candles), self.scale(), self.reading['candles']['pitch_px'])
+        self.assertEqual(m['status'], 'MATCHED', m['reason'])
+        self.assertEqual(m['offset'], 0)
+        self.assertLessEqual(m['miss_px'], 1.0)
+
     def test_other_symbol_is_not_matched(self):
         other = app_rows(random_candles(160, seed=99))
         m = match(self.items(), other, self.scale(), self.reading['candles']['pitch_px'])

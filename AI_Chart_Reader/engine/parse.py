@@ -448,6 +448,26 @@ def _pick(candidates):
     return best, notes
 
 
+DELAYED = re.compile(r'(\d{1,3})\s*(?:min|mins|minute|minutes)\b.{0,12}?\bdelay(?:ed)?\b'
+                     r'|\bdelay(?:ed)?\b.{0,12}?(\d{1,3})\s*(?:min|mins|minute|minutes)\b|^(?:data\s+)?delayed(?:\s+data)?$', re.I)
+
+
+def data_delay(texts):
+    """The chart's own word that its data is late (TradingView without a real-time plan prints "15 min delayed"). Then
+    the picture, its reading and the drawings are that far behind the market. None when the chart says nothing."""
+    for t in [texts.get('delay_text')] + _list(texts.get('chart_texts')) + [texts.get('legend_line')]:
+        t = clean(t, 80)
+        m = DELAYED.search(t) if t and len(t) <= 80 else None
+        if not m:
+            continue
+        minutes = int(m.group(1) or m.group(2)) if (m.group(1) or m.group(2)) else None
+        late = f'{minutes} minutes' if minutes else 'some minutes'
+        return {'status': 'DELAYED', 'minutes': minutes, 'text': t[:40], 'source': "the chart's own label",
+                'note': f'The chart says its data is delayed ("{t[:40]}"): the picture, the reading and the drawings are {late} '
+                        'behind the market. Use a real-time chart (your broker\'s, or a real-time plan) for live levels.'}
+    return None
+
+
 def analyse_meta(meta):
     """The whole parsed reading of one capture (or of one popup look at the page)."""
     meta = meta if isinstance(meta, dict) else {}
@@ -499,6 +519,7 @@ def analyse_meta(meta):
                           'values of the latest candle as shown in the legend'))
     scale = price_scale(texts.get('axis_labels'), rw, rh)
     broker = broker_for(host)
+    delay = data_delay(texts)
 
     symbol = instrument.get('symbol') if instrument else None
     key_name = symbol or (instrument or {}).get('display') or host or 'unknown'
@@ -519,6 +540,8 @@ def analyse_meta(meta):
                'observed' if ohlc else 'unavailable', 'chart legend' if ohlc else None),
         _field('Current price', None, 'unavailable', 'not in page text: see the picture reading'),
     ]
+    if delay:
+        fields.append(_field('Data delay', delay['text'], 'observed', delay['source']))
     return {
         'broker': {'name': broker, 'host': host or None, 'known_site': broker is not None},
         'instrument': instrument or {'status': INSUFFICIENT},
@@ -531,6 +554,7 @@ def analyse_meta(meta):
                   'includes_price_axis': chart.get('includes_axes'), 'region': region or None,
                   'confidence': chart.get('confidence')},
         'pointer_over_chart': pointer,
+        'data_delay': delay,
         'chart_key': chart_key,
         'fields': fields,
     }

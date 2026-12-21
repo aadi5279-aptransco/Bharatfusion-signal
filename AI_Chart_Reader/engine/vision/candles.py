@@ -145,6 +145,37 @@ def _pitch(centres):
     return float(np.median(d)) if len(d) else None
 
 
+def _on_grid(candles, pitch, body_w):
+    """Keeps the pieces that stand on the chart's even candle grid. Returns (kept, spacing, dropped).
+
+    The spacing is rarely a whole number of pixels (12.15 px on a TradingView 1-hour chart, 6.1 px on a 5-minute one), so
+    measuring every candle from one end with a rounded spacing drifts off the grid within a few dozen candles, and one
+    stray piece at that end (a marker, a label, a sliver of a volume bar) shifts the whole grid: both threw out most of
+    the real candles. Here every spacing within 0.6 px of the measured one and every piece's position are tried, the
+    pair that the most candle bodies agree on wins, and the spacing and position are then fitted to all of them."""
+    cx = np.array([c['cx'] for c in candles], float)
+    wt = np.minimum(np.array([c['w'] for c in candles], float), float(max(1, body_w)))
+    tol = max(1.5, 0.3 * pitch)
+    tight = max(1.0, 0.2 * pitch)
+    best = (-1.0, pitch, cx[-1])
+    for p in sorted(np.arange(max(1.5, pitch - 0.6), pitch + 0.601, 0.02), key=lambda v: abs(v - pitch)):
+        ph = np.mod(cx, p)
+        d = np.abs(ph[:, None] - ph[None, :])
+        d = np.minimum(d, p - d)
+        score = ((d <= tight) * wt[None, :]).sum(axis=1)
+        i = int(score.argmax())
+        if score[i] > best[0] + 1e-9:
+            best = (float(score[i]), float(p), float(cx[i]))
+    _, p, ref = best
+    k = np.round((cx - ref) / p)
+    on = np.abs(cx - ref - k * p) <= tol
+    if on.sum() >= 3 and np.ptp(k[on]) > 0:           # fit the spacing and the grid's position to every candle on it
+        p, ref = (float(v) for v in np.polyfit(k[on], cx[on], 1))
+        k = np.round((cx - ref) / p)
+        on = np.abs(cx - ref - k * p) <= tol
+    return [c for c, o in zip(candles, on) if o], p, int((~on).sum())
+
+
 def find_candles(rgb, scale, *, y_offset=0, x_offset=0, ok=None):
     """rgb: the price pane only. Returns (result dict, masks used) - masks let volume and line finders skip candles."""
     H, W = rgb.shape[:2]
@@ -200,18 +231,14 @@ def find_candles(rgb, scale, *, y_offset=0, x_offset=0, ok=None):
                             'hi_y': c['y0'] + hi_y, 'lo_y': c['y0'] + lo_y, 'bt_y': c['y0'] + body_top,
                             'bb_y': c['y0'] + body_bot})
     candles.sort(key=lambda c: c['cx'])
+    slivers = 0
+    if body_w >= 4:      # a 1-2 px sliver beside 5 px bodies is the edge of a price or volume tag, legend text or a candle
+        keep = [c for c in candles if c['w'] >= 0.5 * body_w or c['hidden']]       # cut by the picture's edge, not a candle
+        slivers, candles = len(candles) - len(keep), keep
     pitch = _pitch([c['cx'] for c in candles]) or pitch
     dropped = 0
     if pitch and len(candles) >= 5:                   # candles sit on an even grid; pieces off the grid are not candles
-        ref = candles[-1]['cx']
-        keep = []
-        for c in candles:
-            k = round((ref - c['cx']) / pitch)
-            if abs(ref - k * pitch - c['cx']) <= max(1.5, 0.3 * pitch):
-                keep.append(c)
-            else:
-                dropped += 1
-        candles = keep
+        candles, pitch, dropped = _on_grid(candles, pitch, body_w)
     wicks = sum(1 for c in candles if c['hi_y'] < c['bt_y'] - 0.5 or c['lo_y'] > c['bb_y'] + 0.5)
     items = []
     for i, c in enumerate(candles):
@@ -228,7 +255,7 @@ def find_candles(rgb, scale, *, y_offset=0, x_offset=0, ok=None):
         items.append(item)
     result.update(status='READ' if items else 'DATA INSUFFICIENT', count=len(items), items=items,
                   pitch_px=round(pitch, 2) if pitch else None, body_px=body_w, dropped_off_grid=dropped,
-                  wicks_seen=wicks)
+                  slivers_left_out=slivers, wicks_seen=wicks)
     if items and wicks == 0 and len(items) >= 10:
         result['warning'] = 'No wicks seen in the candle colour: high/low may be the body ends (wicks drawn grey?).'
     if items and items[-1]['o'] is None:

@@ -60,6 +60,25 @@ class ChartLinkTests(unittest.TestCase):
         link.service._lookup = lambda n: dict(segment='NSE_EQ', id='2885', kind='stock', symbol='RELIANCE') if n.upper() == 'RELIANCE' else None
         self.assertTrue(link.levels('RELIANCE', 15, now=NOW)['ok'])
 
+    def test_hours_have_the_short_last_bar_like_every_broker_chart(self):
+        # Fixed 21 Dec 2026: Dhan's 60-minute series has no 15:15-15:30 bar (6 bars a day where NSE charts and TradingView
+        # draw 7), so a 1-hour chart could not be matched. Hours are built from 15-minute candles from the session open.
+        from insights.chart_link import tf_spec
+        self.assertEqual(tf_spec('1h'), ('built', '15m', 60))
+        self.assertEqual(tf_spec('2h'), ('built', '15m', 120))
+        link = self.link()
+        rows = link.candles('NIFTY', '1h', 300, now=NOW)['candles']
+        days = {}
+        for c in rows:
+            t = pd.Timestamp(c['t'], unit='s', tz='UTC').tz_convert(IST)
+            days.setdefault(t.date(), []).append(t.strftime('%H:%M'))
+        full = [v for d, v in days.items() if d < NOW.date()]
+        self.assertTrue(full)
+        for bars in full:
+            self.assertEqual(bars, ['09:15', '10:15', '11:15', '12:15', '13:15', '14:15', '15:15'])
+        self.assertIn(15, {r[2] for r in link.service.broker.reads if r[0] == 'history'})
+        self.assertNotIn(60, {r[2] for r in link.service.broker.reads if r[0] == 'history'})
+
     def test_candles_on_every_timeframe(self):
         link = self.link()
         for tf in ('1m', '2m', '3m', '5m', '10m', '15m', '30m', '45m', '75m', '1h', '2h', '4h', '1D', '1W', '1Mo'):
@@ -72,7 +91,13 @@ class ChartLinkTests(unittest.TestCase):
         w = link.candles('NIFTY', '1W', 50, now=NOW)
         self.assertTrue(w['last_forming'])                                   # the week of 14 Dec is still running
         self.assertEqual(pd.Timestamp(w['candles'][-1]['t'], unit='s', tz='UTC').tz_convert(IST).date().isoformat(), '2026-12-14')
-        self.assertFalse(link.candles('NIFTY', '1D', 50, now=NOW)['last_forming'])
+        day = link.candles('NIFTY', '1D', 50, now=NOW)
+        self.assertTrue(day['last_forming'])                              # today's candle, built from today's 5m candles
+        self.assertEqual(pd.Timestamp(day['candles'][-1]['t'], unit='s', tz='UTC').tz_convert(IST).date(), NOW.date())
+        five = link.service.broker.history(link._item('NIFTY', NOW), NOW, minutes=5, lookback_days=5)
+        five = five[five.index.date == NOW.date()]
+        self.assertEqual(day['candles'][-1]['h'], round(float(five['high'].max()), 2))
+        self.assertEqual(day['candles'][-1]['o'], round(float(five['open'].iloc[0]), 2))
         self.assertEqual(link.candles('NIFTY', '5m', 50, now=NOW)['volume'], 'own')
         ten = link.candles('NIFTY', '10m', 400, now=NOW)['candles']
         five = link.candles('NIFTY', '5m', 400, now=NOW)['candles']

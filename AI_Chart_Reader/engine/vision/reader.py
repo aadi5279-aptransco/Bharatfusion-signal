@@ -261,10 +261,24 @@ def read_picture(data, parsed=None, meta=None):
     checks = []
     current = insufficient('No price tag on the scale was read.')
     cur_tags = []
+    # The price tag sits where the last candle closes. Position decides before colour: on Angel One's chart six tags stood
+    # on the scale (Ichimoku, EMA, OI profile) and the price's teal was close enough to an Ichimoku line's green to be
+    # handed to that line, so an Ichimoku value was read as the price (seen live, 21 Dec 2026).
+    at_close = None
+    if last and last['c'] is not None:
+        close_y = last['y']['top'] if last['dir'] == 'up' else last['y']['bottom']
+        near = [g for g in tags if g['value'] is not None and abs(g['cy'] - close_y) <= 4]
+        if near:
+            def candle_like(g):
+                return min((float(np.linalg.norm(np.array(g['colour']) - np.array(c))) for c in colours.values() if c), default=999.)
+            at_close = min(near, key=lambda g: (abs(g['cy'] - close_y) > 2, candle_like(g), abs(g['cy'] - close_y)))
     for g in tags:
         if g['value'] is None:
             continue
         g['scale_px'] = abs(scale.y(g['value']) - g['cy'])
+        if g is at_close:
+            cur_tags.append(g)
+            continue
         near_candle = any(c and np.linalg.norm(np.array(g['colour']) - np.array(c)) < 70 for c in colours.values())
         line = next((ln for ln in lines if np.linalg.norm(np.array(g['colour']) - np.array(ln['rgb'])) < 70), None)
         if line is not None and not near_candle:
@@ -366,6 +380,8 @@ def read_picture(data, parsed=None, meta=None):
     confidence = round(100 * (0.45 * s_conf + 0.35 * c_conf + 0.20 * k_conf))
     status = 'READ' if count and s_conf >= 0.5 else 'PARTIAL'
     warnings = [candles['warning']] if candles.get('warning') else []
+    if isinstance(parsed.get('data_delay'), dict) and parsed['data_delay'].get('note'):
+        warnings.append(parsed['data_delay']['note'])
     if manual and manual['record'].get('blank_edge'):
         warnings.append('The price scale strip shows no writing, so a scroll or zoom cannot be noticed: calibrate again '
                         'after moving the chart up or down or zooming.')

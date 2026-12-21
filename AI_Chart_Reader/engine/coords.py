@@ -22,6 +22,7 @@ MAX_PX = 1.5          # median miss of a match, in pixels
 MIN_PAIRS = 10        # candles that must line up
 CLEAR_PX = 0.75       # the next best place must miss by this much more (or by 1.8x)
 SCALE_SLACK = 0.05    # a matched scale may differ from the OCR scale by 5%
+WINDOW = 60           # the newest candles that fix the match; older ones get times only while they keep lining up
 
 APP_TIMEFRAMES = {'1m': '1m', '3m': '3m', '5m': '5m', '15m': '15m', '30m': '30m', '1h': '1h', '4h': '4h', '1D': '1D',
                   '1W': '1W', '1Mo': '1Mo'}
@@ -129,7 +130,11 @@ def match(items, app, scale=None, pitch=None, *, use_body=False, max_px=MAX_PX, 
         p_hi = f(np.array([c['h'] for c in app], float))
         p_lo = f(np.array([c['l'] for c in app], float))
     k = np.array(slots)
-    use = k > 0                                       # the right-most candle may still be forming: not used to match
+    # The right-most candle may still be forming: not used. Only the newest WINDOW candles fix the place: the chart's data
+    # and Dhan's can differ weeks back (seen live on 21 Dec 2026: a 1-hour NIFTY chart agreed with Dhan bar for bar for 70
+    # bars, then a day where the two sources have a different 15:15 bar shifted everything older), and that must not
+    # cost today's candles their times.
+    use = (k > 0) & (k <= max(WINDOW, min_pairs+1))
     N = len(app)
     tried = []
     for d in range(0, N-min_pairs):
@@ -142,6 +147,12 @@ def match(items, app, scale=None, pitch=None, *, use_body=False, max_px=MAX_PX, 
         if np.ptp(P) <= 0:
             continue
         B, A = np.polyfit(P, Y, 1)                    # y = A + B*price
+        for _ in range(2):                            # one bad pair (a candle cut at the picture's edge or under the
+            r = np.abs(Y-(A+B*P))                     # legend) must not tilt the line for all the others: seen live,
+            keep = r <= max(3*float(np.median(r)), 2.0)   # one 288 px miss pushed 157 good pairs 3.4 px off
+            if keep.all() or keep.sum() < 2*min_pairs or np.ptp(P[keep]) <= 0:
+                break
+            B, A = np.polyfit(P[keep], Y[keep], 1)
         if B >= 0:
             continue
         if scale is not None and abs((1/B)/scale.b-1) > SCALE_SLACK:
@@ -161,14 +172,36 @@ def match(items, app, scale=None, pitch=None, *, use_body=False, max_px=MAX_PX, 
         return dict(out, status='NOT MATCHED', reason=f'Two places fit almost equally ({miss:.2f} and {nxt:.2f} px): not sure which '
                                                       'candle is which, so no times are given.')
     m = Map(kind, -A/B, 1/B)                          # price = (y - A)/B
+    # Going back from the newest, candles keep their times while they still line up; three misses in a row end it.
+    resid = {}
+    for c, s in zip(items, slots):
+        j = N-1-d-s
+        if s > 0 and 0 <= j < N:
+            a = app[j]
+            yh, yl = (c['y']['top'], c['y']['bottom']) if use_body else (c['y']['h'], c['y']['l'])
+            ph, pl = (max(a['o'], a['c']), min(a['o'], a['c'])) if use_body else (a['h'], a['l'])
+            r = max(abs(yh-(A+B*f(ph))), abs(yl-(A+B*f(pl))))
+            resid[s] = min(resid.get(s, r), r)        # two pieces in one slot: the one that fits
+    limit, cutoff, good, streak = max(3*max_px, 4.0), None, 0, 0
+    for s in sorted(resid):
+        if resid[s] <= limit:
+            good, streak = s, 0
+        else:
+            streak += 1
+            if streak >= 3:
+                cutoff = good
+                break
     rows = []
     for c, s in zip(items, slots):
         j = N-1-d-s
-        if 0 <= j < N:
+        if 0 <= j < N and (cutoff is None or s <= cutoff):
             a = app[j]
             rows.append(dict(i=c.get('i'), x=c['x'], t=a['t'], o=a['o'], h=a['h'], l=a['l'], c=a['c']))
-    return dict(out, status='MATCHED', map=m.as_dict(), slots=rows,
-                reason=f'{n} candles line up within {miss:.2f} px' + (f' (next best place {nxt:.2f} px)' if nxt is not None else ''))
+    reason = f'{n} candles line up within {miss:.2f} px' + (f' (next best place {nxt:.2f} px)' if nxt is not None else '')
+    if cutoff is not None:
+        reason += (f'; {sum(1 for s in resid if s > cutoff)} older candles do not line up with the app\'s (the chart\'s data '
+                   f'and Dhan\'s differ there), so they get no times')
+    return dict(out, status='MATCHED', map=m.as_dict(), slots=rows, timed_back=cutoff, reason=reason)
 
 
 class ChartMap:

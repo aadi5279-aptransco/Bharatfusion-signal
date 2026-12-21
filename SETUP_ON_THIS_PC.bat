@@ -131,6 +131,8 @@ echo report, valuation, combined assessment^), its report history and comparison
 echo Phase 11 quality checks: every item of the QA checklist points at a test that runs here; the report is
 echo docs\QA_REPORT_PHASE11.md. No order can be placed: a test scans the code for any order call.
 echo The Scanner now reloads the F^&O shares' daily candles by itself once each trading day after 15:45.
+echo AI Chart Reader link: 1-hour, 2-hour and 4-hour candles are built from 15-minute ones, so each day has the
+echo 15:15 bar that broker charts draw, and the daily candles include today's while the market is open.
 echo Paper trades are kept in %USERPROFILE%\.bharatsignal-insights\technical\paper_options.json and survive this setup.
 echo.
 echo SETUP COMPLETE.

@@ -208,8 +208,10 @@ class TimeframeTests(unittest.TestCase):
         self.assertEqual(tf_spec('10m'), ('built', '5m', 10))
         self.assertEqual(tf_spec('45m'), ('built', '15m', 45))
         self.assertEqual(tf_spec('75m'), ('built', '15m', 75))
-        self.assertEqual(tf_spec('2h'), ('built', '1h', 120))
-        self.assertEqual(tf_spec('60m'), ('fetch', '1h'))
+        # Hours come from 15-minute candles (Dhan's 60-minute series has no 15:15 bar; fixed 21 Dec 2026).
+        self.assertEqual(tf_spec('2h'), ('built', '15m', 120))
+        self.assertEqual(tf_spec('60m'), ('built', '15m', 60))
+        self.assertEqual(tf_spec('1h'), ('built', '15m', 60))
         self.assertEqual(tf_spec('5m'), ('fetch', '5m'))
         self.assertEqual(tf_spec('1W'), ('period', 'W'))
         for bad in ('30s', '13h', '0m', '2D', 'abc'):

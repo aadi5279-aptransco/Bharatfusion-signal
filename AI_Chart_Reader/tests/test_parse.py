@@ -207,5 +207,33 @@ class WholeReadingTests(unittest.TestCase):
             self.assertEqual(got['instrument']['status'], INSUFFICIENT)
 
 
+class DataDelayTests(unittest.TestCase):
+    """TradingView without a real-time plan prints "15 min delayed" in the chart legend (seen live, 21 Dec 2026). The
+    reading must say the chart is that far behind the market, never pass it off as live."""
+
+    def test_badges(self):
+        from engine.parse import data_delay
+        for text, minutes in (('15 min delayed', 15), ('10 minutes delayed data', 10), ('Data delayed by 15 minutes', 15),
+                              ('Delayed', None)):
+            got = data_delay({'delay_text': text})
+            self.assertEqual((got['status'], got['minutes']), ('DELAYED', minutes), text)
+        for text in ('Pre-market', 'Get real-time', 'Closed', 'Nifty 50 Index', ''):
+            self.assertIsNone(data_delay({'delay_text': text}), text)
+
+    def test_in_the_whole_reading_and_the_picture_reading(self):
+        meta = {'page': {'host': 'in.tradingview.com', 'path': '/chart/', 'query': {}, 'title': 'NIFTY'},
+                'texts': {'symbol_text': 'NIFTY', 'interval_text': '5m', 'chart_texts': ['Nifty 50 Index', '15 min delayed']}}
+        parsed = analyse_meta(meta)
+        self.assertEqual(parsed['data_delay']['minutes'], 15)
+        self.assertIn('15 minutes behind the market', parsed['data_delay']['note'])
+        self.assertIn('Data delay', [f['name'] for f in parsed['fields']])
+        self.assertIsNone(analyse_meta({'page': {'host': 'kite.zerodha.com'}, 'texts': {}})['data_delay'])
+        from chartgen import random_candles, render
+        from engine.vision.reader import read_picture
+        data, _ = render(random_candles(80, seed=2))
+        warnings = read_picture(data, parsed, meta)['warnings']
+        self.assertTrue(any('15 minutes behind the market' in w for w in warnings))
+
+
 if __name__ == '__main__':
     unittest.main()

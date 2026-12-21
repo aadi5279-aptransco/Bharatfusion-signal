@@ -139,7 +139,7 @@ async function followOverlay(tabId, frameId) {
 
 const BADGE = {
   capturing: ['ON', '#16a34a'], paused: ['II', '#64748b'], 'no-chart': ['?', '#d97706'],
-  'needs-permission': ['!', '#dc2626'], error: ['!', '#dc2626'], stopped: ['', '#64748b'],
+  'needs-permission': ['!', '#dc2626'], error: ['!', '#dc2626'], stopped: ['', '#64748b'], covered: ['!', '#d97706'],
 };
 async function setBadge(tabId, state) {
   const [text, color] = BADGE[state] || ['', '#64748b'];
@@ -209,7 +209,16 @@ async function handleTick(msg, sender) {
   else if (win.state === 'minimized') pause = ['paused', 'The browser window is minimised, so the chart is not being watched.'];
   else if (msg.visibility !== 'visible') pause = ['paused', 'The chart tab is hidden, so the chart is not being watched.'];
   else if (!msg.region || !msg.viewport?.w) pause = ['no-chart', 'No chart found on this page. Open the extension and press "Select chart area".'];
-  if (pause) return finish(tabId, info, { ...base, state: pause[0], note: pause[1] }, s);
+  else if (msg.covered?.blocks) {
+    // A picture now would show the site's box, not the candles, and the drawings would be painted over that box.
+    pause = ['covered', `About ${Math.round(msg.covered.share * 100)}% of the chart is covered by ${msg.covered.what || 'something'}. `
+      + 'Close it so the whole chart can be read; no picture is taken meanwhile.'];
+  }
+  if (pause) {
+    const out = { ...base, state: pause[0], note: pause[1] };
+    if (pause[0] === 'covered') out.overlay = { stale: true, why: 'something covers the chart' };
+    return finish(tabId, info, out, s);
+  }
 
   let dataUrl;
   try {

@@ -221,5 +221,81 @@ class TextTests(unittest.TestCase):
         self.assertEqual(next(t for t in labels if t['text'] == '26.500')['read_as'], 26.5)
 
 
+class CandleGridTests(unittest.TestCase):
+    """Found on live TradingView charts on 21 Dec 2026: of about 160 candles 5 px wide, only 11 were kept ("dropped off
+    the grid": 156), so every picture-only drawing and trap check said DATA INSUFFICIENT. The grid was measured from the
+    right-most piece, which was the 1 px edge of the price tag, and with a rounded spacing (12 px for a true 12.12)."""
+
+    @staticmethod
+    def picture(stretch=1.0, sliver=True):
+        data, truth = render(random_candles(220, seed=7), width=1150, height=560, pitch=6, body=5)
+        img = Image.open(io.BytesIO(data)).convert('RGB')
+        if stretch != 1.0:                            # a display scale: the spacing is no longer a whole pixel
+            img = img.resize((round(img.width * stretch), img.height), Image.NEAREST)
+        if sliver:                                    # 1 px of a green price tag near the pane's right edge, off the grid
+            x = round((truth['plot_w'] - 7) * stretch)
+            green = tuple(int(truth['colours']['up'].lstrip('#')[i:i + 2], 16) for i in (0, 2, 4)) \
+                if isinstance(truth['colours']['up'], str) else tuple(truth['colours']['up'])
+            for y in range(240, 262):
+                img.putpixel((x, y), green)
+        out = io.BytesIO()
+        img.save(out, 'PNG')
+        return out.getvalue(), truth
+
+    def test_fractional_spacing_and_a_stray_sliver(self):
+        data, truth = self.picture(stretch=1.0217)
+        c = read_picture(data)['candles']
+        self.assertGreaterEqual(c['count'], len(truth['candles']) - 2, c.get('dropped_off_grid'))
+        self.assertLessEqual(c['dropped_off_grid'], 2)
+        self.assertAlmostEqual(c['pitch_px'], 6 * 1.0217, delta=0.05)
+        self.assertNotIn('1-2 px wide', c.get('warning') or '')
+
+    def test_sliver_is_not_the_last_candle(self):
+        data, truth = self.picture()
+        c = read_picture(data)['candles']
+        self.assertEqual(c['count'], len(truth['candles']))
+        self.assertGreaterEqual(c['slivers_left_out'], 1)
+        self.assertGreaterEqual(c['items'][-1]['w_px'], 4)
+
+    def test_grid_fit_alone(self):
+        from engine.vision.candles import _on_grid
+        pieces = [{'cx': 3.0 + 12.15 * k, 'w': 9} for k in range(60)] + [{'cx': 3.0 + 12.15 * 59.5, 'w': 1}]
+        kept, pitch, dropped = _on_grid(sorted(pieces, key=lambda c: c['cx']), 12.0, 9)
+        self.assertEqual((len(kept), dropped), (60, 1))
+        self.assertAlmostEqual(pitch, 12.15, delta=0.01)
+
+
+class PriceTagAmongIndicatorTagsTests(unittest.TestCase):
+    """Seen live on Angel One, 21 Dec 2026: six tags on the price scale (Ichimoku, EMA, OI profile and the price). The
+    price tag's pastel teal was close to an Ichimoku line's green, so it was handed to that line and an Ichimoku value
+    was read as the current price. The price tag is the one at the last candle's close."""
+
+    def test_price_tag_is_the_one_at_the_last_close(self):
+        import chartgen
+        from PIL import ImageDraw
+        chartgen.THEMES['angel'] = dict(chartgen.THEMES['light'], line=(122, 188, 125))
+        try:
+            data, truth = render(random_candles(120, seed=11), theme='angel', tag=False, width=1000, height=560)
+        finally:
+            del chartgen.THEMES['angel']
+        img = Image.open(io.BytesIO(data)).convert('RGB')
+        d, fnt = ImageDraw.Draw(img), chartgen.font(12)
+        close = truth['candles'][-1]['c']
+        lows, highs = [c['l'] for c in truth['candles']], [c['h'] for c in truth['candles']]
+        other = close + 0.3 * (max(highs) - min(lows)) if close < (max(highs) + min(lows)) / 2 else close - 0.3 * (max(highs) - min(lows))
+
+        def tag(price, fill):
+            y = truth['f'](price)
+            d.rectangle([truth['plot_w'], round(y - 10), img.width - 1, round(y + 10) - 1], fill=fill)
+            d.text((truth['plot_w'] + 8, y), f'{price:,.2f}', fill=(19, 23, 34), font=fnt, anchor='lm')
+        tag(other, (250, 161, 164))           # an indicator's tag, pink, nowhere near the last close
+        tag(close, (131, 204, 192))           # the price tag, pastel teal like the indicator line's green
+        out = io.BytesIO()
+        img.save(out, 'PNG')
+        cur = read_picture(out.getvalue())['current_price']
+        self.assertEqual(cur['status'], 'READ', cur.get('reason'))
+        self.assertAlmostEqual(cur['value'], round(close, 2), delta=0.011)
+
+
 if __name__ == '__main__':
     unittest.main()
