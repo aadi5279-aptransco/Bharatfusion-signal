@@ -151,6 +151,24 @@ OPENING_0930_TEXT = ('Measured on one-minute candles of 60 NSE shares, Jan 2024 
                      'factor 1.37) in Dec 2025 – Dec 2026, seen twice; both ranges include zero. BUY and SELL picks both made money. The 09:40 '
                      'read below did better per trade (+0.12% and +0.28%) on fewer trades: it is the second look. No break, no trade.')
 
+# stretch_study.py, 21 December 2026 (the user: by 09:30, SELL shares 25% above their 20-day average, BUY those 25% below).
+# Every NSE share with 10 crore a day traded and price 20+, the open standing in for the 09:30 price; in at the open, out at
+# the close, 0.1% costs. Chosen on EARLIER among same-day and 5/10-day holds, with and against the stretch; LATER read once.
+STRETCH = {
+    'EARLIER': dict(n=3531, mean=.597, low=.449, high=.745, won=57, pf=1.44, buy=dict(n=399, mean=.516, pf=1.32), sell=dict(n=3132, mean=.608, pf=1.46)),
+    'LATER': dict(n=1890, mean=.356, low=.165, high=.554, won=54, pf=1.26, buy=dict(n=210, mean=.322, pf=1.25), sell=dict(n=1680, mean=.36, pf=1.26)),
+    'with_the_stretch': dict(EARLIER=-.853),        # Buying the stretched-up share instead lost (first run).
+    'splits': 'closes before an opening at 1/2, 1/3, 2/3, 1/4, 1/5 or 1/10 of the previous close are scaled by that ratio',
+}
+STRETCH_TEXT = ('Tested on every NSE share trading at least 10 crore a day, Jan 2024 – Dec 2026 (splits and bonuses taken out): a share '
+                'that opened 25% or more above the average of its last 20 closes, sold at the open and bought back at the close, or one '
+                '25% or more below, bought and sold at the close, made +0.60% a trade after costs (3,531 trades, 57% won, profit factor '
+                '1.44) in Jan 2024 – Nov 2025 and +0.36% (1,890 trades, 54% won, profit factor 1.26) in Dec 2025 – Dec 2026. SELLs '
+                'did a little better than BUYs (+0.36% against +0.32% in the later year; the BUY range includes zero). Going with the '
+                'stretch lost 0.85% a trade. The test used the open, not 09:30, had no stop, and could not see circuit limits or '
+                'trade-to-trade shares, where intraday selling is not allowed: the SELL result may be flattering. Check that your '
+                'broker allows the trade.')
+
 # breakout_study.py: before-the-breakout bases. List = bought at the next close after the first listing, held 20 (swing) or
 # 60 (positional) sessions, excess over the average liquid share after 0.5% costs. Trade = bought at the first close above
 # the resistance within 20 sessions, stop at the base low on a close. Chosen on EARLIER, LATER read once, 15 December 2026.

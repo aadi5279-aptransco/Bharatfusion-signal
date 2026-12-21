@@ -25,6 +25,7 @@ import OiLadder from './oi_ladder.jsx';
 import Renko from './renko.jsx';
 import SmartMoneyPanel from './smart_money.jsx';
 import OpeningTop5 from './opening_top5.jsx';
+import Stretch0930 from './stretch_0930.jsx';
 import SectorFlow from './sector_flow.jsx';
 import SwingSetups from './swing_setups.jsx';
 import FundamentalAnalysis from './fundamental.jsx';
@@ -1089,8 +1090,10 @@ function App(){
      ['AI Dash board','Fundamental Analysis','Technical Analysis','Institutional Research'].includes(active)?null:e(PatternInspector,{tab:active}),e('p',{className:'utility-risk'},RISK)),
     exitError?e(Notice,{warning:true},exitError):null,data&&data.restored_note&&!['Analyse','AI Dash board','Scanner','Positional','Fundamental Analysis','Technical Analysis','Institutional Research'].includes(active)?e(Notice,null,data.restored_note):null,
     error?e(Notice,{warning:true},error):null,
+    active==='Intraday'?e(Stretch0930):null,
     active==='Intraday'?e(OpeningTop5):null,
     active==='Intraday'?e(SectorFlow):null,
+    active==='F&O Stocks'?e(Stretch0930,{tab:'fno'}):null,
     active==='F&O Stocks'?e(OpeningTop5,{tab:'fno'}):null,
     active==='F&O Stocks'?e(FnoPaper):null,
     active==='Index Options'?e(StrikeOI):null,

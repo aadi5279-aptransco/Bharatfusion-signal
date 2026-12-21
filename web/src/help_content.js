@@ -63,6 +63,7 @@ export const TABS = {
   'Intraday': {
     intro: 'Same-day trades. The Top 5 shows where institutions and big money came in: a first look at 09:30 (the first 15 minutes, so big moves that start by 09:40 are not missed) and a second look at 09:40 (the first 25 minutes).',
     steps: ['At 09:30 and again at 09:40 a Top 5 appears: shares with at least 3 times their usual opening volume and a clear footprint (above or below VWAP, buyers or sellers closing the minutes, stronger or weaker than the market). The F&O Stocks tab shows the same picks for shares that have stock options.',
+      'At the top: shares stretched 25% or more from their 20-day average at 09:30. Above it = SELL, below it = BUY, in at 09:30 and out at the close (the tested plan; no stop was tested). It made +0.60% and +0.36% a trade after costs on the two test periods. A not-F&O SELL may not be allowed intraday.',
       'BUY cards: buy only if the price breaks ABOVE the opening range high (the entry shown). SELL cards: sell only below the range low. No break by 11:15 = no trade.',
       '09:30 list: the stop is the 09:30 VWAP and Target 2 (2R) is the tested exit. 09:40 list: the stop is the other side of the range and Target 1 (1R) is the tested exit. The other target is for reference. Anything still open is closed at 15:15.',
       'Shares whose stop would be more than 3% away are listed as watch only — the test did not cover them.',

@@ -207,6 +207,15 @@ class InsightsService:
         out['fno_known']=bool(fno)
         return out
 
+    def stretch_0930(self):
+        st=getattr(self.smart_money,'stretch',None)
+        if st is None:return dict(note='The smart money engine is not running.')
+        out=st.snapshot()
+        fno=self.fno_symbols() or set()
+        for x in out.get('rows') or []:x['fno']=_norm(str(x.get('symbol','')))in fno
+        out['fno_known']=bool(fno)
+        return out
+
     def swing_setups(self):
         from insights.smart_money import swing_edge
         from insights.config import IST,is_market_session
