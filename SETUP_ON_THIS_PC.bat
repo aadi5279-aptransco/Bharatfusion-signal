@@ -152,6 +152,9 @@ echo book and the move since the open every 5 minutes after 09:15. A watch list 
 echo Pre-Market: when the app starts after 09:00 with an old list, the list is rebuilt in the background, so the tabs
 echo are saved on time at 09:15 ^(on 22 Dec the rebuild held every tab for over 12 minutes^). The 09:30 live check now
 echo waits its turn for Dhan and builds 15-minute candles from the 5-minute ones, so it reaches every listed share.
+echo The Pre-Market live setups were back-tested on 2 years of 5-minute candles ^(119 shares, 0.1%% costs^): 12,627
+echo setups, 44%% won, -0.04%% a trade, profit factor 0.93. No tested change reached 1.1, so they are now marked
+echo watch-only on the tab, with these numbers ^(insights\premarket_live_study.py^).
 echo Paper trades are kept in %USERPROFILE%\.bharatsignal-insights\technical\paper_options.json and survive this setup.
 echo.
 echo SETUP COMPLETE.

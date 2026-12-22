@@ -67,6 +67,15 @@ class BackgroundRebuildTests(unittest.TestCase):
         # At 09:55 the 09:45 bar has only two of its three candles: it is not used.
         used = completed(got, datetime(2026, 11, 13, 9, 55, tzinfo=IST), 15)
         self.assertEqual([t.strftime('%H:%M') for t in used.index], ['09:15', '09:30'])
+    def test_live_setups_are_watch_only_after_their_back_test(self):
+        from types import SimpleNamespace
+        from pathlib import Path
+        from insights.premarket_followthrough import PremarketFollowthrough, BACKTEST
+        self.assertTrue(BACKTEST['watch_only'])
+        self.assertLess(BACKTEST['earlier']['profit_factor'], 1.1)
+        with tempfile.TemporaryDirectory() as folder:
+            mon = PremarketFollowthrough(SimpleNamespace(root=Path(folder), _job_lock=threading.Lock()), lambda: set())
+            self.assertIn('watch-only', mon.snapshot(datetime(2026, 11, 13, 10, 0, tzinfo=IST))['backtest']['label'])
 
 
 if __name__ == '__main__':

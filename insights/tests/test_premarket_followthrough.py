@@ -23,7 +23,7 @@ class MorningTests(unittest.TestCase):
         self.assertEqual(len(completed(g,NOW,5)),len(f))
     def test_breakout_levels_and_vital_checks(self):
         r=assess(*frames(),{'symbol':'TEST'},NOW,set());self.assertEqual(r['status'],'BREAKOUT');self.assertTrue(r['signals'])
-        for s in r['signals']:self.assertLess(s['sl'],s['entry']);self.assertLess(s['entry'],s['t1']);self.assertLess(s['t1'],s['t2'])
+        for s in r['signals']:self.assertLess(s['sl'],s['entry']);self.assertLess(s['entry'],s['t1']);self.assertLess(s['t1'],s['t2']);self.assertTrue(s['watch_only']);self.assertIn('watch-only',s['backtest'])
     def test_breakdown_levels(self):
         r=assess(*frames(True),{'symbol':'TEST'},NOW,set());self.assertEqual(r['status'],'BREAKDOWN')
         for s in r['signals']:self.assertGreater(s['sl'],s['entry']);self.assertGreater(s['entry'],s['t1']);self.assertGreater(s['t1'],s['t2'])
