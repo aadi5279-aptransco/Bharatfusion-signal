@@ -85,7 +85,7 @@ def replay(f, name, mode):
 
 def chart_read(data, tf, daily=None):
     visible = data.tail(360)
-    read = smc.read(visible, 2 if tf in ("1m", "5m") else 3, daily, tf) if len(visible) >= 30 else None
+    read = smc.read(visible, 2 if tf in ("1m", "3m", "5m") else 3, daily, tf) if len(visible) >= 30 else None
     out = [{"time": int(t.timestamp()), "open": r.open, "high": r.high, "low": r.low, "close": r.close}
            for t, r in visible.iterrows()]
     return {"candles": out, "read": read, "as_of": data.index[-1].isoformat(), "rows": len(data)}

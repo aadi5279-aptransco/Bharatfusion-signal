@@ -5,15 +5,20 @@ import threading
 import pandas as pd
 from patterns.tests.test_engine import engulfing
 from insights.config import IST
+from insights.exchange_calendar import session_kind
 from insights.pattern_engine import evidence,bars_from_frame,inspect
 
 NOW=datetime(2026,11,23,12,tzinfo=IST)
+def sessions(*args,**kwargs):
+    ix=pd.date_range(*args,tz=IST,freq='B',**kwargs)
+    return ix[[session_kind(d)=='REGULAR' for d in ix.date]]
+
 def frame(index):
     return pd.DataFrame(dict(open=100.,high=101.,low=99.,close=100.,volume=100000.),index=index)
 
 class PatternAdapterTests(unittest.TestCase):
     def test_partial_day_week_month_not_used(self):
-        f=frame(pd.date_range('2026-10-01','2026-11-23',freq='B',tz=IST))
+        f=frame(sessions('2026-10-01','2026-11-23'))
         daily=bars_from_frame(f,'daily',NOW,set())
         self.assertEqual(daily[-1].time.date().isoformat(),'2026-11-20')
         weekly=bars_from_frame(f,'weekly',NOW,set())
@@ -30,12 +35,15 @@ class PatternAdapterTests(unittest.TestCase):
         b=bars_from_frame(f,'5m',NOW.replace(hour=9,minute=32),set())
         self.assertEqual(len(b),3);self.assertEqual(b[-1].closed_at.minute,30)
     def test_metadata_unknown_never_creates_entry(self):
-        b=engulfing();ix=pd.date_range('2026-09-01',periods=len(b),freq='B',tz=IST)
+        b=engulfing();ix=sessions('2026-08-03',periods=len(b)+12)[:len(b)]
         f=pd.DataFrame([dict(open=x.open,high=x.high,low=x.low,close=x.close,volume=x.volume) for x in b],index=ix)
         r=evidence(f,'daily',ix[-1]+pd.Timedelta(hours=16),set())
         self.assertGreater(r['confirmed'],0);self.assertEqual(r['entry_ready'],0)
         self.assertTrue(all(x['entry'] is None and not x['confirmed'] for x in r['patterns']))
         r=evidence(f,'daily',ix[-1]+pd.Timedelta(hours=16),set(),tick_size=.05,eligibility_verified=True)
+        self.assertEqual(r['entry_ready'],0)  # No passing test record.
+        with patch('insights.pattern_engine.record',return_value=dict(enabled=True,label='Passed every test')):
+            r=evidence(f,'daily',ix[-1]+pd.Timedelta(hours=16),set(),tick_size=.05,eligibility_verified=True)
         self.assertGreater(r['entry_ready'],0)
     def test_bad_sources_are_explicit(self):
         f=frame(pd.date_range('2026-11-23 09:15',periods=30,freq='5min',tz=IST))

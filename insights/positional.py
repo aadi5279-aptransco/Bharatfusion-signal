@@ -205,10 +205,19 @@ class PositionalScanner:
             note='Daily signals use completed sessions; five-minute prices only review entry readiness. Targets are scenarios, not fills. Backend must remain running.')
         stamp=saved.get('updated_at');age=(now-datetime.fromisoformat(stamp)).total_seconds() if stamp else None
         saved['age_seconds']=age;saved['stale']=age is None or not 0<=age<=600 or state.get('status')=='FAILED'
+        session=is_market_session(now,self.holidays())
         for r in saved['rows']:
-            try:row_age=(now-datetime.fromisoformat(r.get('checked_at',saved.get('analysis_at','')))).total_seconds()
-            except (ValueError,TypeError):row_age=float('inf')
-            if saved['stale'] or not 0<=row_age<=600:r['status']='STALE SCAN — DO NOT USE'
+            try:checked=datetime.fromisoformat(r.get('checked_at',saved.get('analysis_at','')));row_age=(now-checked).total_seconds()
+            except (ValueError,TypeError):checked,row_age=None,float('inf')
+            daily='INTRADAY' not in str(r.get('timeframe','')).upper()
+            # A daily or weekly setup comes from completed sessions; the five-minute look only says how near the price is
+            # to the entry. During the session the scan works through 496 shares in batches, so most rows were looked at
+            # minutes ago: that is said on the row, instead of "do not use" on every row (seen live on 21 Dec 2026).
+            if daily and session and checked is not None and checked.astimezone(IST).date()==now.date() and state.get('status')!='FAILED' and 0<=row_age:
+                if row_age>600:r['checked_note']=f'Entry last checked {int(row_age//60)} min ago (the scan works through the list in batches).'
+            elif daily and session and checked is not None and 0<=row_age and state.get('status')!='FAILED':
+                r['status']='NOT RE-CHECKED TODAY — REVIEW ENTRY';r['checked_note']='The setup is from completed sessions; today\'s price has not been compared with the entry yet.'
+            elif saved['stale'] or not 0<=row_age<=600:r['status']='STALE SCAN — DO NOT USE'
             elif not is_market_session(now,self.holidays()) and r['status'].startswith(('READY','WAITING','EXTENDED')):r['status']='CLOSED — REVIEW NEXT SESSION'
             elif 'INTRADAY' in r['timeframe'] and (now.hour,now.minute)>(14,30) and r['status'].startswith('READY'):r['status']='ENTRY WINDOW CLOSED'
         return saved

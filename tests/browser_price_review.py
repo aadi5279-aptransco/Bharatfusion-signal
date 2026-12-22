@@ -2,7 +2,7 @@
 from contextlib import ExitStack
 from datetime import date, timedelta
 from pathlib import Path
-from shutil import which
+from browser_runtime import executable
 from tempfile import TemporaryDirectory
 from threading import Lock, Thread
 from unittest.mock import Mock, patch
@@ -143,8 +143,6 @@ def run():
         @app.before_request
         def background_data():
             path=request.path
-            if path.endswith('/europe-markets'):
-                return jsonify(markets=[])
             if path.endswith('/notifications'):
                 return jsonify(alerts=[], unread=0)
             if path.endswith('/model-health'):
@@ -158,7 +156,7 @@ def run():
         setup.callback(server.server_close)
         setup.callback(server.shutdown)
         with sync_playwright() as pw:
-            chrome=which('google-chrome') or which('chromium')
+            chrome=executable()
             browser=pw.chromium.launch(executable_path=chrome, args=['--no-sandbox'])
             page=browser.new_page()
             errors=[]
@@ -166,6 +164,8 @@ def run():
                 errors.append(str(exc))
                 print('Browser error:', exc, flush=True)
             page.on('pageerror',page_error)
+            page.on('console',lambda msg: errors.append(msg.text) if msg.type=='error' else None)
+            page.on('response',lambda res: errors.append(f'HTTP {res.status} {res.url.split("?")[0]}') if res.status>=500 else None)
             page.goto('http://127.0.0.1:'+str(server.server_port))
 
             def open_report():

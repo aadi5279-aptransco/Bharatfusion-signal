@@ -1,0 +1,132 @@
+@echo off
+setlocal
+cd /d "%~dp0"
+echo AI Chart Reader: set up or update on this PC
+echo Folder: %CD%
+echo Run it after copying this folder to a PC, and again after each update.
+echo.
+rem Python 3.11 is preferred; 3.12 to 3.14 also work. Packages go into .venv inside this folder.
+set "PY="
+for %%v in (3.11 3.12 3.13 3.14) do if not defined PY (py -%%v --version >nul 2>&1 && set "PY=py -%%v")
+if defined PY goto found
+python -c "import sys; v = sys.version_info[:2]; sys.exit(0 if v >= (3, 11) and v <= (3, 14) else 1)" >nul 2>&1
+if not errorlevel 1 set "PY=python"
+:found
+if not defined PY (
+ echo Python 3.11, 3.12, 3.13 or 3.14 was not found. Install Python 3.11, then run this again:
+ echo     winget install -e --id Python.Python.3.11
+ pause
+ exit /b 1
+)
+for /f "delims=" %%a in ('%PY% --version 2^>^&1') do echo Using %%a
+echo [1/6] Closing the engine if it is running, so its files can be updated...
+%PY% tools\stop_engine.py
+if errorlevel 1 (
+ pause
+ exit /b 1
+)
+echo [2/6] Checking the Python environment, .venv...
+if not exist .venv\Scripts\python.exe goto makevenv
+.venv\Scripts\python.exe -c "import fastapi, uvicorn, multipart, numpy, cv2, rapidocr_onnxruntime" >nul 2>&1
+if errorlevel 1 goto makevenv
+echo The .venv in this folder works on this PC and is kept.
+goto packages
+:makevenv
+echo Making a fresh Python environment, .venv, for this PC...
+%PY% -m venv --clear .venv
+if errorlevel 1 (
+ echo Could not make .venv. Close the engine window if it is open and run this again.
+ pause
+ exit /b 1
+)
+:packages
+echo [3/6] Installing or updating the Python packages: a few minutes the first time ^(the picture reader is about 200 MB^)...
+.venv\Scripts\python.exe -m pip install --no-cache-dir --disable-pip-version-check -q -r requirements.txt
+if errorlevel 1 (
+ echo Trying again with the Windows certificate store...
+ .venv\Scripts\python.exe -m pip install --no-cache-dir --disable-pip-version-check -q --use-feature=truststore -r requirements.txt
+ if errorlevel 1 (
+  echo The Python packages did not install. Check the internet connection and run this again.
+  pause
+  exit /b 1
+ )
+)
+echo [4/6] Checking the engine, the picture reader and the extension files, under a minute...
+.venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py" -q >nul 2>&1
+if errorlevel 1 (
+ echo The check found a problem. Details:
+ .venv\Scripts\python.exe -m unittest discover -s tests -p "test_*.py"
+ pause
+ exit /b 1
+)
+where node >nul 2>&1
+if errorlevel 1 goto nonode
+node --test tests\js >nul 2>&1
+if errorlevel 1 (
+ echo The extension's change check failed. Details:
+ node --test tests\js
+ pause
+ exit /b 1
+)
+:nonode
+echo The engine and extension files passed their checks.
+echo [5/6] Setting up the Engine On switch for Chrome and Edge, this Windows user only...
+.venv\Scripts\python.exe tools\register_native_host.py
+if errorlevel 1 (
+ echo The Engine On switch could not be set up. START_CHART_READER.bat still starts the engine.
+)
+echo [6/6] Add the extension to Chrome or Edge, once per PC:
+echo     1. Open chrome://extensions in Chrome, or edge://extensions in Edge.
+echo     2. Turn on Developer mode.
+echo     3. Press "Load unpacked" and choose this folder:
+echo            %CD%\extension
+echo        (the folder name is now on the clipboard: paste it with Ctrl+V)
+echo     4. Pin "AI Chart Reader" to the toolbar with the puzzle-piece button.
+echo     After an update, press the round Reload arrow on the AI Chart Reader card instead.
+echo     Updating from version 0.1.0: press Remove on the old AI Chart Reader card first, then Load unpacked again
+echo     ^(once only: the Engine On switch needs the extension's new fixed ID^).
+echo.
+echo Candle dates and period levels ^(last week, yesterday, today, opening range, last month, last quarter^)
+echo come from the BharatSignal app on this PC while it runs: start it as usual. Without it the picture is still read.
+echo If a chart's scale labels cannot be read, press "Calibrate price scale" on the captures page and click two labels.
+echo Version 0.5.0: zones, trendlines, channels, a pitchfork, Fibonacci, chart patterns and harmonics with a Guide card
+echo ^(what to watch on the next closes^) and breakout, retest and failed-breakout alerts, for any minute or hour chart,
+echo 1D, 1W and 1Mo, with SHOW/HIDE per layer on the captures page. Each alert shows its back-test result after costs.
+echo Version 0.6.0 draws them on your broker's chart itself, with a small SHOW/HIDE bar above the chart and the higher
+echo timeframes in grey. They are hidden in every picture, never take a click, and disappear while the chart moves
+echo until the new picture is read. Turn this off in the extension's Settings if you only want the captures page.
+echo Version 0.7.0 adds a Company card to the popup for a share: the BharatSignal app's fundamental report and
+echo technical analysis combined, with the investment decision and the trading signals kept apart ^(the trading
+echo plans are watch-only after their back-test^). Make the share's fundamental report in the app first.
+echo Without the app, or on a chart it does not read ^(any broker, TradingView, options, foreign markets^), the Chart
+echo Reader now draws support and resistance zones, a trendline, Fibonacci and a guide from the picture's own candles,
+echo marked picture-only. Their zone alerts lost after costs in the back-test, so they are watch-only.
+echo Version 0.8.0 checks every chart's own candles for traps ^(bull and bear traps, liquidity sweeps, overextension^)
+echo and early trend changes ^(change of character, RSI divergence, compression^), with or without the app, shown
+echo on a Traps layer and in the popup. Back-tested after costs: all lost on 15-minute candles; on daily candles a
+echo bear trap and a sweep of the lows ^(bought^) kept a small edge that faded on the later year. Watch-only otherwise.
+echo Version 0.8.1 waits until its drawings have really left the screen before each picture, so a busy PC can no
+echo longer catch them in a picture ^(they then stayed hidden^). Found by the Phase 11 full test run.
+echo Version 0.8.2: Engine Off now switches everything off in one press, also while monitoring runs. Monitoring stops
+echo by itself whenever the engine is off ^(popup, captures page, closed window^), and the engine closes at once
+echo instead of first finishing the picture it was reading.
+echo Version 0.8.3, from a live check on TradingView: candles are read across the whole chart ^(160 instead of 11:
+echo the candle grid allowed for fractional spacing and stray slivers^), the picture is matched to Dhan's candles
+echo again ^(one stray candle no longer spoils it; times are kept as far back as the two data sources agree^), a box
+echo over the chart ^(sign-in, ad-blocker, menu^) pauses the pictures and says so, and a chart that says its data is
+echo delayed ^(TradingView "15 min delayed"^) is shown as delayed. Update the BharatSignal app too ^(1-hour candles
+echo with the 15:15 bar, and today's daily candle^).
+echo Version 0.9.0: every chart now shows one verdict, STRONG BUY, STRONG SELL or NO TRADE, at the top of the popup
+echo and on the chart's bar, with the entry, stop and target drawn on the chart ^(layer "Plan"^). STRONG comes only
+echo from a rule that passed its back-test after costs on both periods ^(the app's 09:30 and 09:40 big-money lists and
+echo the 25%% stretch from the 20-day average^); the chart's own trap checks did not, so they show as watch-only.
+echo How to work with it, step by step: AI_Chart_Reader_User_Manual.pdf in this folder.
+echo Press Reload on the AI Chart Reader card in chrome://extensions after this setup. Nothing is ever ordered.
+(<nul set /p="%CD%\extension")| clip
+echo.
+echo SETUP COMPLETE.
+choice /c YN /n /m "Start the engine now? Press Y or N: "
+if errorlevel 2 goto done
+start "AI Chart Reader engine" "%~dp0START_CHART_READER.bat"
+:done
+endlocal

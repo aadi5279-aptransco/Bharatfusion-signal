@@ -2,7 +2,9 @@ import tempfile,unittest
 from datetime import datetime,timedelta
 from unittest.mock import Mock,patch
 from insights.config import IST
+from insights.data_layer.transport import LIMITS,Bucket
 from insights.liquidity_shortlist import LiquidityShortlist,slot
+from insights.phase5_soak import Clock,patched_time
 from insights.service import InsightsService
 
 NOW=datetime(2026,11,12,9,45,tzinfo=IST)
@@ -18,6 +20,19 @@ class Broker:
 class LiquidityTests(unittest.TestCase):
     def setUp(self):self.tmp=tempfile.TemporaryDirectory();self.b=Broker();self.s=LiquidityShortlist(self.b,self.tmp.name,limit=2,pause=0)
     def tearDown(self):self.tmp.cleanup()
+    def test_the_rate_limiter_alone_spaces_the_quote_batches(self):
+        """17,000 shares need 34 batches; a second fixed wait on top of the limiter doubled the time."""
+        clock=Clock(NOW);self.enterContext(patched_time(clock))
+        limiter=Bucket(LIMITS['quote'],clock.elapsed,clock.sleep);sent=[]
+        self.b.items=[dict(id=str(i),segment='NSE_EQ',symbol='S'+str(i),kind='stock') for i in range(34*500)]
+        def quotes(items,now):
+            limiter.acquire();sent.append(clock.elapsed());clock.sleep(.9)      # Answer and parsing of 500 quotes.
+            return {}
+        self.b.market_quotes=quotes
+        LiquidityShortlist(self.b,self.tmp.name).refresh(NOW)
+        self.assertEqual(len(sent),34)
+        self.assertLess(sent[-1]-sent[0],45)
+        self.assertGreater(min(b-a for a,b in zip(sent,sent[1:])),1.1)          # Never faster than Dhan allows.
     def test_rank_by_liquidity_not_direction_and_fo_membership(self):
         self.s.refresh(NOW)
         self.assertEqual([x['id'] for x in self.s.selected('intraday',NOW)],['4','3'])

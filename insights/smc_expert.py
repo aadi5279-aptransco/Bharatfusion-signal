@@ -4,17 +4,17 @@ import pandas as pd
 from insights.config import IST,is_market_session
 from insights.indicators import clean_bars
 from insights.advanced_smc import trend
-from insights.scanner_quality import recent_frame
+from insights.scanner_quality import NSE_CANDLES,recent_frame
 from insights.atm_recommendation import evaluate as atm_evaluate, _strike_rows
 
 VERSION='smc-expert-v1'
 
-def completed(frame,now,period,minimum=35):
+def completed(frame,now,period,minimum=35,hours=NSE_CANDLES):
     if not isinstance(frame,pd.DataFrame) or not isinstance(frame.index,pd.DatetimeIndex) or frame.index.tz is None:raise ValueError(f'{period}m dated history missing')
     f=frame.copy();f.index=f.index.tz_convert(IST)
     f=clean_bars(f[f.index+pd.Timedelta(minutes=period)<=now])
     if len(f)<minimum or not all(math.isfinite(v) for v in f.to_numpy().flat):raise ValueError(f'{period}m history insufficient or invalid')
-    if not recent_frame(f,now,period,{5:15,15:35,60:125}[period]):raise ValueError(f'{period}m candles stale')
+    if not recent_frame(f,now,period,{5:15,15:35,60:125}[period],hours):raise ValueError(f'{period}m candles stale')
     return f
 
 def atr(f):
@@ -58,10 +58,10 @@ def patterns(f):
         result[side]=dict(bos=bool(bos),choch=bool(bos and prior==('DOWN' if up else 'UP')),liquidity_sweep=bool(sweep),displacement=displacement,fvg_retest=bool(fvg),active_fvgs=gaps[-3:],order_block=ob,range_location=('DISCOUNT' if x.close<midpoint else 'PREMIUM') if midpoint is not None else 'UNAVAILABLE',swing_high=high,swing_low=low)
     return result
 
-def evaluate(frames,chain,metrics,item,expiry,now,calendar,requested_side=None):
+def evaluate(frames,chain,metrics,item,expiry,now,calendar,requested_side=None,is_open=None,hours=NSE_CANDLES):
     now=pd.Timestamp(now).tz_convert(IST)
     out=dict(version=VERSION,model_type='EXPLAINABLE RULE-BASED EXPERT SYSTEM',training_status='NOT TRAINED / NOT CALIBRATED',probability_of_win=None,status='WATCH',direction=None,score=None,reasons=[],blockers=[],patterns={},mtf={},research_only=True)
-    try:fs={p:completed(frames.get(p),now,p) for p in (5,15,60)}
+    try:fs={p:completed(frames.get(p),now,p,hours=hours) for p in (5,15,60)}
     except (ValueError,TypeError) as exc:
         out['blockers']=[str(exc)];return out
     ps=patterns(fs[5]);out['patterns']=ps
@@ -74,7 +74,7 @@ def evaluate(frames,chain,metrics,item,expiry,now,calendar,requested_side=None):
     if not (p['bos'] or p['liquidity_sweep']):out['blockers'].append('No fresh swing break or liquidity sweep')
     if out['score']<65:out['blockers'].append('SMC confluence below 65/100')
     if requested_side and requested_side!=side:out['blockers'].append('Requested option side conflicts with model')
-    if not is_market_session(now,calendar):out['blockers'].append('Outside verified market session')
+    if not (is_market_session(now,calendar) if is_open is None else is_open):out['blockers'].append('Outside verified market session')
     try:
         pcr=float(metrics['pcr'])
         if not math.isfinite(pcr) or pcr<=0 or (pcr<.85 if side=='CE' else pcr>1.15):raise ValueError()
@@ -87,7 +87,7 @@ def evaluate(frames,chain,metrics,item,expiry,now,calendar,requested_side=None):
         if not math.isfinite(spot) or abs(spot-cash)>max(2*atr(fs[5]),.005*cash):raise ValueError()
     except (TypeError,KeyError,ValueError):out['blockers'].append('Chain underlying price missing or too far from completed spot candles')
     if out['blockers']:return out
-    scenario=atm_evaluate(chain,expiry,item['symbol'],now,calendar,bias='BULLISH' if side=='CE' else 'BEARISH')
+    scenario=atm_evaluate(chain,expiry,item['symbol'],now,calendar,bias='BULLISH' if side=='CE' else 'BEARISH',is_open=is_open)
     # Remove the old fixed-percentage levels: no fallback to invented premium history.
     scenario.update(entry=None,sl=None,t1=None,t2=None,rr=None)
     out['recommendation']=scenario
@@ -103,9 +103,9 @@ def evaluate(frames,chain,metrics,item,expiry,now,calendar,requested_side=None):
     out['status']='AWAITING OPTION CANDLES'
     return out
 
-def premium_levels(model,frame,now):
+def premium_levels(model,frame,now,hours=NSE_CANDLES):
     result=dict(model);recommendation=dict(model['recommendation']);result['recommendation']=recommendation
-    f=completed(frame,pd.Timestamp(now).tz_convert(IST),5,minimum=20)
+    f=completed(frame,pd.Timestamp(now).tz_convert(IST),5,minimum=20,hours=hours)
     entry=float(recommendation['ask']);a=atr(f);close=float(f.close.iloc[-1])
     if a<=0 or abs(entry-close)>2*a:raise ValueError('Option ask too far from last completed premium candle')
     stop=min(float(f.low.tail(3).min()),entry-a);risk=entry-stop

@@ -1,9 +1,12 @@
 import React,{useEffect,useState} from 'react';
+import {testedText} from './patterns.js';
 
 const e=React.createElement;
 const value=n=>Number.isFinite(n)?n.toLocaleString('en-IN',{maximumFractionDigits:3}):'—';
 const price=n=>Number.isFinite(n)?'₹'+value(n):'—';
 const stamp=s=>s&&Number.isFinite(Date.parse(s))?new Date(s).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+' IST':'—';
+// A source address is shown as its site name, linked, instead of the whole URL.
+const src=s=>{if(typeof s!=='string'||!/^https?:\/\//.test(s))return s;try{const u=new URL(s);return e('a',{href:s,target:'_blank',rel:'noopener noreferrer'},u.hostname.replace(/^www\./,''));}catch{return s;}};
 const names={india_vix:'India VIX',gift_nifty:'GIFT Nifty futures',fii_net_cr:'FII/FPI net · ₹ crore',dii_net_cr:'DII net · ₹ crore',global_cue:'Global market cue',news:'Market news'};
 const riskNames={round_trip_cost_inr:'Dated estimated fees per lot through T1 (₹)',iv_sample_days:'Prior sessions for this contract’s IV',rollover_at:'Rollover observation (IST)',funding_basis:'Funding basis',corporate_action_in_window:'Corporate action reported',fo_ban:'F&O ban reported',relative_strength_pct:'20-session return above NIFTY (%)',atr_stop:'ATR stop (₹)',through:'Holding window through',oi_buildup:'OI regime',rollover_pct:'Rollover (%)',lot_size:'Board lot',margin_per_lot:'Margin or funding per lot (₹)',iv_percentile:'IV percentile',max_pain:'Max pain',pcr:'Put/call OI ratio',expiry:'Expiry',strike:'Strike',theta:'Time decay',max_premium_risk_inr:'Premium at risk per lot (₹)'};
 
@@ -42,11 +45,14 @@ function DealChart({row}){
 }
 
 export function EvidenceCard({r}){
- const a=r.ai||{},p=r.levels, facts={'Pattern':r.pattern||r.geometry||'Awaiting chart','Timeframe':r.timeframe||'—','Rule score / 100':value(r.rule_score),
-  'Model probability':a.probability==null?'Unavailable':value(100*a.probability)+'%'+(a.band?' ('+a.band.map(v=>value(100*v)+'%').join(' – ')+')':'')};
+ // A rule score or model probability that does not exist is left out (no model is approved yet): every Pre-Market card
+ // used to carry "Rule score —" and "Model probability Unavailable".
+ const a=r.ai||{},p=r.levels, facts={'Pattern':r.pattern||r.geometry||'Awaiting chart','Timeframe':r.timeframe||'—'};
+ if(Number.isFinite(r.rule_score))facts['Rule score / 100']=value(r.rule_score);
+ if(a.probability!=null)facts['Model probability']=value(100*a.probability)+'%'+(a.band?' ('+a.band.map(v=>value(100*v)+'%').join(' – ')+')':'');
  if(p)Object.assign(facts,{'Entry reference':price(p.entry),'SL':price(p.stop),'Target 1':price(p.target1),'Target 2':price(p.target2),'Reward / risk':value(p.rr)});
  return e('article',{className:'tab-card'},e('div',{className:'signal-top'},e('strong',null,r.symbol,' · ',r.direction),e('span',{className:'small'},r.state)),
-  e('p',null,r.strategy),e(Facts,{data:facts}),e('p',{className:'small muted'},'Chart available ',stamp(r.known_at),r.expires?' · Paper entry window ends '+stamp(r.expires):''),
+  e('p',null,r.strategy),e(Facts,{data:facts}),r.tested&&e('p',{className:'small muted'},'Pattern on past data: ',testedText(r.tested)),r.layers?.length>0&&e('ul',{className:'tab-layers','aria-label':'Trap and level check'},...r.layers.map((v,i)=>e('li',{key:i,className:v.tone},(v.tone==='against'?'Caution: ':'Supports: ')+v.text))),e('p',{className:'small muted'},'Chart available ',stamp(r.known_at),r.expires?' · Paper entry window ends '+stamp(r.expires):''),
   e('details',null,e('summary',null,'Why this setup'),e('ul',null,...(r.reasons||[]).map((v,i)=>e('li',{key:i},v))),
     r.holding&&e('p',null,r.holding),e('p',null,a.model?'Model '+a.model:a.status),
     (a.factors||[]).map(([name,score])=>e('p',{key:name},name+' '+value(score))),
@@ -75,17 +81,24 @@ export default function TabEvidence({info}){
  const rows=[...(info.opportunities||[]),...(info.items||[]),...(info.rows||[])].filter(r=>!r.expires||Date.parse(r.expires)>clock)
    .map(r=>r.valid_until&&Date.parse(r.valid_until)<=clock&&r.levels?{...r,levels:null,state:'Expired · awaiting fresh evidence'}:r);
  const b=info.breadth;
- return e('section',{className:'section tab-evidence','aria-label':titles[info.tab]||'Setup evidence'},
-  e('h3',null,titles[info.tab]||'Setup evidence'),
+ const title=titles[info.tab]||'Setup evidence';
+ // Nothing to show: one line that can still be opened for the model status, instead of a whole empty panel.
+ const quiet=!rows.length&&!info.observations&&!b&&!['dashboard','track-record'].includes(info.tab)&&!info.square_off_review&&!info.oi_regimes?.length;
+ return e(quiet?'details':'section',{className:'section tab-evidence'+(quiet?' fold':''),'aria-label':title},
+  quiet?e('summary',null,e('span',{className:'fold-title'},title),e('span',{className:'fold-hint'},'nothing qualifying right now')):e('h3',null,title),
   (info.model_status||info.status)&&e('p',{className:'small muted'},'Model status · ',String(info.model_status||info.status).replaceAll('_',' ')),
   info.cutoff&&e('p',null,'Information cutoff ',stamp(info.cutoff)),
-  info.observations&&e(Facts,{data:Object.fromEntries(Object.entries(info.observations).map(([k,v])=>[names[k]||k,v?e('span',null,typeof v.value==='number'?value(v.value):v.value,e('small',null,stamp(v.asof),' · ',v.source)):'Unavailable']))}),
+  // The global cue has no automatic feed since 15 Dec 2026 (only an imported evidence file fills it): an empty one is not
+  // shown, instead of an "Unavailable" tile on every tab.
+  info.observations&&e(Facts,{data:Object.fromEntries(Object.entries(info.observations).filter(([k,v])=>v||k!=='global_cue').map(([k,v])=>[names[k]||k,v?e('span',{className:typeof v.value==='string'&&v.value.length>36?'fact-long':undefined},typeof v.value==='number'?value(v.value):v.value,e('small',null,stamp(v.asof),' · ',src(v.source))):'Unavailable']))}),
   info.sources&&Object.keys(info.sources).length>0&&e('details',null,e('summary',null,'Market data source status'),...Object.entries(info.sources).map(([s,v])=>e('p',{key:s},s+' · '+v))),
   b&&e('p',null,b.scope,' · ',b.advances,' advances · ',b.declines,' declines · ',b.unchanged,' unchanged · ',stamp(b.asof)),
   info.tab==='dashboard'&&e(ContextInput),
   info.square_off_review&&e('p',{className:'notice warning'},'15:00 IST cash square-off review. Check any open positions.'),
   info.oi_regimes?.length>0&&e('details',null,e('summary',null,'Futures open-interest changes'),...info.oi_regimes.map(r=>e('p',{key:r.symbol},r.symbol,' · ',r.regime,' · ',stamp(r.asof)))),
   info.tab==='track-record'&&e(React.Fragment,null,e('p',null,(info.total||0)+' recorded rule issues. Returns and drawdowns use settled paper fills with dated fees and slippage.'),
+    (()=>{const n=(info.groups||[]).filter(g=>g.category==='tab').reduce((a,g)=>a+(g.fees_carried_forward||0),0);
+      return n?e('p',{className:'notice small'},n+' settled result'+(n>1?'s use':' uses')+' the fee schedule reviewed to 1 Dec 2026, carried forward because no newer schedule has been reviewed.'):null;})(),
     e(GroupTable,{groups:info.groups}),info.paper_groups?.length>0&&e('h4',null,'Forward-model paper outcomes'),e(GroupTable,{groups:info.paper_groups})),
   rows.length?e('div',{className:'tab-evidence-grid'},...rows.slice(0,limit).map((r,i)=>e(EvidenceCard,{key:[r.symbol,r.strategy,r.known_at,i].join('/'),r}))):
    e('p',{className:'small muted'},info.tab==='track-record'?'Completed observations appear here as signals settle.':'No qualifying evidence in this view yet.'),

@@ -13,6 +13,31 @@ from insights.alpha.nse_evidence import (actions_result, actions_url, archive_ro
 
 @unittest.skipUnless(os.environ.get('BHARATSIGNAL_CHECK_NSE_ARCHIVES') == '1', 'Public NSE archives are opt-in.')
 class DatedNSEFiles(unittest.TestCase):
+    def test_current_cash_members_and_banknifty_crosswalk(self):
+        import tempfile
+        from datetime import datetime
+        from unittest.mock import patch
+        import data
+        from insights.brokers.dhan import DhanReadOnly
+        from insights.config import IST
+        from insights.data_layer.transport import Transport
+        from insights.phase5_broker import cap_samples
+
+        with tempfile.TemporaryDirectory() as folder, patch.object(data,'_MASTER',None):
+            broker = DhanReadOnly(transport=Transport(folder, lambda: ('','')), allow_renewal=False)
+            data._MASTER = broker.master.load()
+            for name, sample in cap_samples(broker):
+                with self.subTest(index=name):
+                    mapped = sample()
+                    self.assertEqual(mapped['segment'],'NSE_EQ')
+                    self.assertEqual(mapped['membership'],name)
+                    self.assertTrue(mapped['id'].isdigit() and mapped['isin'].startswith('IN'))
+                    print('CURRENT_CASH_MEMBER',name,mapped['ticker'],mapped['isin'],mapped['membership_url'], flush=True)
+            future = broker.index_future(dict(id='25',symbol='BANKNIFTY'), datetime.now(IST))
+            self.assertIsNotNone(future)
+            self.assertEqual(future['instrument'],'FUTIDX')
+            print('CURRENT_BANKNIFTY_FUTURE',future['symbol'],future['id'],future['mapping_method'], flush=True)
+
     def test_fixed_nifty_option_identity_and_board_lot(self):
         from insights.alpha.nse_evidence import contract_row
         day=date(2026,11,18)

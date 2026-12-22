@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>BharatSignal and AI Chart Reader · Install guide</title>
+<style>
+  @page { size: A4; margin: 16mm 15mm 18mm 15mm; }
+  :root { --ink:#14202e; --muted:#5b6878; --line:#d5dbe3; --accent:#1d5fbf; --soft:#eef4fc; --warn:#a15c00; --warnbg:#fff6e6; --ok:#1a7f45; --okbg:#ecf8f0; }
+  * { box-sizing: border-box; }
+  body { font-family: "Segoe UI", system-ui, sans-serif; color: var(--ink); font-size: 10.6pt; line-height: 1.5; margin: 0; }
+  h1 { font-size: 23pt; margin: 0 0 6px; letter-spacing: -.01em; }
+  h2 { font-size: 15.5pt; margin: 0 0 10px; padding-bottom: 6px; border-bottom: 2px solid var(--accent); color: var(--accent); }
+  h3 { font-size: 11.8pt; margin: 16px 0 6px; }
+  p { margin: 6px 0; }
+  .page { break-after: page; }
+  .page:last-child { break-after: auto; }
+  .cover { display: flex; flex-direction: column; justify-content: space-between; min-height: 0; }
+  .cover .toc { columns: 2; column-gap: 24px; }
+  .cover .band { background: linear-gradient(135deg, #123e7c, #1d5fbf); color: #fff; padding: 22px 24px 18px; border-radius: 14px; }
+  .cover .band p { color: #dbe7fb; font-size: 11.5pt; }
+  .kicker { text-transform: uppercase; letter-spacing: .14em; font-size: 8.5pt; font-weight: 700; color: var(--muted); }
+  .band .kicker { color: #b8cff4; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .card { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; break-inside: avoid; }
+  .card h4 { margin: 0 0 4px; font-size: 10.8pt; }
+  .note { background: var(--soft); border-left: 4px solid var(--accent); padding: 8px 12px; border-radius: 6px; margin: 10px 0; break-inside: avoid; }
+  .warn { background: var(--warnbg); border-left: 4px solid var(--warn); padding: 8px 12px; border-radius: 6px; margin: 10px 0; break-inside: avoid; }
+  .ok { background: var(--okbg); border-left: 4px solid var(--ok); padding: 8px 12px; border-radius: 6px; margin: 10px 0; break-inside: avoid; }
+  ol.steps { counter-reset: s; list-style: none; padding: 0; margin: 8px 0; }
+  ol.steps > li { counter-increment: s; position: relative; padding: 6px 0 6px 40px; border-bottom: 1px dashed var(--line); break-inside: avoid; }
+  ol.steps > li:last-child { border-bottom: 0; }
+  ol.steps > li::before { content: counter(s); position: absolute; left: 0; top: 7px; width: 27px; height: 27px; border-radius: 50%;
+    background: var(--accent); color: #fff; font-weight: 700; text-align: center; line-height: 27px; font-size: 10.5pt; }
+  ol.steps > li b.t { display: block; font-size: 10.9pt; }
+  code, .k { font-family: Consolas, "Cascadia Mono", monospace; font-size: 9.4pt; background: #f1f3f6; border: 1px solid #e1e5ea; border-radius: 4px; padding: 0 4px; }
+  pre { font-family: Consolas, "Cascadia Mono", monospace; font-size: 9.2pt; background: #0f1b2a; color: #e6edf6; border-radius: 8px; padding: 8px 12px; margin: 6px 0; white-space: pre-wrap; break-inside: avoid; }
+  .screen { font-family: Consolas, monospace; font-size: 8.9pt; background: #111; color: #d6e2d6; border-radius: 6px; padding: 6px 10px; margin: 4px 0; white-space: pre-wrap; }
+  table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 9.8pt; }
+  th, td { border: 1px solid var(--line); padding: 6px 8px; vertical-align: top; text-align: left; }
+  th { background: #f4f6f9; font-weight: 700; }
+  tr { break-inside: avoid; }
+  .muted { color: var(--muted); }
+  .small { font-size: 9pt; }
+  .toc li { margin: 3px 0; }
+  .arch { display: grid; grid-template-columns: 1fr 26px 1fr 26px 1fr; align-items: center; margin: 10px 0; }
+  .arch .box { border: 2px solid var(--accent); border-radius: 10px; padding: 8px; text-align: center; font-size: 9.4pt; background: #fff; min-height: 86px; }
+  .arch .box b { display: block; font-size: 10.2pt; }
+  .arch .arrow { text-align: center; font-size: 16pt; color: var(--accent); }
+  .tick { color: var(--ok); font-weight: 700; }
+</style>
+</head>
+<body>
+
+<!-- ============================================================ COVER -->
+<section class="page cover">
+  <div>
+    <div class="band">
+      <div class="kicker">Step-by-step install guide · Windows 10 / 11</div>
+      <h1>BharatSignal Fusion Insights<br>and the AI Chart Reader</h1>
+      <p>How to install, start and update both programs on this PC or on any other PC, how to enter your Dhan
+        details, how to use them each day, and what to do when something goes wrong.</p>
+    </div>
+    <h3>What you are installing</h3>
+    <div class="grid2">
+      <div class="card"><h4>1 · BharatSignal app</h4>
+        <p>Runs on your PC and opens in your browser at <code>http://127.0.0.1:8765</code>. Market dashboards, scanners,
+        Index Options and the expiry tool, Technical Analysis, Fundamental Analysis and the new
+        <b>INSTITUTIONAL RESEARCH</b> desk (ten tabs, PDF export, report history). It reads market data from your
+        Dhan account, read-only.</p></div>
+      <div class="card"><h4>2 · AI Chart Reader (version 0.9.0)</h4>
+        <p>A Chrome / Edge extension plus a small local engine (<code>http://127.0.0.1:8777</code>). It reads the chart
+        you have open at any broker or on TradingView and draws zones, trendlines, levels and trap checks on it.
+        It works on its own; with the BharatSignal app running it also gets dates, period levels and the Company card.</p></div>
+    </div>
+    <div class="arch">
+      <div class="box"><b>Your broker's chart</b>in Chrome or Edge<br><span class="muted small">Kite, Dhan, Angel, Upstox, TradingView…</span></div>
+      <div class="arrow">⇄</div>
+      <div class="box"><b>AI Chart Reader</b>extension + engine<br><span class="muted small">127.0.0.1:8777 · this PC only</span></div>
+      <div class="arrow">⇄</div>
+      <div class="box"><b>BharatSignal app</b>127.0.0.1:8765<br><span class="muted small">Dhan data (read-only), NSE, RBI, company pages</span></div>
+    </div>
+    <div class="ok"><b>Safe by design.</b> Neither program places, changes or cancels orders, and neither asks for your
+      broker password. Everything runs on your own PC.</div>
+  </div>
+  <div>
+    <h3>Contents</h3>
+    <ol class="toc small">
+      <li>What you need</li><li>Get the files (this PC or another PC)</li><li>Install the BharatSignal app</li>
+      <li>Enter your Dhan details</li><li>Install the AI Chart Reader</li><li>Check that everything works</li>
+      <li>Daily use</li><li>Updating later</li><li>Moving your saved data to another PC</li><li>Troubleshooting</li>
+      <li>Safety notes and test results</li><li>Quick reference card</li>
+    </ol>
+    <p class="muted small">Prepared 19 December 2026, at the end of development (all 11 phases built, tested and
+      installed), updated the same day with the Help and Engine Off fixes. AI Chart Reader 0.9.0. How to work with the Chart Reader each day: <b>AI_Chart_Reader\AI_Chart_Reader_User_Manual.pdf</b>.</p>
+  </div>
+</section>
+
+<!-- ============================================================ 1 NEED -->
+<section class="page">
+  <h2>1 · What you need</h2>
+  <table>
+    <tr><th style="width:28%">Item</th><th>Details</th><th style="width:18%">Needed for</th></tr>
+    <tr><td><b>Windows 10 or 11</b></td><td>64-bit. About 3 GB of free disk space (Python packages, the picture reader's OCR models, saved data).</td><td>Both</td></tr>
+    <tr><td><b>Internet</b></td><td>During setup (to download packages) and while using the app (market data).</td><td>Both</td></tr>
+    <tr><td><b>Python 3.11</b> (3.12 to 3.14 also work)</td><td>The setup finds it by itself. If it is missing, the setup shows the one command to install it:
+      <pre>winget install -e --id Python.Python.3.11</pre>Or download it from python.org and tick <b>Add python.exe to PATH</b> while installing.</td><td>Both</td></tr>
+    <tr><td><b>Node.js LTS</b></td><td>Only needed to build the app's web page: always on a fresh download from GitHub, never when you copy the folder from a PC where the app already runs (the built page comes along).
+      <pre>winget install -e --id OpenJS.NodeJS.LTS</pre></td><td>App (download only)</td></tr>
+    <tr><td><b>Google Chrome or Microsoft Edge</b></td><td>To use the extension and to open the app.</td><td>Chart Reader</td></tr>
+    <tr><td><b>Dhan account with the Data API</b></td><td>Your <b>Client ID</b> and an <b>access token</b> generated in Dhan Web. The app reads market data only. The Data health line in the app shows "Data plan: Active" when your plan allows it.</td><td>App</td></tr>
+    <tr><td><b>Anthropic account</b> (optional)</td><td>Only for the optional "Write the AI analyst report" button in Fundamental Analysis; billed to your own account.</td><td>Optional</td></tr>
+  </table>
+  <div class="note"><b>Tip:</b> after installing Python or Node.js with <code>winget</code>, close the window and open a new one
+    (or just double-click the setup file again) so Windows sees the new program.</div>
+
+</section>
+
+<section class="page">
+  <h2>2 · Get the files</h2>
+  <h3>On this PC (already done)</h3>
+  <p>The app is in <code>H:\BharatSignal_Fusion_Ready\BharatSignal_Fusion_Insights</code> and the Chart Reader in its
+    <code>AI_Chart_Reader</code> sub-folder. To update, just re-run the setup files (section 8).</p>
+  <h3>On another PC: choose one way</h3>
+  <div class="grid2">
+    <div class="card"><h4>Way A · Copy the folder (easiest)</h4>
+      <ol class="small">
+        <li>On this PC, close the app (<b>Logout / Exit</b> in the app's top bar) and the Chart Reader engine (<b>Engine Off</b>).</li>
+        <li>Copy the whole folder <code>BharatSignal_Fusion_Insights</code> to a USB drive or cloud folder.</li>
+        <li>On the new PC, paste it to a simple place, for example <code>D:\BharatSignal_Fusion_Insights</code>.</li>
+        <li>You may delete the <code>.venv</code> folders inside it (the setup makes fresh ones), and you should delete
+          <code>.env</code> if you do not want your Dhan token on that PC (the setup makes a new one).</li>
+      </ol></div>
+    <div class="card"><h4>Way B · Download from GitHub</h4>
+      <ol class="small">
+        <li>Open <code>github.com/aadi5279-aptransco/Bharatfusion-signal</code>.</li>
+        <li>Switch the branch to <code>feature/phase5-dhan-validation-20261208</code>.</li>
+        <li>Press <b>Code → Download ZIP</b>.</li>
+        <li>Right-click the ZIP → <b>Extract All…</b> to, for example, <code>D:\</code>. Never run the setup from inside the ZIP.</li>
+        <li>Install <b>Node.js LTS</b> before the setup (the web page is built on the first run).</li>
+      </ol>
+      <p class="small muted">With Git: <code>git clone -b feature/phase5-dhan-validation-20261208 https://github.com/aadi5279-aptransco/Bharatfusion-signal.git</code></p></div>
+  </div>
+  <div class="warn"><b>Never share your <code>.env</code> file.</b> It holds your Dhan token. It is not in GitHub, and the guide never asks you to upload it anywhere.</div>
+</section>
+
+<!-- ============================================================ 3 APP -->
+<section class="page">
+  <h2>3 · Install the BharatSignal app</h2>
+  <ol class="steps">
+    <li><b class="t">Open the app folder</b>For example <code>D:\BharatSignal_Fusion_Insights</code> (on this PC: <code>H:\BharatSignal_Fusion_Ready\BharatSignal_Fusion_Insights</code>).</li>
+    <li><b class="t">Double-click <code>SETUP_ON_THIS_PC.bat</code></b>A black window opens. If Windows shows <b>"Windows protected your PC"</b>, press <b>More info → Run anyway</b> (files that came from the internet get this warning).</li>
+    <li><b class="t">Let it run through its six steps (2 to 6 minutes the first time)</b>
+      <div class="screen">[1/6] Closing the app if it is running, so its files can be updated...
+[2/6] Checking the Python environment, .venv...
+[3/6] Installing or updating the Python packages, 1 to 3 minutes...
+[4/6] Pointing .env at this folder and the saved data folder...
+[5/6] Checking the built web page...
+[6/6] Checking Technical Analysis, option cards, ... the Phase 11 QA checklist ...</div>
+      If Python or Node.js is missing, the window says so and shows the <code>winget</code> command: run it, then double-click the setup again.</li>
+    <li><b class="t">Watch step [4/6] for your Dhan lines</b>The first time it says <code>Made a new .env from .env.example.</code> and
+      <code>DHAN_CLIENT_ID is EMPTY: open .env with Notepad and fill it.</code> That is expected: the setup carries on; let it finish, then do section 4 and run the setup again.</li>
+    <li><b class="t">Wait for <code>SETUP COMPLETE.</code></b>Then it asks <code>Start the app now? Press Y or N:</code>. Press <b>Y</b>.</li>
+    <li><b class="t">The app opens in your browser</b>at <code>http://127.0.0.1:8765</code>. A second black window stays open: that is the app running. Keep it open while you use the app.</li>
+  </ol>
+  <div class="ok"><b>Success looks like this:</b> the setup ends with <code>SETUP COMPLETE.</code>, and in the app the top bar shows
+    <b>NO ORDER PLACEMENT</b> and <b>DHAN · CONNECTED</b>; the Dashboard's Data health line shows <b>VERIFIED RESPONSE</b>.</div>
+  <div class="note"><b>Your saved data</b> (reports, journals, paper trades, candle cache) lives in
+    <code>C:\Users\&lt;your name&gt;\.bharatsignal-insights</code>, outside the app folder, so updates never delete it.</div>
+
+</section>
+
+<section class="page">
+  <h2>4 · Enter your Dhan details</h2>
+  <ol class="steps">
+    <li><b class="t">Get your Client ID and an access token</b>Log in to <b>Dhan Web</b>, open your profile and the DhanHQ API section, and generate an access token. Copy your Client ID and the token. The token expires (usually after a day), so you will repeat this when it expires.</li>
+    <li><b class="t">Open <code>.env</code> in the app folder with Notepad</b>Right-click <code>.env</code> → <b>Open with → Notepad</b>. (If you do not see it, the setup has not made it yet: run the setup once first.)</li>
+    <li><b class="t">Fill two lines, save and close</b>
+      <pre>DHAN_CLIENT_ID=your client id
+DHAN_ACCESS_TOKEN=your access token</pre>
+      Leave <code>ENABLE_ORDER_PLACEMENT=false</code> exactly as it is. No spaces around <code>=</code>, no quotes.</li>
+    <li><b class="t">Run <code>SETUP_ON_THIS_PC.bat</code> again</b>Step [4/6] now says <code>DHAN_CLIENT_ID is filled.</code> and <code>DHAN_ACCESS_TOKEN is filled.</code> (it never shows the values).</li>
+    <li><b class="t">Optional: the AI analyst write-up</b>Put your own Anthropic key in <code>ANTHROPIC_API_KEY=</code> in the same file, or sign in once with <code>ant auth login</code>. Every report it writes is billed to your account; the app shows the cost.</li>
+  </ol>
+  <div class="warn"><b>When the token expires</b> the app shows a red <b>DHAN · TOKEN EXPIRED</b> banner. Generate a new token in Dhan Web,
+    replace the <code>DHAN_ACCESS_TOKEN=</code> line, save, and restart the app (Logout / Exit, then <code>START_INSIGHTS.bat</code>).</div>
+</section>
+
+<!-- ============================================================ 5 CHART READER -->
+<section class="page">
+  <h2>5 · Install the AI Chart Reader</h2>
+  <p>The Chart Reader lives in the <code>AI_Chart_Reader</code> folder inside the app folder. You can also copy just that
+    folder to a PC that does not have the app: it then works in its picture-only mode.</p>
+  <ol class="steps">
+    <li><b class="t">Open the <code>AI_Chart_Reader</code> folder and double-click <code>SETUP_CHART_READER.bat</code></b>
+      It finds Python, makes its own <code>.venv</code>, installs the picture reader (about 200 MB, a few minutes the first time),
+      runs its checks and registers the <b>Engine On</b> switch for Chrome and Edge.
+      <div class="screen">[4/6] Checking the engine, the picture reader and the extension files...
+The engine and extension files passed their checks.
+[5/6] Setting up the Engine On switch for Chrome and Edge, this Windows user only...
+SETUP COMPLETE.
+Start the engine now? Press Y or N:</div>Press <b>Y</b>. The extension folder's name is now on your clipboard.</li>
+    <li><b class="t">Open the extensions page</b>In Chrome type <code>chrome://extensions</code> in the address bar (in Edge: <code>edge://extensions</code>).</li>
+    <li><b class="t">Turn on <b>Developer mode</b></b>The switch is at the top right (Chrome) or on the left (Edge).</li>
+    <li><b class="t">Press <b>Load unpacked</b> and choose the <code>extension</code> folder</b>
+      It is <code>…\AI_Chart_Reader\extension</code>. Paste its name with <b>Ctrl+V</b> in the folder box. The card <b>AI Chart Reader 0.9.0</b> appears.</li>
+    <li><b class="t">Pin it</b>Press the puzzle-piece button in the toolbar → pin <b>AI Chart Reader</b>.</li>
+    <li><b class="t">Already installed before?</b>Just press the round <b>Reload</b> arrow on the AI Chart Reader card after each setup.
+      (Only if you still have the very first version 0.1.0: press <b>Remove</b> on its card, then Load unpacked again.)</li>
+  </ol>
+  <h3>First use of the extension</h3>
+  <ol class="small">
+    <li>Click the AI Chart Reader icon. If it says <b>Engine off</b>, press <b>Engine On</b>.</li>
+    <li>Open a chart at your broker or on TradingView, click the icon and press <b>Start monitoring</b>. If Chrome says <b>Needs one click</b>, press the icon once more.</li>
+    <li>If the chart is not found, press <b>Select chart area</b> and drag around the chart including its price scale and dates.</li>
+    <li>A few seconds later the popup shows the <b>Picture reading</b>, the <b>Guide</b>, <b>Traps &amp; trend changes</b> and, for an NSE share with the app running, the <b>Company</b> card. Drawings appear on the chart with a small SHOW/HIDE bar above it.</li>
+  </ol>
+
+</section>
+
+<section class="page">
+  <h2>6 · Check that everything works</h2>
+  <table>
+    <tr><th style="width:42%">Check</th><th>What you should see</th></tr>
+    <tr><td>App setup</td><td><code>SETUP COMPLETE.</code> at the end of <code>SETUP_ON_THIS_PC.bat</code></td></tr>
+    <tr><td>App in the browser</td><td><code>http://127.0.0.1:8765</code> opens; top bar <b>DHAN · CONNECTED</b>; Data health <b>VERIFIED RESPONSE</b> with your token's expiry time</td></tr>
+    <tr><td>New research desk</td><td>Sidebar → <b>INSTITUTIONAL RESEARCH</b> → type <code>HDFCBANK</code> → <b>Open</b>: six green labels (chart, drawings, levels, technical, fundamental, combined) within about a minute</td></tr>
+    <tr><td>Chart Reader setup</td><td><code>SETUP COMPLETE.</code> at the end of <code>SETUP_CHART_READER.bat</code></td></tr>
+    <tr><td>Chart Reader engine</td><td>The popup says <b>Engine on (version 0.9.0)</b>; <code>http://127.0.0.1:8777</code> opens the captures page</td></tr>
+    <tr><td>Full tests (optional)</td><td>Double-click <code>AI_Chart_Reader\RUN_FULL_TEST.bat</code>: <b>ALL TESTS PASSED</b> (about 2 minutes, it opens Edge or Chrome hidden)</td></tr>
+  </table>
+</section>
+
+<!-- ============================================================ 7 DAILY / 8 UPDATE / 9 MOVE -->
+<section class="page">
+  <h2>7 · Daily use</h2>
+  <ol class="steps">
+    <li><b class="t">Before the market opens: renew the Dhan token if it expired</b>Section 4, steps 1 and 3. The app's Data health line shows the token's expiry time.</li>
+    <li><b class="t">Start the app</b>Double-click <code>START_INSIGHTS.bat</code> in the app folder. The browser opens <code>http://127.0.0.1:8765</code>; keep the black window open.</li>
+    <li><b class="t">Start the Chart Reader engine</b>Press <b>Engine On</b> in the extension popup (or double-click <code>AI_Chart_Reader\START_CHART_READER.bat</code>).</li>
+    <li><b class="t">Work</b>Research a company in <b>INSTITUTIONAL RESEARCH</b> (Export PDF prints all ten tabs), watch charts with the extension, use the other tabs as before. The <b>? Help</b> button on every page explains its terms.</li>
+    <li><b class="t">At the end of the day</b>Press <b>Logout / Exit</b> in the app's top bar, and <b>Engine Off</b> in the popup (or <code>STOP_CHART_READER.bat</code>).</li>
+  </ol>
+
+  <h2 style="margin-top:18px">8 · Updating later</h2>
+  <ol class="steps">
+    <li><b class="t">Get the new files</b>Copy the new folder over the old one (your <code>.env</code> and saved data stay), or download the new ZIP from GitHub and copy its contents over the old folder.</li>
+    <li><b class="t">Run <code>SETUP_ON_THIS_PC.bat</code></b>It closes the running app first, updates, checks and offers to start it again.</li>
+    <li><b class="t">Run <code>AI_Chart_Reader\SETUP_CHART_READER.bat</code></b>It closes the engine first, updates and checks.</li>
+    <li><b class="t">Press <b>Reload</b> on the AI Chart Reader card</b>at <code>chrome://extensions</code>, so Chrome uses the new extension files.</li>
+  </ol>
+
+  <h2 style="margin-top:18px">9 · Moving your saved data to another PC (optional)</h2>
+  <p>A new PC starts with an empty history. To keep your saved reports, journals, paper trades and candle cache:</p>
+  <ol class="steps">
+    <li><b class="t">On the old PC</b>close the app, then copy the folder <code>C:\Users\&lt;your name&gt;\.bharatsignal-insights</code>.</li>
+    <li><b class="t">On the new PC</b>paste it <b>next to</b> the app folder (for example both in <code>D:\</code>), or into <code>C:\Users\&lt;new name&gt;\</code>.</li>
+    <li><b class="t">Run <code>SETUP_ON_THIS_PC.bat</code></b>When the folder sits next to the app folder, step [4/6] points <code>.env</code> at it by itself.</li>
+  </ol>
+  <p class="small muted">Chart Reader pictures stay in <code>AI_Chart_Reader\data</code> and come along when you copy that folder.</p>
+</section>
+
+<!-- ============================================================ 10 TROUBLE -->
+<section class="page">
+  <h2>10 · Troubleshooting</h2>
+  <table>
+    <tr><th style="width:38%">You see</th><th>Do this</th></tr>
+    <tr><td><code>Python 3.11, 3.12, 3.13 or 3.14 was not found</code></td><td>Run <code>winget install -e --id Python.Python.3.11</code> in a new Command Prompt, then double-click the setup again.</td></tr>
+    <tr><td><code>The web page is not built yet and Node.js was not found</code></td><td>Run <code>winget install -e --id OpenJS.NodeJS.LTS</code>, then run <code>SETUP_ON_THIS_PC.bat</code> again (it builds the page in about a minute).</td></tr>
+    <tr><td><code>The Python packages did not install</code></td><td>Check the internet connection (and any office proxy), then run the setup again. It already retries with the Windows certificate store.</td></tr>
+    <tr><td><code>DHAN_CLIENT_ID is EMPTY</code> or <code>DHAN_ACCESS_TOKEN is EMPTY</code></td><td>Fill <code>.env</code> as in section 4 and run the setup again.</td></tr>
+    <tr><td>Red <b>DHAN · TOKEN EXPIRED</b> banner, or Data health <b>UNAVAILABLE</b></td><td>Generate a new token in Dhan Web, replace the line in <code>.env</code>, then Logout / Exit and start the app again.</td></tr>
+    <tr><td><code>The check found a problem. Details:</code> at setup step [6/6]</td><td>Do not start the app. Keep the window, run the setup once more, and if it repeats send the last lines of the window for help.</td></tr>
+    <tr><td>"Windows protected your PC"</td><td>Press <b>More info → Run anyway</b>. If the files came as a ZIP: right-click the ZIP → <b>Properties → Unblock</b> before extracting.</td></tr>
+    <tr><td>The browser shows "This site can't be reached" at 127.0.0.1:8765</td><td>The app is not running: double-click <code>START_INSIGHTS.bat</code> and keep its window open.</td></tr>
+    <tr><td>The popup says <b>Engine off</b> and Engine On does nothing</td><td>Run <code>SETUP_CHART_READER.bat</code> again (it registers the switch), then Reload the extension; or start it with <code>START_CHART_READER.bat</code>.</td></tr>
+    <tr><td>The popup says <b>Needs one click</b></td><td>Press the extension icon once on that tab (Chrome asks this after a tab is closed or changes site). Settings → <b>Allow capture without a click</b> removes it.</td></tr>
+    <tr><td>Drawings or dates show <b>DATA INSUFFICIENT</b></td><td>Start the BharatSignal app for dates, period levels and the Company card. Without it the Chart Reader still draws from the picture itself ("picture" mode).</td></tr>
+    <tr><td>Scale labels not read on a chart</td><td>Captures page (<code>http://127.0.0.1:8777</code>) → <b>Calibrate price scale</b> and click two price labels.</td></tr>
+    <tr><td>Fundamental report: "index or a commodity, not a company"</td><td>Correct: indices (NIFTY, BANKNIFTY…) and crude oil have no company report; their technical tabs work.</td></tr>
+    <tr><td>Fundamental report: "refused or rate-limited"</td><td>The company-data site limits fast reading. Wait a few minutes and try again; the app reads at most one company page every 20 seconds.</td></tr>
+  </table>
+</section>
+
+<!-- ============================================================ 11 SAFETY -->
+<section class="page">
+  <h2>11 · Safety notes and test results</h2>
+  <div class="grid2">
+    <div class="card"><h4>What the programs never do</h4>
+      <ul class="small">
+        <li>Place, change or cancel orders (a test scans all the code for any order call on every install).</li>
+        <li>Ask for or store your broker password; the Chart Reader never clicks or types on the broker page.</li>
+        <li>Send your Dhan token anywhere but Dhan; it stays in <code>.env</code> on your PC.</li>
+        <li>Invent numbers: anything that cannot be read is shown as DATA INSUFFICIENT, and every fundamental figure shows its source.</li>
+      </ul></div>
+    <div class="card"><h4>Tested at the end of development</h4>
+      <ul class="small">
+        <li>BharatSignal app: 1,299 automatic tests passed.</li>
+        <li>AI Chart Reader: 125 tests passed, including a real-browser test of the extension; JavaScript: 9 passed.</li>
+        <li>Every item of the quality checklist is tied to a test (see <code>docs\QA_REPORT_PHASE11.md</code>).</li>
+        <li>Live checks on real shares (TCS, HDFC Bank) and an index (NIFTY).</li>
+      </ul></div>
+  </div>
+  <div class="warn"><b>Research, not advice.</b> Every trading signal in both programs was back-tested after costs. The drawing
+    alerts, zone alerts, trap and trend checks and the Technical Analysis plans lost money after costs and are shown as
+    <b>watch-only</b> with their numbers. On daily charts only a bear trap and a sweep of the lows (both bought) kept a
+    small edge, which weakened in the latest year. The fundamental ratings and the combined decision are written rules,
+    not back-tested; every report is saved so you can check them against the price over time.</div>
+  <h3>Where things are</h3>
+  <table>
+    <tr><th style="width:38%">What</th><th>Where</th></tr>
+    <tr><td>App settings and Dhan details</td><td><code>.env</code> in the app folder (Notepad)</td></tr>
+    <tr><td>Saved reports, journals, paper trades</td><td><code>C:\Users\&lt;your name&gt;\.bharatsignal-insights</code></td></tr>
+    <tr><td>Chart Reader pictures and readings</td><td><code>AI_Chart_Reader\data</code></td></tr>
+    <tr><td>Quality report</td><td><code>docs\QA_REPORT_PHASE11.md</code></td></tr>
+    <tr><td>This guide</td><td><code>BharatSignal_Install_Guide.pdf</code> in the app folder (its source: <code>docs\install_guide.html</code>)</td></tr>
+  </table>
+</section>
+
+<!-- ============================================================ 12 QUICK CARD -->
+<section class="page">
+  <h2>12 · Quick reference card</h2>
+  <table>
+    <tr><th style="width:36%">To…</th><th>Do this</th></tr>
+    <tr><td><b>Install or update the app</b></td><td>Double-click <code>SETUP_ON_THIS_PC.bat</code> → wait for <code>SETUP COMPLETE.</code> → press <b>Y</b></td></tr>
+    <tr><td><b>Install or update the Chart Reader</b></td><td>Double-click <code>AI_Chart_Reader\SETUP_CHART_READER.bat</code> → press <b>Y</b> → <b>Reload</b> at <code>chrome://extensions</code></td></tr>
+    <tr><td><b>Add the extension the first time</b></td><td><code>chrome://extensions</code> → Developer mode → <b>Load unpacked</b> → <code>AI_Chart_Reader\extension</code> → pin it</td></tr>
+    <tr><td><b>Enter or renew the Dhan token</b></td><td>Dhan Web → generate token → <code>.env</code> → <code>DHAN_ACCESS_TOKEN=…</code> → save → restart the app</td></tr>
+    <tr><td><b>Start the app</b></td><td><code>START_INSIGHTS.bat</code> → <code>http://127.0.0.1:8765</code></td></tr>
+    <tr><td><b>Stop the app</b></td><td><b>Logout / Exit</b> in the app's top bar</td></tr>
+    <tr><td><b>Start / stop the Chart Reader engine</b></td><td><b>Engine On / Engine Off</b> in the popup, or <code>START_CHART_READER.bat</code> / <code>STOP_CHART_READER.bat</code></td></tr>
+    <tr><td><b>Research a company</b></td><td>Sidebar → <b>INSTITUTIONAL RESEARCH</b> → symbol → <b>Open</b> → <b>Export PDF (all ten tabs)</b></td></tr>
+    <tr><td><b>See what the Chart Reader read</b></td><td><code>http://127.0.0.1:8777</code> (captures page)</td></tr>
+    <tr><td><b>Run all Chart Reader tests</b></td><td><code>AI_Chart_Reader\RUN_FULL_TEST.bat</code></td></tr>
+    <tr><td><b>Run all app tests</b></td><td>In the app folder: <code>.venv\Scripts\python.exe -m unittest discover -s insights/tests -t .</code></td></tr>
+    <tr><td><b>Missing Python / Node.js</b></td><td><code>winget install -e --id Python.Python.3.11</code> · <code>winget install -e --id OpenJS.NodeJS.LTS</code></td></tr>
+  </table>
+  <h3>Addresses (this PC only)</h3>
+  <div class="grid2">
+    <div class="card"><h4>BharatSignal app</h4><p><code>http://127.0.0.1:8765</code></p></div>
+    <div class="card"><h4>AI Chart Reader captures page</h4><p><code>http://127.0.0.1:8777</code></p></div>
+  </div>
+  <h3>Install order on a new PC</h3>
+  <p><span class="tick">1</span> Python 3.11 (and Node.js LTS if you downloaded from GitHub) →
+     <span class="tick">2</span> <code>SETUP_ON_THIS_PC.bat</code> →
+     <span class="tick">3</span> fill <code>.env</code> →
+     <span class="tick">4</span> <code>SETUP_ON_THIS_PC.bat</code> again →
+     <span class="tick">5</span> <code>SETUP_CHART_READER.bat</code> →
+     <span class="tick">6</span> Load unpacked the extension →
+     <span class="tick">7</span> check (section 6).</p>
+</section>
+
+</body>
+</html>
