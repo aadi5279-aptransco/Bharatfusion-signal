@@ -26,6 +26,7 @@ import Renko from './renko.jsx';
 import SmartMoneyPanel from './smart_money.jsx';
 import OpeningTop5 from './opening_top5.jsx';
 import Stretch0930 from './stretch_0930.jsx';
+import PreOpenImbalance from './preopen_imbalance.jsx';
 import SectorFlow from './sector_flow.jsx';
 import SwingSetups from './swing_setups.jsx';
 import FundamentalAnalysis from './fundamental.jsx';
@@ -659,7 +660,7 @@ function PremarketWatch({data={}}){
  return e('div',null,
    e(Notice,{warning:true},'Saved watchlist uses the latest COMPLETED trading session and can be prepared after hours, overnight or on weekends. Dated candidates are analysed below from 09:30 on the next trading day; they are not entries by themselves.'),
    e('div',{className:'tile-grid'},
-      e(Tile,{title:'WATCHLIST STATE',value:data.status||'WAITING'}),
+      e(Tile,{title:'WATCHLIST STATE',value:data.rebuilding?'REBUILDING FOR THE LAST SESSION':(data.status||'WAITING')}),
       e(Tile,{title:'DAILY DATA DATE',value:data.previous_session||'—'}),
       e(Tile,{title:'COVERAGE',value:data.assessed??'—',sub:'Sampled '+(data.universe??'—')+' of '+(data.available_instrument_master??'—')}),
       e(Tile,{title:'DATA ERRORS',value:(data.unavailable_count??0)+(data.insufficient_history??0)+(data.stale_count??0)})),
@@ -1090,9 +1091,12 @@ function App(){
      ['AI Dash board','Fundamental Analysis','Technical Analysis','Institutional Research'].includes(active)?null:e(PatternInspector,{tab:active}),e('p',{className:'utility-risk'},RISK)),
     exitError?e(Notice,{warning:true},exitError):null,data&&data.restored_note&&!['Analyse','AI Dash board','Scanner','Positional','Fundamental Analysis','Technical Analysis','Institutional Research'].includes(active)?e(Notice,null,data.restored_note):null,
     error?e(Notice,{warning:true},error):null,
+    active==='Pre-Market 8 AM'?e(PreOpenImbalance,{tab:'pre-market'}):null,
+    active==='Intraday'?e(PreOpenImbalance,{tab:'intraday'}):null,
     active==='Intraday'?e(Stretch0930):null,
     active==='Intraday'?e(OpeningTop5):null,
     active==='Intraday'?e(SectorFlow):null,
+    active==='F&O Stocks'?e(PreOpenImbalance,{tab:'fno'}):null,
     active==='F&O Stocks'?e(Stretch0930,{tab:'fno'}):null,
     active==='F&O Stocks'?e(OpeningTop5,{tab:'fno'}):null,
     active==='F&O Stocks'?e(FnoPaper):null,

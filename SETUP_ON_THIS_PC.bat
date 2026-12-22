@@ -89,7 +89,7 @@ exit /b 1
 :built
 echo [6/6] Checking Technical Analysis, option cards, strike reading, the expiry tool and its traps, period levels, the Chart Reader link and drawings, paper trades, sector lists, order flow, fundamental report sources, versions, catalysts, conviction, economy and industry, the combined assessment, the Institutional Research desk, the Phase 11 QA checklist, Scanner and AI Dash board, a few seconds...
 set "PYTHON_DOTENV_DISABLED=1"
-set "CHECKS=insights.tests.test_technical insights.tests.test_strike_oi insights.tests.test_expiry insights.tests.test_job_lock insights.tests.test_orderflow insights.tests.test_sector_flow insights.tests.test_stock_scanner insights.tests.test_ai_dashboard insights.tests.test_phase4_tabs insights.tests.test_stop_running_app insights.tests.test_levels insights.tests.test_expiry_traps insights.tests.test_chart_link insights.tests.test_drawings insights.tests.test_drawing_patterns insights.tests.test_fundamentals insights.tests.test_fundamental_provenance insights.tests.test_fundamental_phase7 insights.tests.test_fundamental_phase8 insights.tests.test_combined insights.tests.test_research_desk insights.tests.test_qa_phase11 insights.tests.test_opening insights.tests.test_stretch insights.tests.test_job_lock insights.tests.test_positional insights.tests.test_market_news_filter insights.tests.test_chart_verdict"
+set "CHECKS=insights.tests.test_technical insights.tests.test_strike_oi insights.tests.test_expiry insights.tests.test_job_lock insights.tests.test_orderflow insights.tests.test_sector_flow insights.tests.test_stock_scanner insights.tests.test_ai_dashboard insights.tests.test_phase4_tabs insights.tests.test_stop_running_app insights.tests.test_levels insights.tests.test_expiry_traps insights.tests.test_chart_link insights.tests.test_drawings insights.tests.test_drawing_patterns insights.tests.test_fundamentals insights.tests.test_fundamental_provenance insights.tests.test_fundamental_phase7 insights.tests.test_fundamental_phase8 insights.tests.test_combined insights.tests.test_research_desk insights.tests.test_qa_phase11 insights.tests.test_opening insights.tests.test_stretch insights.tests.test_job_lock insights.tests.test_positional insights.tests.test_market_news_filter insights.tests.test_chart_verdict insights.tests.test_preopen insights.tests.test_premarket_rebuild"
 .venv\Scripts\python.exe -m unittest -q %CHECKS% >nul 2>&1
 if errorlevel 1 (
  echo The check found a problem. Details:
@@ -146,6 +146,12 @@ echo settles results again ^(the fee schedule reviewed to 1 Dec 2026 is carried 
 echo market news keeps to market stories, and empty tiles are no longer shown.
 echo The AI Chart Reader can ask this app which of today's tested lists include a share, for its STRONG BUY,
 echo STRONG SELL or NO TRADE verdict ^(read-only, this PC only^).
+echo New in Pre-Market 8 AM, Intraday and F^&O Stocks: NSE's pre-open order book from 09:08, with the shares that have
+echo the most buy or sell orders near the opening price ^(F^&O shares and liquid intraday shares^), then Dhan's order
+echo book and the move since the open every 5 minutes after 09:15. A watch list only: it is not back-tested yet.
+echo Pre-Market: when the app starts after 09:00 with an old list, the list is rebuilt in the background, so the tabs
+echo are saved on time at 09:15 ^(on 22 Dec the rebuild held every tab for over 12 minutes^). The 09:30 live check now
+echo waits its turn for Dhan and builds 15-minute candles from the 5-minute ones, so it reaches every listed share.
 echo Paper trades are kept in %USERPROFILE%\.bharatsignal-insights\technical\paper_options.json and survive this setup.
 echo.
 echo SETUP COMPLETE.

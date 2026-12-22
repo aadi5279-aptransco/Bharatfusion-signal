@@ -216,6 +216,11 @@ class InsightsService:
         out['fno_known']=bool(fno)
         return out
 
+    def preopen_imbalance(self):
+        pre=getattr(self.smart_money,'preopen',None)
+        if pre is None:return dict(note='The smart money engine is not running.')
+        return pre.snapshot()
+
     def chart_verdict(self,symbol):
         """Today's tested lists that include one share, for the AI Chart Reader's STRONG BUY / STRONG SELL / NO TRADE (the
         user, 21 Dec 2026). Only a rule whose back-test after costs had a profit factor of 1.1 or more on both periods is
@@ -1072,7 +1077,26 @@ class InsightsService:
             self._update('analyse-notification',dict(signals=[dict(plan,symbol=result.get('symbol',symbol),strategy='Analyse conditional scenario',reasons=result.get('reasons',[]),status='CONDITIONAL UNDERLYING RESEARCH')]),now)
         return result
 
-    def scan_premarket(self,now):
+    def _start_premarket_rebuild(self,local,why='late start'):
+        """Rebuild an old Pre-Market list outside the scheduler. Started at 09:12 on 22 Dec 2026, the rebuild ran inside the
+        scheduler and held the scan lock past 09:15 for over 12 minutes: no Dashboard, Index Options or Intraday scan was
+        saved until it ended. In the background it takes the lock one share at a time and steps aside for scheduled scans."""
+        t=getattr(self,'_premarket_thread',None)
+        if t is not None and t.is_alive():return False
+        def run():
+            try:self.scan_premarket(datetime.now(IST),background=True)
+            except (BrokerUnavailable,ValueError,KeyError,TypeError,OSError) as exc:
+                with self._lock:self._last_error='premarket (background): '+str(exc)[:160]
+        self._premarket_thread=threading.Thread(target=run,name='PremarketRebuild',daemon=True)
+        self._premarket_thread.start()
+        with self._lock:self._manual_refresh['pre-market']=dict(status='REBUILDING IN THE BACKGROUND',reason=why,started=local.isoformat(timespec='seconds'))
+        return True
+
+    def premarket_rebuilding(self):
+        t=getattr(self,'_premarket_thread',None)
+        return bool(t is not None and t.is_alive())
+
+    def scan_premarket(self,now,background=False):
         """Dated latest-completed-session stock watchlist, never trade signals.
 
         No current-session quotes or future daily candle is used. Run on
@@ -1094,7 +1118,14 @@ class InsightsService:
         expected=completed_session(now,_holiday_set())
         for item in universe:
             try:
-                daily=premarket_setups.fetch_daily(self.broker,item,now)
+                if background:                                 # one share at a time; scheduled scans go first
+                    if not self._job_lock.acquire(timeout=120):
+                        unavailable+=1;audit.append(dict(symbol=item['symbol'],ticker=item.get('ticker',''),status='SOURCE ERROR',reason='Scan lock busy for 2 minutes'));continue
+                    try:daily=premarket_setups.fetch_daily(self.broker,item,now)
+                    finally:self._job_lock.release()
+                else:
+                    self._breathe('premarket-scan')
+                    daily=premarket_setups.fetch_daily(self.broker,item,now)
                 try:premarket_setups.prepare(daily,now)
                 except (ValueError,TypeError) as exc:
                     short+=1;audit.append(dict(symbol=item['symbol'],ticker=item.get('ticker',''),status='INVALID / SHORT HISTORY',reason=str(exc)));continue
@@ -1711,6 +1742,10 @@ class InsightsService:
                     and cached.get('assessed',0)>0 and not cached.get('mixed_data_dates')):
                     self._done.add(key)
                     out=dict(status='PRE-MARKET WATCHLIST READY FROM PRIOR CLOSE',assessed=cached['assessed'])
+                elif (local.hour,local.minute)>=(9,0):
+                    self._done.add(key)
+                    self._start_premarket_rebuild(local,'the app started at '+local.strftime('%H:%M')+' with an older list')
+                    out=dict(status='PRE-MARKET WATCHLIST REBUILDING IN THE BACKGROUND')
                 else:
                     result=self.scan_premarket(local)
                     self._done.add(key)
@@ -1756,6 +1791,12 @@ class InsightsService:
         completed=[]
         try:
             date=now.date().isoformat()
+            pm=self.snapshot('pre-market')
+            try:want=completed_session(local,calendar).isoformat()
+            except (ValueError,TypeError):want=None
+            if want and pm.get('previous_session')!=want and ('premarket-catchup',date,(now.hour*60+now.minute)//15) not in self._done:
+                self._done.add(('premarket-catchup',date,(now.hour*60+now.minute)//15))
+                self._start_premarket_rebuild(local,'the list was from '+str(pm.get('previous_session'))+', not '+want)
             # Catch up once in every five-minute bucket, even at 09:31/09:36.
             # Run the small mapped-index universe before broad stock discovery.
             if (now.hour,now.minute)>=(9,20):

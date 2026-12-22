@@ -577,6 +577,8 @@ def create_app(service=None):
         if module not in ('dashboard','pre-market','intraday','btst','btst-closing','index-options','fo-stocks','swing-trades','multibagger'):
             return jsonify(error='Unknown Market Insights module'),404
         data=service.snapshot(module)
+        if module=='pre-market' and callable(getattr(service,'premarket_rebuilding',None)):
+            data=dict(data,rebuilding=service.premarket_rebuilding())
         if module in ('intraday','fo-stocks','index-options'):
             from insights.alpha.lab_registry import Registry
             from insights.config import ROOT
@@ -825,6 +827,12 @@ def create_app(service=None):
     def swing_setups():
         try:return jsonify(service.swing_setups())
         except Exception:return jsonify(status='UNAVAILABLE',rows=[],note='The swing setups are unavailable.'),503
+
+    @app.get('/api/v1/market-insights/preopen-imbalance')
+    def preopen_imbalance():
+        # NSE's 09:08 pre-open list ranked by the buy or sell side waiting near the opening price, plus Dhan's order book.
+        try:return jsonify(service.preopen_imbalance())
+        except Exception as exc:return jsonify(note=f'The pre-open list could not be read: {type(exc).__name__}'),503
 
     @app.get('/api/v1/market-insights/stretch-0930')
     def stretch_0930():

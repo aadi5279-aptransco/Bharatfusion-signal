@@ -106,6 +106,8 @@ class SmartMoney:
         self.opening = Opening(self, self.footprints)
         from insights.smart_money.stretch import Stretch
         self.stretch = Stretch(self)
+        from insights.preopen import PreOpen
+        self.preopen = PreOpen(self)
 
     # ------------------------------------------------------------------ daily build
     def has_history(self):
@@ -268,6 +270,10 @@ class SmartMoney:
                     pass
                 try:
                     self.stretch.tick(now)
+                except Exception:
+                    pass
+                try:
+                    self.preopen.tick(now)
                 except Exception:
                     pass
         self._thread = threading.Thread(target=run, name='smart-money', daemon=True)

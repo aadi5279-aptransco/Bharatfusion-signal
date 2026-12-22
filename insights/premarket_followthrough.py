@@ -26,6 +26,16 @@ def completed(frame,now,minutes):
     f=f[(f.index+pd.Timedelta(minutes=minutes)<=pd.Timestamp(now))&(f.index.hour*60+f.index.minute>=555)&(f.index.hour*60+f.index.minute<930)]
     return f
 
+def fifteen_from(five):
+    """Fifteen-minute candles from the five-minute ones, aligned to 09:15 like Dhan's. One Dhan request a share instead of
+    two: the 4-minute pass ran out of time for 10 of 29 shares at 09:45 on 22 Dec 2026. A bar still forming is dropped by
+    completed(), which keeps only bars whose 15 minutes have ended."""
+    f=five[['open','high','low','close','volume']].copy()
+    if not isinstance(f.index,pd.DatetimeIndex) or f.index.tz is None:raise ValueError('Timezone-aware candles required')
+    f.index=f.index.tz_convert(IST)
+    return f.resample('15min',origin='start_day',offset='9h15min',label='left',closed='left').agg(
+        dict(open='first',high='max',low='min',close='last',volume='sum')).dropna(subset=['close'])
+
 def assess(five,daily,fifteen,item,now,holidays):
     symbol=item['symbol'];checks=[];plans=[];context=[]
     f=completed(five,now,5);f15=completed(fifteen,now,15)
@@ -109,8 +119,14 @@ class PremarketFollowthrough:
         try:
             temp=self.path.with_suffix('.tmp');temp.write_text(json.dumps(self.state,allow_nan=False));temp.replace(self.path)
         except (OSError,ValueError,TypeError):self.error='Could not persist morning assessment'
+    # Waits its turn with priority, like a scheduled scan: with a 2-second wait, 25 of 29 shares at 09:35 and 13 of 14 at
+    # 09:40 on 22 Dec 2026 were skipped as busy while the scheduler and the Positional batch shared the lock.
+    WAIT=45
     def call(self,fn):
-        if not self.service._job_lock.acquire(timeout=2):raise ValueError('Dhan scanner busy; data unavailable for this pass')
+        lock=self.service._job_lock
+        try:got=lock.acquire(timeout=self.WAIT,priority=True)
+        except TypeError:got=lock.acquire(timeout=self.WAIT)          # a plain lock (tests)
+        if not got:raise ValueError('Dhan scanner busy; data unavailable for this pass')
         try:return fn()
         finally:self.service._job_lock.release()
     def freeze(self,now):
@@ -163,7 +179,7 @@ class PremarketFollowthrough:
                 daily=self.daily.get(symbol)
                 if daily is None:daily=self.call(lambda:self.service.broker.daily(item,cutoff,days=1300));self.daily[symbol]=daily
                 five=self.call(lambda:self.service.broker.history(item,cutoff,minutes=5,lookback_days=20))
-                fifteen=self.call(lambda:self.service.broker.history(item,cutoff,minutes=15,lookback_days=30))
+                fifteen=fifteen_from(five)
                 row=assess(five,daily,fifteen,item,cutoff,self.holidays())
                 from insights import tab_evidence as te
                 if row.get('signals') and getattr(self.service,'tab_integration',None):
