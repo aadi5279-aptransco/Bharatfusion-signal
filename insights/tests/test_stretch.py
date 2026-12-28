@@ -28,11 +28,11 @@ def panel(home, n=25):
 
 class Broker:
     def __init__(self, prices):
-        self.prices, self.calls = prices, 0
+        self.prices, self.calls, self.extra = prices, 0, {}
 
     def market_quotes(self, items, now):
         self.calls += 1
-        return {str(x['id']): dict(last_price=self.prices[x['symbol']], change_pct=0.) for x in items if x['symbol'] in self.prices}
+        return {str(x['id']): dict(last_price=self.prices[x['symbol']], change_pct=0., **self.extra.get(x['symbol'], {})) for x in items if x['symbol'] in self.prices}
 
 
 class StretchTests(unittest.TestCase):
@@ -68,7 +68,7 @@ class StretchTests(unittest.TestCase):
         sides = {x['symbol']: (x['side'], x['stretch']) for x in got['rows']}
         self.assertEqual(sides, {'UPP': ('SELL', 30.), 'DOWNN': ('BUY', -30.)})                   # NEAR is only 20% away
         self.assertFalse(got['late'])
-        self.assertIn('3,531 trades', got['tested'])
+        self.assertIn('3,150 trades', got['tested'])
         self.sm.broker.prices.update(UPP=120., DOWNN=77.)
         self.st._last_follow = 0.
         self.st.tick(DAY.replace(hour=11))
@@ -109,6 +109,66 @@ class StretchTests(unittest.TestCase):
         self.assertAlmostEqual(rows['DOWNN']['ma20'], 50.)
         self.st.tick(DAY.replace(hour=9, minute=30, second=5))
         self.assertNotIn('DOWNN', {x['symbol'] for x in self.st.snapshot(DAY.replace(hour=9, minute=31))['rows']})
+
+    def test_a_day_before_a_later_split_is_not_a_false_signal(self):
+        # Fixed 28 Dec 2026: only the closes were scaled, so every open before a split looked 100% above its average.
+        o = np.full((30, 1), 100.)
+        o[26:] = 50.                                       # a 2-for-1 split on day 26
+        p = dict(days=np.array([f'd{i:02d}' for i in range(30)]), symbols=np.array(['X']), open=o, close=o.copy(), high=o+1, low=o-1,
+                 volume=np.full((30, 1), 5e6))
+        self.assertEqual(SS.signals(p), [])
+        q = SS.clean(p)
+        self.assertTrue(np.allclose(q['open'], 50.) and np.allclose(q['close'], 50.))
+        self.assertAlmostEqual(q['high'][0, 0], 50.5)
+        self.assertTrue(np.allclose(q['raw'], o))          # the traded price stays for the value and price filters
+        self.assertIs(SS.clean(q), q)
+
+    def test_split_ratio(self):
+        for gap, want in ((.5108, .5), (2815/54735, 1/20), (.0996, .1), (10.0, 10.), (1.97, 2.), (.2892, .2892), (.8, 1.), (1.2, 1.), (.66, 2/3), (.62, 1.), (1.5, 1.)):
+            self.assertAlmostEqual(SS.split_ratio(gap), want, msg=str(gap))
+        for bad in (0., -1., float('nan'), float('inf')):
+            self.assertEqual(SS.split_ratio(bad), 1.)
+        o = np.full((6, 1), 100.)
+        o[3] = 10.                                         # one bad day at a tenth of the price, then back
+        self.assertTrue(np.allclose(SS.adjusted(o, o.copy()), 100.))
+
+    def test_circuit_states(self):
+        # EMUDHRA on 22 Dec 2026 sat on its 5% upper circuit at 09:30: a SELL that could not be bought back.
+        self.assertEqual(ST.circuit('SELL', 105., 105., 95.)[0], 'DO NOT TRADE')
+        self.assertIn('buy it back', ST.circuit('SELL', 105., 105., 95.)[1])
+        self.assertIn('0.5% from its upper', ST.circuit('SELL', 104.5, 105., 95.)[1])
+        self.assertEqual(ST.circuit('SELL', 104.5, 105., 95.)[0], 'DO NOT TRADE')
+        self.assertIn('no buyers', ST.circuit('SELL', 95., 105., 95.)[1])
+        self.assertIn('no sellers', ST.circuit('BUY', 105., 105., 95.)[1])
+        self.assertIn('sell it again', ST.circuit('BUY', 95., 105., 95.)[1])
+        self.assertEqual(ST.circuit('SELL', 102., 105., 95.)[0], 'CLOSE')
+        self.assertEqual(ST.circuit('BUY', 102., 105., 90.)[0], 'OK')                        # far from the limit that would trap it
+        self.assertEqual(ST.circuit('SELL', 102., 105., 95., fno=True)[0], 'OK')             # an F&O band moves
+        self.assertIn('widens', ST.circuit('SELL', 105., 105., 95., fno=True)[1])
+        for bad in ((None, 95.), (105., None), (0, 0), ('x', 95.), (95., 105.)):
+            self.assertEqual(ST.circuit('SELL', 100., *bad)[0], 'UNKNOWN')
+
+    def test_a_share_at_its_circuit_is_marked_and_has_no_result(self):
+        self.sm.broker.extra = dict(UPP=dict(upper_circuit_limit=130., lower_circuit_limit=117.), DOWNN=dict(upper_circuit_limit=90., lower_circuit_limit=60.))
+        now = DAY.replace(hour=9, minute=30, second=5)
+        self.st.tick(now)
+        rows = ST.annotate(self.st.snapshot(now)['rows'], lambda s: s == 'DOWNN')
+        self.assertEqual([(x['symbol'], x['circuit'], x['fno']) for x in rows], [('DOWNN', 'OK', True), ('UPP', 'DO NOT TRADE', False)])
+        self.assertIsNone(rows[1]['net'])
+        self.assertAlmostEqual(rows[0]['net'], -.1)
+        self.assertEqual([t['symbol'] for t in self.st.swing(lambda s: True)['open']], ['DOWNN'])     # not opened as a week-long trade either
+        self.sm.broker.prices['DOWNN'] = 60.               # it falls to its lower circuit during the day
+        self.st._last_follow = 0.
+        self.st.tick(DAY.replace(hour=12))
+        rows = ST.annotate(self.st.snapshot(DAY.replace(hour=12))['rows'], lambda s: False)
+        self.assertEqual([x['locked_now'] for x in rows if x['symbol'] == 'DOWNN'], [True])
+
+    def test_a_split_that_takes_effect_today_is_not_a_buy(self):
+        self.sm.broker.prices.update(FLAT=50.5, DOWNN=70.)
+        self.sm.broker.extra = dict(FLAT=dict(previous_close=50., day_open=50.2), DOWNN=dict(previous_close=100., day_open=71.))
+        now = DAY.replace(hour=9, minute=30, second=5)
+        self.st.tick(now)
+        self.assertEqual({x['symbol'] for x in self.st.snapshot(now)['rows']}, {'UPP', 'DOWNN'})
 
 
 if __name__ == '__main__':

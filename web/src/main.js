@@ -29,6 +29,7 @@ import Stretch0930 from './stretch_0930.jsx';
 import PreOpenImbalance from './preopen_imbalance.jsx';
 import SectorFlow from './sector_flow.jsx';
 import SwingSetups from './swing_setups.jsx';
+import StretchSwing from './stretch_swing.jsx';
 import FundamentalAnalysis from './fundamental.jsx';
 import TechnicalAnalysis from './technical.jsx';
 import InstitutionalResearch from './research.jsx';
@@ -1126,7 +1127,7 @@ function App(){
     active==='Scanner'?e(ScannerPanel,{onAnalyse:symbol=>{select('Analyse');onSearch(symbol);}}):null,
     active==='Pre-Market 8 AM'?e(React.Fragment,null,e(PremarketWatch,{data}),e(PremarketFollowthrough)):null,
     active==='FII Stock Deals'?e(FIIStockDealsPanel):null,
-    active==='Swing Trades'?e(React.Fragment,null,e(SwingTrades,{data}),e(SwingSetups)):null,
+    active==='Swing Trades'?e(React.Fragment,null,e(SwingTrades,{data}),e(SwingSetups),e(StretchSwing)):null,
     active==='Multibagger'?e(React.Fragment,null,e(QGLPPanel),e(ScorecardShortlist,{style:'multibagger',onOpen:openFundamental}),e(MultibaggerResearch,{data})):null,
     ['Intraday','BTST','Index Options','F&O Stocks'].includes(active)?e(React.Fragment,null,
      e(ReadinessPanel),

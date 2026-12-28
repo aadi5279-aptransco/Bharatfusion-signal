@@ -63,6 +63,19 @@ class VerdictTests(unittest.TestCase):
         self.assertIsNone(picture_stretch(reading(up), '1D', {'kind': 'index'}))            # shares only
         self.assertIsNone(picture_stretch(reading([100.] * 24 + [120.]), '1D', {'kind': 'equity'}))   # only 20% away
 
+    def test_a_share_at_its_circuit_is_no_trade_whatever_the_rule_says(self):
+        up = [100.] * 23 + [124., 130.2]                        # +5.0% on the day, 28% above its average
+        r = reading(up)
+        self.assertEqual(decide(r, None, '1D', {'kind': 'equity'})['call'], 'STRONG SELL')      # it traded above its close
+        r['candles']['items'][-1]['h'] = 130.2                  # closed on its high: locked
+        v = decide(r, None, '1D', {'kind': 'equity'})
+        self.assertEqual(v['call'], 'NO TRADE')
+        self.assertIn('upper circuit', v['why'][0])
+        app = {'rules': [dict(pick('SELL', 'DO NOT TRADE', False), exit_rule='At its upper circuit: you may not be able to buy it back.')]}
+        v = decide(reading([100.] * 24 + [130.]), app, '1D', {'kind': 'equity'})
+        self.assertEqual(v['call'], 'NO TRADE')                 # the app's circuit mark also stops the picture's own rule
+        self.assertIn('buy it back', v['why'][0])
+
     def test_a_strong_call_is_drawn_and_no_trade_draws_nothing(self):
         r = reading()
         r['verdict'] = decide(r, {'rules': [pick()]}, '5m', {'kind': 'equity'})

@@ -17,7 +17,8 @@ class Fake:
         return dict(day=self.day, picks=[late, dict(late, symbol='CUB', side='SELL')], early=dict(day=self.day, picks=[pick]))
 
     def stretch_0930(self):
-        return dict(day=self.day, rows=[dict(symbol='QUICKHEAL', side='SELL', entry=286.52, net=-.1, fno=False)])
+        return dict(day=self.day, rows=[dict(symbol='QUICKHEAL', side='SELL', entry=286.52, net=-.1, fno=False, circuit='OK'),
+                                         dict(symbol='EMUDHRA', side='SELL', entry=641.9, net=None, fno=False, circuit='DO NOT TRADE', circuit_text='At its upper circuit: you may not be able to buy it back.')])
 
 
 class ChartVerdictTests(unittest.TestCase):
@@ -31,6 +32,9 @@ class ChartVerdictTests(unittest.TestCase):
         self.assertIn('PF 1.11', first['tested'])
         st = InsightsService.chart_verdict(Fake(today), 'QUICKHEAL')['rules']
         self.assertEqual((st[0]['side'], st[0]['stop'], st[0]['state'], st[0]['passes']), ('SELL', None, 'OPEN', True))
+        stuck = InsightsService.chart_verdict(Fake(today), 'EMUDHRA')['rules'][0]                # at its circuit: never a STRONG call
+        self.assertEqual((stuck['state'], stuck['passes']), ('DO NOT TRADE', False))
+        self.assertIn('buy it back', stuck['exit_rule'])
         self.assertEqual(InsightsService.chart_verdict(Fake(today), 'RELIANCE')['rules'], [])
         self.assertEqual(InsightsService.chart_verdict(Fake('2026-12-18'), 'HAL')['rules'], [])   # another day's list is not today's
 

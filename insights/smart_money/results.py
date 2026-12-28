@@ -156,19 +156,41 @@ OPENING_0930_TEXT = ('Measured on one-minute candles of 60 NSE shares, Jan 2024 
 # Every NSE share with 10 crore a day traded and price 20+, the open standing in for the 09:30 price; in at the open, out at
 # the close, 0.1% costs. Chosen on EARLIER among same-day and 5/10-day holds, with and against the stretch; LATER read once.
 STRETCH = {
-    'EARLIER': dict(n=3531, mean=.597, low=.449, high=.745, won=57, pf=1.44, buy=dict(n=399, mean=.516, pf=1.32), sell=dict(n=3132, mean=.608, pf=1.46)),
-    'LATER': dict(n=1890, mean=.356, low=.165, high=.554, won=54, pf=1.26, buy=dict(n=210, mean=.322, pf=1.25), sell=dict(n=1680, mean=.36, pf=1.26)),
-    'with_the_stretch': dict(EARLIER=-.853),        # Buying the stretched-up share instead lost (first run).
-    'splits': 'closes before an opening at 1/2, 1/3, 2/3, 1/4, 1/5 or 1/10 of the previous close are scaled by that ratio',
+    # Corrected 28 Dec 2026: 753 false SELLs of two shares that split later (CHOICEIN, SBCL) and 33 from bad prices were taken out.
+    'EARLIER': dict(n=3150, mean=.654, low=.487, high=.81, won=57, pf=1.44, buy=dict(n=399, mean=.516, won=44, pf=1.32), sell=dict(n=2751, mean=.674, won=59, pf=1.47)),
+    'LATER': dict(n=1630, mean=.391, low=.172, high=.602, won=54, pf=1.26, buy=dict(n=210, mean=.322, won=34, pf=1.25), sell=dict(n=1420, mean=.401, won=57, pf=1.26)),
+    'with_the_stretch': dict(EARLIER=-.854),        # Buying the stretched-up share instead lost.
+    # How often a trade closed locked at a circuit against it, by the room to the nearest band at the open (EARLIER, LATER).
+    'locked': {'within 1%': (66, 73), '1-7%': (35, 33), 'over 7%': (7.5, 7.1)},
+    'splits': 'closes before a split, a bonus or a jump no market can make are scaled by its ratio (stretch_study.split_ratio)',
 }
 STRETCH_TEXT = ('Tested on every NSE share trading at least 10 crore a day, Jan 2024 – Dec 2026 (splits and bonuses taken out): a share '
                 'that opened 25% or more above the average of its last 20 closes, sold at the open and bought back at the close, or one '
-                '25% or more below, bought and sold at the close, made +0.60% a trade after costs (3,531 trades, 57% won, profit factor '
-                '1.44) in Jan 2024 – Nov 2025 and +0.36% (1,890 trades, 54% won, profit factor 1.26) in Dec 2025 – Dec 2026. SELLs '
-                'did a little better than BUYs (+0.36% against +0.32% in the later year; the BUY range includes zero). Going with the '
-                'stretch lost 0.85% a trade. The test used the open, not 09:30, had no stop, and could not see circuit limits or '
-                'trade-to-trade shares, where intraday selling is not allowed: the SELL result may be flattering. Check that your '
-                'broker allows the trade.')
+                '25% or more below, bought and sold at the close, made +0.65% a trade after costs (3,150 trades, 57% won, profit factor '
+                '1.44) in Jan 2024 – Nov 2025 and +0.39% (1,630 trades, 54% won, profit factor 1.26) in Dec 2025 – Dec 2026. SELLs won '
+                '59% and 57%; BUYs won only 44% and 34%, and their range includes zero. Going with the stretch lost 0.85% a trade. The '
+                'test used the open, not 09:30, had no stop, and counted trades that closed locked at a circuit as if they could be '
+                'closed: 66–73% of the shares within 1% of a circuit ended locked, about a third of those 1–7% away and 7% of the '
+                'others. Trade-to-trade shares, where intraday selling is not allowed, are not marked: check with your broker.')
+
+# stretch_swing_study.py, 28 December 2026 (the user: the same rule held for a week). In at the open, stop 8%, profit at the
+# entry day's 20-day average, out at the fifth session's close, 0.5% costs, one trade per share at a time. SELL in F&O shares
+# only (today's list): other shorts cannot be held overnight. Chosen on EARLIER, LATER read once.
+STRETCH_SWING = {
+    'stop': 8, 'sessions': 5,
+    'BUY': dict(EARLIER=dict(n=188, mean=1.447, low=-1.44, high=4.057, won=46, pf=1.35, worst=-13.0),
+                LATER=dict(n=93, mean=-1.736, low=-3.704, high=.348, won=40, pf=.65, worst=-10.5)),
+    'SELL': dict(EARLIER=dict(n=93, mean=1.586, low=-.909, high=4.747, won=56, pf=1.48, worst=-11.1),
+                 LATER=dict(n=6, mean=-.99, low=-4.53, high=3.69, won=33, pf=.62, worst=-8.5)),
+    'no_stop': dict(BUY=dict(EARLIER=dict(n=148, mean=1.542, won=53, worst=-40.0), LATER=dict(n=68, mean=-2.98, won=50, worst=-34.7)),
+                    SELL=dict(EARLIER=dict(n=74, mean=1.648, won=65, worst=-44.6), LATER=dict(n=6, mean=-1.322, won=50, worst=-11.1))),
+}
+STRETCH_SWING_TEXT = ('Watch only: held for a week the rule did not keep working. BUY (25% or more below the 20-day average, stop 8%, profit at '
+                      'that average, out after five sessions) made +1.45% a trade after costs in Jan 2024 – Nov 2025 (188 trades, 46% won) but '
+                      'lost 1.74% in Dec 2025 – Dec 2026 (93 trades, 40% won, profit factor 0.65). SELL in F&O shares made +1.59% (93 trades, '
+                      '56% won), then lost 0.99% on only 6 trades. Every range includes zero. Without a stop more trades won (53% and 50% for '
+                      'BUY), but the later year lost 2.98% a trade and single trades lost up to 45%. The same-day version in the Intraday tab '
+                      'is the one that held up.')
 
 # breakout_study.py: before-the-breakout bases. List = bought at the next close after the first listing, held 20 (swing) or
 # 60 (positional) sessions, excess over the average liquid share after 0.5% costs. Trade = bought at the first close above

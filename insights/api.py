@@ -840,6 +840,12 @@ def create_app(service=None):
         try:return jsonify(service.stretch_0930())
         except Exception as exc:return jsonify(note=f'The 09:30 stretch list could not be read: {type(exc).__name__}'),503
 
+    @app.get('/api/v1/market-insights/stretch-swing')
+    def stretch_swing():
+        # The same rule held for a week, for Swing Trades. Watch only: it lost on the later test year. Nothing is ordered.
+        try:return jsonify(service.stretch_swing())
+        except Exception as exc:return jsonify(note=f'The one-week stretch list could not be read: {type(exc).__name__}'),503
+
     @app.get('/api/v1/market-insights/opening-top5')
     def opening_top5():
         try:return jsonify(service.opening_top5())

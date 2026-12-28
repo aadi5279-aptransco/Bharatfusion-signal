@@ -634,3 +634,9 @@ line.ta-grid{stroke:var(--line);stroke-width:1;opacity:.6}
   .ir table{width:100%!important;table-layout:fixed;font-size:10px}.ir td,.ir th{word-break:break-word;white-space:normal!important}
   .ir .ta-grid2,.ir .fa-combined-grid{display:block}.ir .ta-card,.ir tr{break-inside:avoid}
 }
+
+/* The 25%-from-the-20-day-average lists (28 Dec 2026): circuit marks */
+.stretch-no{color:var(--red,#e5484d)}
+.stretch-near{color:var(--amber,#d9901a)}
+.stretch-circuit{min-width:190px;white-space:normal}
+.stretch-stuck td:not(.stretch-circuit):not(:nth-child(2)){opacity:.6}

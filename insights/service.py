@@ -212,9 +212,17 @@ class InsightsService:
         if st is None:return dict(note='The smart money engine is not running.')
         out=st.snapshot()
         fno=self.fno_symbols() or set()
-        for x in out.get('rows') or []:x['fno']=_norm(str(x.get('symbol','')))in fno
+        from insights.smart_money.stretch import annotate
+        out['rows']=annotate(out.get('rows') or [],lambda s:_norm(str(s)) in fno)
         out['fno_known']=bool(fno)
         return out
+
+    def stretch_swing(self):
+        """The 25% rule held for a week, for Swing Trades: watch-only, a record of what each listed share did."""
+        st=getattr(self.smart_money,'stretch',None)
+        if st is None:return dict(note='The smart money engine is not running.')
+        fno=self.fno_symbols() or set()
+        return dict(st.swing(lambda s:_norm(str(s)) in fno),fno_known=bool(fno))
 
     def preopen_imbalance(self):
         pre=getattr(self.smart_money,'preopen',None)
@@ -246,9 +254,11 @@ class InsightsService:
         if st.get('day')==today:
             for x in st.get('rows') or []:
                 if _norm(str(x.get('symbol','')))!=key:continue
+                stuck=x.get('circuit')=='DO NOT TRADE'      # At its circuit there is no way in or out: never a STRONG call.
                 rules.append(dict(rule='Stretched 25% from the 20-day average at 09:30',side=x['side'],entry=x.get('entry'),stop=None,
-                                  target=None,state='CLOSED' if st.get('closed') else 'OPEN',net=x.get('net'),
-                                  exit_rule='Out at the close. No stop was tested.',passes=passes(R.STRETCH),tested=tested(R.STRETCH),
+                                  target=None,state='DO NOT TRADE' if stuck else 'CLOSED' if st.get('closed') else 'OPEN',net=x.get('net'),
+                                  exit_rule=x['circuit_text'] if stuck else 'Out at the close. No stop was tested.',
+                                  passes=not stuck and passes(R.STRETCH),tested=tested(R.STRETCH),
                                   fno=x.get('fno')))
         return dict(symbol=str(symbol).upper(),day=today,checked=now.isoformat(timespec='seconds'),rules=rules,
                     note='Only the app\'s lists that passed their back-test after costs on both periods can make a STRONG call.')

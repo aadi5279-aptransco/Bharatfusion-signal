@@ -325,7 +325,8 @@ class DhanReadOnly:
                 fetched_at=(datetime.now(IST) if item.get('kind')=='option' else now).isoformat(),source='DHAN SESSION QUOTE',
                 last_trade_time=quote.get('last_trade_time'),depth=quote.get('depth'),oi=quote.get('oi'),
                 average_price=quote.get('average_price'),day_open=session_open or None,day_high=ohlc.get('high'),day_low=ohlc.get('low'),previous_close=previous_close or None,
-                buy_quantity=quote.get('buy_quantity'),sell_quantity=quote.get('sell_quantity'))
+                buy_quantity=quote.get('buy_quantity'),sell_quantity=quote.get('sell_quantity'),
+                upper_circuit_limit=quote.get('upper_circuit_limit'),lower_circuit_limit=quote.get('lower_circuit_limit'))
         return out
 
     def depth_snapshots(self, items, now=None):
