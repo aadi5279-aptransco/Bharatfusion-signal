@@ -89,7 +89,7 @@ exit /b 1
 :built
 echo [6/6] Checking Technical Analysis, option cards, strike reading, the expiry tool and its traps, period levels, the Chart Reader link and drawings, paper trades, sector lists, order flow, fundamental report sources, versions, catalysts, conviction, economy and industry, the combined assessment, the Institutional Research desk, the Phase 11 QA checklist, Scanner and AI Dash board, a few seconds...
 set "PYTHON_DOTENV_DISABLED=1"
-set "CHECKS=insights.tests.test_technical insights.tests.test_strike_oi insights.tests.test_expiry insights.tests.test_job_lock insights.tests.test_orderflow insights.tests.test_sector_flow insights.tests.test_stock_scanner insights.tests.test_ai_dashboard insights.tests.test_phase4_tabs insights.tests.test_stop_running_app insights.tests.test_levels insights.tests.test_expiry_traps insights.tests.test_chart_link insights.tests.test_drawings insights.tests.test_drawing_patterns insights.tests.test_fundamentals insights.tests.test_fundamental_provenance insights.tests.test_fundamental_phase7 insights.tests.test_fundamental_phase8 insights.tests.test_combined insights.tests.test_research_desk insights.tests.test_qa_phase11 insights.tests.test_opening insights.tests.test_stretch insights.tests.test_stretch_swing insights.tests.test_job_lock insights.tests.test_positional insights.tests.test_market_news_filter insights.tests.test_chart_verdict insights.tests.test_preopen insights.tests.test_premarket_rebuild"
+set "CHECKS=insights.tests.test_technical insights.tests.test_strike_oi insights.tests.test_expiry insights.tests.test_job_lock insights.tests.test_orderflow insights.tests.test_sector_flow insights.tests.test_stock_scanner insights.tests.test_ai_dashboard insights.tests.test_phase4_tabs insights.tests.test_stop_running_app insights.tests.test_levels insights.tests.test_expiry_traps insights.tests.test_chart_link insights.tests.test_drawings insights.tests.test_drawing_patterns insights.tests.test_fundamentals insights.tests.test_fundamental_provenance insights.tests.test_fundamental_phase7 insights.tests.test_fundamental_phase8 insights.tests.test_combined insights.tests.test_research_desk insights.tests.test_qa_phase11 insights.tests.test_opening insights.tests.test_stretch insights.tests.test_stretch_swing insights.tests.test_splits insights.tests.test_job_lock insights.tests.test_positional insights.tests.test_market_news_filter insights.tests.test_chart_verdict insights.tests.test_preopen insights.tests.test_premarket_rebuild"
 .venv\Scripts\python.exe -m unittest -q %CHECKS% >nul 2>&1
 if errorlevel 1 (
  echo The check found a problem. Details:
@@ -159,6 +159,9 @@ echo The 25%% list now marks a share within 1%% of its circuit limit DO NOT TRAD
 echo when the limit is within 7%%. The AI Chart Reader says NO TRADE for such a share too.
 echo New at the bottom of Swing Trades: the same 25%% rule held for a week. It won 46%% then 40%% of BUY trades and lost
 echo 1.74%% a trade in the later year, so it is watch-only: the app records what each listed share does. SELL lists F^&O shares only.
+echo Share splits and bonuses are now taken out of the shared price file, so Swing setups, the strong and weak lists and the
+echo volume checks no longer show old-price triggers. The next evening build repairs the saved prices by itself and keeps
+echo the old file as panel_before_split_fix.npz. A small bonus ^(1:3, 1:4 or 1:5^) still looks like an ordinary fall.
 echo Paper trades are kept in %USERPROFILE%\.bharatsignal-insights\technical\paper_options.json and survive this setup.
 echo.
 echo SETUP COMPLETE.

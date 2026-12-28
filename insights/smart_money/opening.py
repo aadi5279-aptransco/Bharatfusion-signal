@@ -24,8 +24,9 @@ import numpy as np
 from insights.config import IST, is_market_session
 from insights.smart_money import results as R
 from insights.trade_guide import guide
-from insights.smart_money.footprints import measure, slot_share
+from insights.smart_money.footprints import measure, on_today, slot_share
 from insights.smart_money.live import usual_fraction
+from insights.smart_money.splits import change_today
 
 CHECK = 25                     # Minutes after 09:15: the 09:39 candle closes at 09:40.
 LAST_BREAK = 120               # 11:15.
@@ -202,6 +203,8 @@ class Opening:
             return
         items = [dict(segment='NSE_EQ', id=r['id'], kind='stock', instrument='EQUITY', symbol=r['symbol']) for r in u['rows']]
         quotes = broker.market_quotes(items, now) or {}
+        if u['asof'] < str(now.date()):
+            u = dict(u, rows=on_today(u['rows'], quotes))
         frac = usual_fraction(now)
         spec = READS[which]
         late = now.time() >= (dtime(9, 45) if which == '09:40' else dtime(9, 35))
@@ -209,7 +212,8 @@ class Opening:
         for r in u['rows']:
             q = quotes.get(str(r['id']))
             if q and frac and r['volume20']:
-                rows.append(dict(r, now_rvol=q['volume']/(r['volume20']*frac), change_now=q['change_pct'], previous_close=q.get('previous_close')))
+                rows.append(dict(r, now_rvol=q['volume']/(r['volume20']*frac), change_now=change_today(r.get('close'), q, r.get('split', 1.)),
+                                 previous_close=r['close']*r['split'] if r.get('split') else q.get('previous_close')))
         if not rows:
             return
         market_now = sum(x['change_now'] for x in rows)/len(rows)

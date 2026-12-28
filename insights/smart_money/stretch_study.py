@@ -25,6 +25,9 @@ sessions) closed locked against the trade 66% / 73% of the time on EARLIER / LAT
 7.5% / 7.1%. A locked trade cannot be closed, which this test does not see, so the live list marks the first group DO NOT
 TRADE and warns on the second.
 
+Later the same day the splits were taken out of the panel itself (panel.repair, splits.py). Every trade count, win rate and
+average above is the same on the repaired panel; adjusted() stays for a panel that has not been repaired yet.
+
 Trades, net of costs:
   INTRADAY   in at the open, out at the close (0.1% round trip)
   SWING5     in at the open, out at the close four sessions later (0.5% round trip)
@@ -42,6 +45,8 @@ import os
 
 import numpy as np
 
+from insights.smart_money.splits import split_ratio
+
 STRETCH = .25
 MIN_VALUE = 10.          # crore rupees a day, 20-session average
 MIN_PRICE = 20.
@@ -55,23 +60,6 @@ PANEL = os.path.expanduser('~/.bharatsignal-insights/smart_money/panel.npz')
 def load(path=PANEL):
     with np.load(path, allow_pickle=False) as z:
         return {k: (z[k].astype(str) if k in ('days', 'symbols') else z[k].astype(float)) for k in z.files}
-
-
-SPLITS = (1/2, 1/3, 2/3, 1/4, 1/5, 1/10, 1/20, 1/50, 1/100)
-
-
-def split_ratio(gap):
-    """The scale change in an overnight price ratio, or 1. for an ordinary move. Within 3% of a usual split or bonus it is that
-    ratio. Any other jump below 0.6 or above 1.6 is no market move either (price bands end at 20%): a demerger (ROSSELLIND,
-    Sep 2024) or a bad day in the data (JSWDULUX, four single days at a tenth of its price), taken out as it is."""
-    if not np.isfinite(gap) or gap <= 0:
-        return 1.
-    for s in SPLITS:
-        if abs(gap-s) <= .03*s:
-            return s
-        if s <= .5 and abs(gap*s-1) <= .03:
-            return 1/s
-    return float(gap) if gap < .6 or gap > 1.6 else 1.
 
 
 def adjusted(o, c):

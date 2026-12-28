@@ -162,7 +162,7 @@ STRETCH = {
     'with_the_stretch': dict(EARLIER=-.854),        # Buying the stretched-up share instead lost.
     # How often a trade closed locked at a circuit against it, by the room to the nearest band at the open (EARLIER, LATER).
     'locked': {'within 1%': (66, 73), '1-7%': (35, 33), 'over 7%': (7.5, 7.1)},
-    'splits': 'closes before a split, a bonus or a jump no market can make are scaled by its ratio (stretch_study.split_ratio)',
+    'splits': 'closes before a split, a bonus or a jump no market can make are scaled by its ratio (splits.split_ratio)',
 }
 STRETCH_TEXT = ('Tested on every NSE share trading at least 10 crore a day, Jan 2024 – Dec 2026 (splits and bonuses taken out): a share '
                 'that opened 25% or more above the average of its last 20 closes, sold at the open and bought back at the close, or one '

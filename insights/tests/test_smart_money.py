@@ -58,7 +58,8 @@ class PanelTest(unittest.TestCase):
         pn = made_up(shares=3, days=30)
         last = pn.close[-1].copy()
         day = date.fromisoformat(pn.days[-1])+timedelta(days=3)
-        rows = {s: dict(open=1., high=1., low=1., close=1., volume=1., delivery=40., previous=last[j]) for j, s in enumerate(pn.symbols)}
+        rows = {s: dict(open=last[j], high=last[j], low=last[j], close=last[j], volume=1., delivery=40., previous=last[j]) for j, s in enumerate(pn.symbols)}
+        rows['S001'].update({k: last[1]/2 for k in ('open', 'high', 'low', 'close')})
         rows['S001']['previous'] = last[1]/2                       # A two-for-one split.
         out, adjusted = P.add_day(pn, day, rows)
         self.assertEqual([s for s, _ in adjusted], ['S001'])

@@ -15,6 +15,7 @@ from insights.fundamentals import analysis as A, catalysts as CA, economy as E, 
 from insights.fundamentals.provenance import Ledger
 from insights.fundamentals.scorecard import scorecard
 from insights.smart_money import engine
+from insights.smart_money.splits import split_ratio
 
 SYMBOL = re.compile(r'^[A-Z0-9][A-Z0-9&_-]{0,19}$')
 VERSION_ID = re.compile(r'^\d{8}-\d{6}$')
@@ -218,16 +219,22 @@ class Fundamentals:
             rows = json.loads(self._path('journal.json').read_text('utf-8'))
         except (OSError, ValueError):
             return dict(rows=[])
-        latest, asof = {}, None
+        latest, then, asof = {}, {}, None
         try:
             with np.load(self.root/'smart_money'/'panel.npz', allow_pickle=False) as z:
-                symbols, close, asof = z['symbols'].astype(str), z['close'][-1], str(z['days'][-1])
-                latest = {s: float(c) for s, c in zip(symbols, close) if np.isfinite(c)}
+                symbols, close, days = z['symbols'].astype(str), z['close'], z['days'].astype(str)
+                asof, where = str(days[-1]), {s: j for j, s in enumerate(symbols)}
+                latest = {s: float(c) for s, c in zip(symbols, close[-1]) if np.isfinite(c)}
+                for x in rows:                         # That day's close on today's scale, to see a split since the report.
+                    k = int(np.searchsorted(days, str(x.get('day')), side='right'))-1
+                    if x['symbol'] in where and k >= 0 and np.isfinite(close[k, where[x['symbol']]]):
+                        then[x['symbol'], x.get('day')] = float(close[k, where[x['symbol']]])
         except (OSError, KeyError, ValueError):
             pass
         for x in rows:
             now = latest.get(x['symbol'])
-            x['since'] = round(100*(now/x['price']-1), 1) if now and x.get('price') else None
+            scale = split_ratio(then[x['symbol'], x.get('day')]/x['price']) if x.get('price') and (x['symbol'], x.get('day')) in then else 1.
+            x['since'] = round(100*(now/(x['price']*scale)-1), 1) if now and x.get('price') else None
             x['close'] = now
         return dict(rows=list(reversed(rows)), asof=asof)
 

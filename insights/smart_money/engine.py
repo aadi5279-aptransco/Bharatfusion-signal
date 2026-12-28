@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import shutil
 import sys
 import time
 from datetime import date, datetime, timedelta
@@ -153,6 +154,13 @@ def build(root, now=None, log=print, fetch=P.fetch_bhavcopy, pause=1.5, with_mod
         out = dict(status='NO PRICE HISTORY', message='The daily candles of the gap study were not found on this computer.', built=now.isoformat(timespec='seconds'))
         write_json(home/'daily.json', out)
         return out
+    pn, fixed = P.repair(pn)
+    if fixed:
+        keep = home/'panel_before_split_fix.npz'
+        if path.exists() and not keep.exists():
+            shutil.copy2(path, keep)                   # The table as it was, once.
+        log(f'{len(fixed)} splits, bonuses or data jumps taken out of the saved prices: '
+            + ', '.join(f'{s} {d} x{r:g}' for d, s, r in fixed[-40:]))
     pn, added = update(pn, now, log, fetch, pause)
     pn.save(path)
     t = S.everything(pn)

@@ -19,6 +19,7 @@ import numpy as np
 
 from insights.smart_money import results as R
 from insights.smart_money import swing_edge_study as W
+from insights.smart_money.splits import split_today
 
 NAMES = dict(coil='Coil (quietest range)', reclaim='20 EMA pullback-reclaim', rsacc='RS acceleration', mfi50='Money flow crosses 50',
              converge='Scanner convergence (3+ lists)')
@@ -73,6 +74,18 @@ def state_of(o, h, l, c, i, j, trigger, stop, k):
         return dict(out, state='IN TRADE', left=e+W.HOLD-1-(n-1), last=round(float(c[n-1, j]), 2))
     px = float(c[last, j])
     return dict(out, state='TIME', at=last, exit=round(px, 2), net=round(100*(px/entry-1)-R.SWING_COST, 2))
+
+
+def on_scale(row, q):
+    """A split or bonus that takes effect today: the saved levels are put on today's scale and the row says so."""
+    ratio = split_today(row.get('close'), q)
+    if ratio == 1.:
+        return row
+    row = dict(row, risk_notes=list(row.get('risk_notes') or [])+['a split or bonus took effect today: the levels are on the new scale'])
+    for k in ('trigger', 'stop', 'entry', 'target', 'last', 'close'):
+        if row.get(k) is not None:
+            row[k] = round(row[k]*ratio, 2)
+    return row
 
 
 def live_step(row, q):
@@ -209,7 +222,7 @@ def snapshot(home, broker=None, now=None, live=False, every=60):
     for r in rows:
         q = quotes.get(str(r.get('id'))) if r['state'] in OPEN_STATES else None
         if q:
-            r = live_step(r, q) if behind else dict(r, price=q.get('last_price'))
+            r = live_step(on_scale(r, q), q) if behind else dict(r, price=q.get('last_price'))
         out.append(with_guide(r))
     return dict(base, status='OK', asof=d.get('asof'), built=d.get('built'), live=bool(quotes), rows=out)
 

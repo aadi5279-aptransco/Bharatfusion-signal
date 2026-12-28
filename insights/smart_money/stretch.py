@@ -28,7 +28,8 @@ import numpy as np
 from insights.config import IST, is_market_session
 from insights.smart_money import engine
 from insights.smart_money import results as R
-from insights.smart_money.stretch_study import MIN_PRICE, MIN_VALUE, STRETCH, adjusted, split_ratio
+from insights.smart_money.splits import number, split_ratio, split_today
+from insights.smart_money.stretch_study import MIN_PRICE, MIN_VALUE, STRETCH, adjusted
 
 READY = dtime(9, 30)
 EXIT = dtime(15, 25)            # the test exited at the day's close; the last look is just before it
@@ -58,23 +59,6 @@ def candidates(home, root):
         if s in ids:
             rows.append(dict(symbol=s, id=ids[s], ma20=round(float(ma[j]), 2), close=round(float(c[-1, j]), 2), value20=round(float(value[j]), 1)))
     return dict(asof=str(days[-1]), rows=rows)
-
-
-def number(v):
-    try:
-        v = float(v)
-    except (TypeError, ValueError):
-        return None
-    return v if np.isfinite(v) and v > 0 else None
-
-
-def split_today(close, q):
-    """The ratio of a split or bonus that takes effect today, or 1. The panel ends yesterday, so its average is still on the old
-    scale and the share would look 50% down. Read from the exchange's adjusted previous close, or else from today's open."""
-    for v in (number(q.get('previous_close')), number(q.get('day_open'))):
-        if v and split_ratio(v/close) != 1.:
-            return split_ratio(v/close)
-    return 1.
 
 
 def circuit(side, price, upper, lower, fno=False):
@@ -181,7 +165,11 @@ def settle(trades, home):
         k0 = np.nonzero(days == t['day'])[0]
         if j is None or not len(k0):
             continue
-        base = c[k0[0], j]/p['close'][k0[0], j]                 # a split after the entry: later days are put on the entry's scale
+        # The table's prices are on its newest scale. After a split the entry is on an older one: the entry price then lies far
+        # outside its own day's range, and every day is put back on the entry's scale.
+        k, f = k0[0], c[k0[0], j]/p['close'][k0[0], j]
+        inside = .99*p['low'][k, j]*f <= t['entry'] <= 1.01*p['high'][k, j]*f
+        base = 1. if inside else split_ratio(c[k, j]/t['entry'])
         if str(days[-1]) < t['last_day']:
             continue                                            # the panel is behind the live record
         for k in range(k0[0], len(days)):

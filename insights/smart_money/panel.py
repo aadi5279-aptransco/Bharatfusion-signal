@@ -2,7 +2,9 @@
 
 It starts from the daily candles collected for the gap study (Dhan, adjusted for splits and bonuses) and is kept current
 from the NSE bhavcopy, one public file a day for every share, which also carries the delivery percentage. On the day a
-share goes ex split or bonus, NSE's previous close is adjusted; the older prices are scaled by the same ratio here.
+share goes ex split or bonus the older prices are scaled by the same ratio here: from NSE's previous close when it was
+adjusted, and otherwise from the opening price (splits.py), because NSE leaves the previous close of most splits as it was.
+repair() does the same for the days that were saved before 28 December 2026.
 """
 from __future__ import annotations
 
@@ -18,6 +20,8 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 import numpy as np
+
+from insights.smart_money.splits import split_ratio
 
 FIELDS = ('open', 'high', 'low', 'close', 'volume', 'delivery')
 BHAVCOPY = 'https://nsearchives.nseindia.com/products/content/sec_bhavdata_full_{day}.csv'
@@ -135,9 +139,41 @@ def parse_bhavcopy(raw, day):
     return out
 
 
+def _rescale(data, k, j, ratio):
+    """Puts the first k sessions of share j on a new price scale. Volumes go the other way, so the traded value stays."""
+    for n in ('open', 'high', 'low', 'close'):
+        data[n][:k, j] *= ratio
+    data['volume'][:k, j] /= ratio
+
+
+def repair(panel):
+    """Takes the splits, bonuses and data jumps out of a saved table: (table, [(day, symbol, ratio), ...]). The opening of a
+    session is compared with the last close before it, also across days without trading. A repaired table has none left, so
+    running it again changes nothing."""
+    o, c = panel.open, panel.close
+    if len(panel.days) < 2:
+        return panel, []
+    at = np.where(np.isfinite(c), np.arange(len(c))[:, None], 0)
+    before = np.take_along_axis(c, np.maximum.accumulate(at, axis=0), axis=0)[:-1]
+    with np.errstate(divide='ignore', invalid='ignore'):
+        gap = o[1:]/before
+        jumps = np.argwhere((gap < .7) | (gap > 1.6))
+    found = [(int(i)+1, int(j), split_ratio(gap[i, j])) for i, j in jumps]
+    found = [x for x in found if x[2] != 1.]
+    if not found:
+        return panel, []
+    data = {n: a.copy() for n, a in panel.data.items()}
+    for i, j, ratio in found:
+        _rescale(data, i, j, ratio)
+    return Panel(panel.days, panel.symbols, data), [(str(panel.days[i]), str(panel.symbols[j]), round(ratio, 4)) for i, j, ratio in found]
+
+
 def add_day(panel, day, rows):
-    """Append one session. Where NSE's previous close differs from ours by more than 2%, the share went ex split,
-    bonus or another adjustment: older prices are scaled to match and volumes the other way."""
+    """Append one session. Older prices are scaled, and volumes the other way, when the share went ex split or bonus: NSE's
+    previous close differs from ours by more than 2%, or the opening is a jump no market can make (split_ratio).
+
+    When more than 5% of all shares differ, a session is missing from the table and the differences are that day's ordinary
+    moves, so only the split-sized ones count."""
     key = day.isoformat() if isinstance(day, date) else str(day)
     if len(panel.days) and key <= panel.days[-1]:
         return panel, []
@@ -152,17 +188,23 @@ def add_day(panel, day, rows):
         data[n] = np.concatenate([a, np.full((1, width), np.nan)], axis=0)
     adjusted = []
     col = {s: j for j, s in enumerate(symbols)}
+    ours = {}
+    for s in rows:
+        last = data['close'][:-1, col[s]]
+        known = np.flatnonzero(np.isfinite(last))
+        if len(known):
+            ours[s] = float(last[known[-1]])
+    nse = {s: rows[s]['previous']/x for s, x in ours.items() if np.isfinite(rows[s]['previous']) and rows[s]['previous'] > 0}
+    missing = len(nse) >= 100 and sum(abs(x-1) > .02 for x in nse.values()) > .05*len(nse)
     for s, r in rows.items():
         j = col[s]
-        last = data['close'][:-1, j]
-        known = np.flatnonzero(np.isfinite(last))
-        if len(known) and np.isfinite(r['previous']) and r['previous'] > 0:
-            ours = last[known[-1]]
-            ratio = r['previous']/ours
-            if abs(ratio-1) > .02:
-                for n in ('open', 'high', 'low', 'close'):
-                    data[n][:-1, j] *= ratio
-                data['volume'][:-1, j] /= ratio
+        if s in ours:
+            ratio = nse.get(s, 1.)
+            ratio = split_ratio(ratio) if missing else ratio if abs(ratio-1) > .02 else 1.
+            first = r['open'] if np.isfinite(r['open']) and r['open'] > 0 else r['close']
+            ratio *= split_ratio(first/(ours[s]*ratio))
+            if ratio != 1.:
+                _rescale(data, len(panel.days), j, ratio)
                 adjusted.append((s, round(float(ratio), 4)))
         for n in FIELDS:
             data[n][-1, j] = r[n]

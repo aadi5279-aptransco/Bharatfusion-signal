@@ -23,6 +23,7 @@ import numpy as np
 from insights.config import IST, is_market_session
 from insights.smart_money import engine
 from insights.smart_money.live import FRACTION, usual_fraction
+from insights.smart_money.splits import change_today, split_today
 
 UNIVERSE = 300                 # Most traded shares over 20 sessions.
 QUOTE_EVERY = 120
@@ -46,10 +47,26 @@ def universe(home, root):
     rows = []
     for j in order[:UNIVERSE]:
         d = delivery[:, j]
-        rows.append(dict(symbol=str(symbols[j]), id=ids[symbols[j]], volume20=float(np.nanmean(volume[:, j])), value20=round(value[j]/1e7, 1),
+        rows.append(dict(symbol=str(symbols[j]), id=ids[symbols[j]], close=_last(close[:, j]), volume20=float(np.nanmean(volume[:, j])), value20=round(value[j]/1e7, 1),
                          delivery=None if not np.isfinite(d[-1]) else round(float(d[-1]), 1),
                          delivery20=None if not np.isfinite(np.nanmean(d)) else round(float(np.nanmean(d)), 1)))
     return dict(asof=str(days[-1]), rows=rows)
+
+
+def _last(x):
+    x = x[np.isfinite(x)]
+    return round(float(x[-1]), 2) if len(x) else None
+
+
+def on_today(rows, quotes):
+    """The shares with their usual volume on today's scale: on the day a split takes effect ten times the shares trade at a
+    tenth of the price, which is not huge volume."""
+    out = []
+    for r in rows:
+        q = quotes.get(str(r['id'])) or {}
+        ratio = split_today(r.get('close'), q)
+        out.append(r if ratio == 1. else dict(r, volume20=r['volume20']/ratio, split=ratio))
+    return out
 
 
 def slot_share(m0, m1):
@@ -166,6 +183,8 @@ class Footprints:
         except Exception:
             quotes = {}
         deep = time.monotonic()-self._last_deep >= CANDLE_EVERY
+        if u['asof'] < str(now.date()):
+            u = dict(u, rows=on_today(u['rows'], quotes))
         self.update(u, quotes, now, deep)
 
     def update(self, u, quotes, now, deep=True):
@@ -175,7 +194,7 @@ class Footprints:
             q = quotes.get(str(r['id']))
             if not q or not frac or not r['volume20']:
                 continue
-            rows.append(dict(symbol=r['symbol'], id=r['id'], price=q['last_price'], change=q['change_pct'], volume=q['volume'],
+            rows.append(dict(symbol=r['symbol'], id=r['id'], price=q['last_price'], change=change_today(r.get('close'), q, r.get('split', 1.)), volume=q['volume'],
                              rvol=round(q['volume']/(r['volume20']*frac), 2), quote_vwap=q.get('average_price'),
                              high=q.get('day_high'), low=q.get('day_low'), open=q.get('day_open'), book=_book(q),
                              delivery=r.get('delivery'), delivery20=r.get('delivery20'), value20=r['value20']))

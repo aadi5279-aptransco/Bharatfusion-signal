@@ -18,6 +18,7 @@ from datetime import datetime, time as dtime, timedelta
 from pathlib import Path
 
 from insights.config import IST, is_market_session
+from insights.smart_money.splits import change_today, split_today
 
 CHECK = dtime(11, 15)
 LAST_ENTRY = dtime(11, 45)
@@ -59,10 +60,11 @@ def judge(rows, quotes, now):
             if not q:
                 continue
             vwap = q.get('average_price')
-            vol20 = r.get('volume20') or 0
+            ratio = split_today(r.get('close'), q)     # A split today: the usual volume is still on the old scale.
+            vol20 = (r.get('volume20') or 0)/ratio
             pace = q['volume']/(vol20*frac) if frac and vol20 else None
             seen.append(dict(symbol=r['symbol'], id=r.get('id'), side=side, rs=r.get('rs'), stage=r.get('stage'), price=q['last_price'],
-                             change=q['change_pct'], vwap=round(float(vwap), 2) if vwap else None, pace=round(pace, 2) if pace else None,
+                             change=change_today(r.get('close'), q, ratio), vwap=round(float(vwap), 2) if vwap else None, pace=round(pace, 2) if pace else None,
                              high=q.get('day_high'), low=q.get('day_low')))
     if not seen:
         return [], None
