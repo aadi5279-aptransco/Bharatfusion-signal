@@ -33,7 +33,7 @@ export default function SwingSetups(){
     {data?.setups?.length>0&&<details className="small"><summary>The five setups and what each made in testing</summary>
       <div className="tablewrap"><table aria-label="Swing setup test results"><thead><tr><th>Setup</th><th>Rule</th><th>Exit</th><th>Jul 2024 – Nov 2025</th><th>Dec 2025 – Dec 2026 (read once)</th></tr></thead>
         <tbody>{data.setups.map(s=><tr key={s.key}><td><b>{s.title}</b></td><td>{s.rule}</td><td>{s.exit}</td><td className={tone(s.earlier?.mean)}>{res(s.earlier)}</td><td className={tone(s.later?.mean)}>{res(s.later)}</td></tr>)}</tbody></table></div></details>}
-    {data?.asof&&<p className="small" role="status">Setups to {data.asof} · built {when(data.built)}{data.live?' · live prices applied':''}</p>}
+    {data?.asof&&<p className="small" role="status">Setups to {data.asof} · built {when(data.built)}{data.live?' · live prices applied':''}{data.splits_checked?` · splits and bonuses checked with NSE on ${data.splits_checked}`:' · splits and bonuses not checked with NSE yet'}</p>}
     <div className="chip-row" role="tablist" aria-label="Trade state">
       {GROUPS.map(([k,label,f])=><button key={k} type="button" role="tab" aria-selected={group===k} className={'chip'+(group===k?' selected':'')} onClick={()=>{setGroup(k);setAll(false);}}>{label} ({rows.filter(f).length})</button>)}
       <select aria-label="Setup" value={setup} onChange={e=>setSetup(e.target.value)}><option value="">All setups</option>{(data?.setups||[]).map(s=><option key={s.key} value={s.key}>{s.title}</option>)}</select>

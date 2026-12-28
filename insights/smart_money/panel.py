@@ -3,7 +3,8 @@
 It starts from the daily candles collected for the gap study (Dhan, adjusted for splits and bonuses) and is kept current
 from the NSE bhavcopy, one public file a day for every share, which also carries the delivery percentage. On the day a
 share goes ex split or bonus the older prices are scaled by the same ratio here: from NSE's previous close when it was
-adjusted, and otherwise from the opening price (splits.py), because NSE leaves the previous close of most splits as it was.
+adjusted, and otherwise from NSE's corporate-actions list (actions.py) or the opening price (splits.py), because NSE leaves
+the previous close of most splits as it was.
 repair() does the same for the days that were saved before 28 December 2026.
 """
 from __future__ import annotations
@@ -21,7 +22,8 @@ from urllib.request import Request, urlopen
 
 import numpy as np
 
-from insights.smart_money.splits import split_ratio
+from insights.smart_money.actions import between
+from insights.smart_money.splits import announced, split_ratio
 
 FIELDS = ('open', 'high', 'low', 'close', 'volume', 'delivery')
 BHAVCOPY = 'https://nsearchives.nseindia.com/products/content/sec_bhavdata_full_{day}.csv'
@@ -168,9 +170,33 @@ def repair(panel):
     return Panel(panel.days, panel.symbols, data), [(str(panel.days[i]), str(panel.symbols[j]), round(ratio, 4)) for i, j, ratio in found]
 
 
-def add_day(panel, day, rows):
+def catch_up(panel, events):
+    """Announced splits and bonuses that a saved table missed, for the first evening with NSE's list. Only where the opening is
+    close to the announced ratio (within a third of the way to no change): Dhan's older candles are adjusted already."""
+    col = {str(s): j for j, s in enumerate(panel.symbols)}
+    data, found = None, []
+    for s, day in sorted({(e['symbol'], e['day']) for e in events}):
+        if s not in col or day > str(panel.days[-1]):
+            continue
+        c = (data or panel.data)['close'][:, col[s]]
+        known = np.flatnonzero(np.isfinite(c))
+        n = int(np.searchsorted(panel.days[known], day)) if len(known) else 0
+        ratio = between([e for e in events if (e['symbol'], e['day']) == (s, day)], '', day)[s]
+        if not 0 < n < len(known) or ratio <= 0 or ratio == 1.:
+            continue
+        gap = (data or panel.data)['open'][known[n], col[s]]/c[known[n-1]]
+        if not np.isfinite(gap) or gap <= 0 or abs(np.log(gap/ratio)) > abs(np.log(ratio))/3:
+            continue
+        data = data or {k: a.copy() for k, a in panel.data.items()}
+        _rescale(data, known[n], col[s], ratio)
+        found.append((str(panel.days[known[n]]), s, round(ratio, 4)))
+    return (Panel(panel.days, panel.symbols, data) if found else panel), found
+
+
+def add_day(panel, day, rows, events=()):
     """Append one session. Older prices are scaled, and volumes the other way, when the share went ex split or bonus: NSE's
-    previous close differs from ours by more than 2%, or the opening is a jump no market can make (split_ratio).
+    previous close differs from ours by more than 2%, the change was announced (`events`, from actions.py), or the opening is a
+    jump no market can make (split_ratio).
 
     When more than 5% of all shares differ, a session is missing from the table and the differences are that day's ordinary
     moves, so only the split-sized ones count."""
@@ -188,12 +214,15 @@ def add_day(panel, day, rows):
         data[n] = np.concatenate([a, np.full((1, width), np.nan)], axis=0)
     adjusted = []
     col = {s: j for j, s in enumerate(symbols)}
-    ours = {}
+    ours, notice = {}, {}
+    coming = {e['symbol'] for e in events}
     for s in rows:
         last = data['close'][:-1, col[s]]
         known = np.flatnonzero(np.isfinite(last))
         if len(known):
             ours[s] = float(last[known[-1]])
+            if s in coming:                            # Since this share last traded, which can be before the last session.
+                notice[s] = between([e for e in events if e['symbol'] == s], panel.days[known[-1]], key).get(s)
     nse = {s: rows[s]['previous']/x for s, x in ours.items() if np.isfinite(rows[s]['previous']) and rows[s]['previous'] > 0}
     missing = len(nse) >= 100 and sum(abs(x-1) > .02 for x in nse.values()) > .05*len(nse)
     for s, r in rows.items():
@@ -202,7 +231,10 @@ def add_day(panel, day, rows):
             ratio = nse.get(s, 1.)
             ratio = split_ratio(ratio) if missing else ratio if abs(ratio-1) > .02 else 1.
             first = r['open'] if np.isfinite(r['open']) and r['open'] > 0 else r['close']
-            ratio *= split_ratio(first/(ours[s]*ratio))
+            if notice.get(s) is not None:
+                ratio = announced(notice[s], first/ours[s])
+            else:
+                ratio *= split_ratio(first/(ours[s]*ratio))
             if ratio != 1.:
                 _rescale(data, len(panel.days), j, ratio)
                 adjusted.append((s, round(float(ratio), 4)))

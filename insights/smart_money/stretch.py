@@ -26,7 +26,7 @@ from pathlib import Path
 import numpy as np
 
 from insights.config import IST, is_market_session
-from insights.smart_money import engine
+from insights.smart_money import actions, engine
 from insights.smart_money import results as R
 from insights.smart_money.splits import number, split_ratio, split_today
 from insights.smart_money.stretch_study import MIN_PRICE, MIN_VALUE, STRETCH, adjusted
@@ -103,7 +103,7 @@ def pick(rows, quotes):
         if not q or not q.get('last_price'):
             continue
         price = float(q['last_price'])
-        ma = round(r['ma20']*split_today(r['close'], q), 2)
+        ma = round(r['ma20']*split_today(r['close'], q, r.get('notice')), 2)
         dev = price/ma-1
         if abs(dev) >= STRETCH:
             out.append(dict(symbol=r['symbol'], id=r['id'], side='SELL' if dev > 0 else 'BUY', entry=round(price, 2), ma20=ma,
@@ -165,11 +165,20 @@ def settle(trades, home):
         k0 = np.nonzero(days == t['day'])[0]
         if j is None or not len(k0):
             continue
-        # The table's prices are on its newest scale. After a split the entry is on an older one: the entry price then lies far
-        # outside its own day's range, and every day is put back on the entry's scale.
+        # The table's prices are on its newest scale, the entry on that of its own day: `ref` is that day's close as it was when
+        # the trade was first settled. Without it (the app was closed that evening) the announced ratio counts, and then the
+        # entry price itself, which after a split lies far outside its own day's range.
         k, f = k0[0], c[k0[0], j]/p['close'][k0[0], j]
-        inside = .99*p['low'][k, j]*f <= t['entry'] <= 1.01*p['high'][k, j]*f
-        base = 1. if inside else split_ratio(c[k, j]/t['entry'])
+        notice = actions.today(home, t['day'], days[-1]).get(t['symbol'])
+        if t.get('ref'):
+            base = c[k, j]/t['ref']
+        elif notice:
+            base = notice
+        else:
+            inside = .99*p['low'][k, j]*f <= t['entry'] <= 1.01*p['high'][k, j]*f
+            base = 1. if inside else split_ratio(c[k, j]/t['entry'])
+        if np.isfinite(base) and base > 0:
+            t['ref'] = float(c[k, j]/base)
         if str(days[-1]) < t['last_day']:
             continue                                            # the panel is behind the live record
         for k in range(k0[0], len(days)):
@@ -277,7 +286,7 @@ class Stretch:
             if not number(q.get('last_price')):
                 continue
             if str(now.date()) != t['last_day']:
-                t['scale'] = split_today(t['last'], q)          # a split since the entry: today's prices are put on the entry's scale
+                t['scale'] = split_today(t['last'], q, actions.today(self.sm.home, t['last_day'], now.date()).get(t['symbol']))          # a split since the entry: today's prices are put on the entry's scale
             put = lambda v: number(v)/t.get('scale', 1.) if number(v) else None
             swing_step(t, str(now.date()), *(put(q.get(k)) for k in ('day_open', 'day_high', 'day_low', 'last_price')), final)
         self._swing_save(trades)
@@ -317,7 +326,8 @@ class Stretch:
         quotes = self._quotes(u['rows'], now)
         if not quotes:
             return
-        rows = pick(u['rows'], quotes)
+        notices = actions.today(self.sm.home, u['asof'], now.date())
+        rows = pick([dict(r, notice=notices.get(r['symbol'])) for r in u['rows']], quotes)
         self._save(dict(day=str(now.date()), built=now.isoformat(timespec='seconds'), late=now.time() >= dtime(9, 40),
                         checked=len(quotes), universe=len(u['rows']), asof=u['asof'], rows=rows[:SHOWN], more=max(0, len(rows)-SHOWN)))
         self._swing_open(rows, str(now.date()))

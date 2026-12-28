@@ -21,7 +21,7 @@ from pathlib import Path
 import numpy as np
 
 from insights.config import IST, is_market_session
-from insights.smart_money import engine
+from insights.smart_money import actions, engine
 from insights.smart_money.live import FRACTION, usual_fraction
 from insights.smart_money.splits import change_today, split_today
 
@@ -58,13 +58,13 @@ def _last(x):
     return round(float(x[-1]), 2) if len(x) else None
 
 
-def on_today(rows, quotes):
+def on_today(rows, quotes, notices=None):
     """The shares with their usual volume on today's scale: on the day a split takes effect ten times the shares trade at a
     tenth of the price, which is not huge volume."""
     out = []
     for r in rows:
         q = quotes.get(str(r['id'])) or {}
-        ratio = split_today(r.get('close'), q)
+        ratio = split_today(r.get('close'), q, (notices or {}).get(r['symbol'])) if q else 1.
         out.append(r if ratio == 1. else dict(r, volume20=r['volume20']/ratio, split=ratio))
     return out
 
@@ -184,7 +184,7 @@ class Footprints:
             quotes = {}
         deep = time.monotonic()-self._last_deep >= CANDLE_EVERY
         if u['asof'] < str(now.date()):
-            u = dict(u, rows=on_today(u['rows'], quotes))
+            u = dict(u, rows=on_today(u['rows'], quotes, actions.today(self.sm.home, u['asof'], now.date())))
         self.update(u, quotes, now, deep)
 
     def update(self, u, quotes, now, deep=True):

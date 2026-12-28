@@ -22,7 +22,7 @@ from pathlib import Path
 import numpy as np
 
 from insights.config import IST, is_market_session
-from insights.smart_money import results as R
+from insights.smart_money import actions, results as R
 from insights.trade_guide import guide
 from insights.smart_money.footprints import measure, on_today, slot_share
 from insights.smart_money.live import usual_fraction
@@ -204,7 +204,7 @@ class Opening:
         items = [dict(segment='NSE_EQ', id=r['id'], kind='stock', instrument='EQUITY', symbol=r['symbol']) for r in u['rows']]
         quotes = broker.market_quotes(items, now) or {}
         if u['asof'] < str(now.date()):
-            u = dict(u, rows=on_today(u['rows'], quotes))
+            u = dict(u, rows=on_today(u['rows'], quotes, actions.today(self.sm.home, u['asof'], now.date())))
         frac = usual_fraction(now)
         spec = READS[which]
         late = now.time() >= (dtime(9, 45) if which == '09:40' else dtime(9, 35))

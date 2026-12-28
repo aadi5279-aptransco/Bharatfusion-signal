@@ -17,7 +17,7 @@ from pathlib import Path
 
 import numpy as np
 
-from insights.smart_money import results as R
+from insights.smart_money import actions, results as R
 from insights.smart_money import swing_edge_study as W
 from insights.smart_money.splits import split_today
 
@@ -76,9 +76,9 @@ def state_of(o, h, l, c, i, j, trigger, stop, k):
     return dict(out, state='TIME', at=last, exit=round(px, 2), net=round(100*(px/entry-1)-R.SWING_COST, 2))
 
 
-def on_scale(row, q):
+def on_scale(row, q, notice=None):
     """A split or bonus that takes effect today: the saved levels are put on today's scale and the row says so."""
-    ratio = split_today(row.get('close'), q)
+    ratio = split_today(row.get('close'), q, notice)
     if ratio == 1.:
         return row
     row = dict(row, risk_notes=list(row.get('risk_notes') or [])+['a split or bonus took effect today: the levels are on the new scale'])
@@ -218,13 +218,14 @@ def snapshot(home, broker=None, now=None, live=False, every=60):
                 pass                                              # Keep the last prices; the saved states stay valid.
         quotes = _QUOTES['data']
     behind = now is not None and d.get('asof', '') < str(now.date())
+    notices = actions.today(home, d.get('asof', ''), now.date()) if behind and d.get('asof') else {}
     out = []
     for r in rows:
         q = quotes.get(str(r.get('id'))) if r['state'] in OPEN_STATES else None
         if q:
-            r = live_step(on_scale(r, q), q) if behind else dict(r, price=q.get('last_price'))
+            r = live_step(on_scale(r, q, notices.get(r['symbol'])), q) if behind else dict(r, price=q.get('last_price'))
         out.append(with_guide(r))
-    return dict(base, status='OK', asof=d.get('asof'), built=d.get('built'), live=bool(quotes), rows=out)
+    return dict(base, status='OK', splits_checked=actions.load(home).get('checked'), asof=d.get('asof'), built=d.get('built'), live=bool(quotes), rows=out)
 
 
 def build(t, pn, dhan, home, now=None):

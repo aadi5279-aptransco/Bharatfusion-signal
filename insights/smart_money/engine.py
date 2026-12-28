@@ -21,7 +21,7 @@ from zoneinfo import ZoneInfo
 import numpy as np
 import pandas as pd
 
-from insights.smart_money import panel as P, scans as S
+from insights.smart_money import actions as A, panel as P, scans as S
 
 IST = ZoneInfo('Asia/Kolkata')
 RETRAIN = 20                   # Sessions between model refits.
@@ -67,7 +67,7 @@ def ids(root):
         return {}
 
 
-def update(pn, now, log, fetch=P.fetch_bhavcopy, pause=1.5):
+def update(pn, now, log, fetch=P.fetch_bhavcopy, pause=1.5, events=()):
     """Add the sessions after the table's last day, from the NSE bhavcopy. Today counts only after 18:30."""
     last = date.fromisoformat(str(pn.days[-1]))
     end = now.date() if (now.hour, now.minute) >= (18, 30) else now.date()-timedelta(days=1)
@@ -77,7 +77,7 @@ def update(pn, now, log, fetch=P.fetch_bhavcopy, pause=1.5):
             tried += 1
             try:
                 rows = P.parse_bhavcopy(fetch(day), day)
-                pn, adjusted = P.add_day(pn, day, rows)
+                pn, adjusted = P.add_day(pn, day, rows, events)
                 added.append(day.isoformat())
                 for s, r in adjusted:
                     log(f'{day} {s}: older prices scaled by {r} (split, bonus or similar)')
@@ -144,7 +144,8 @@ def model_scores(t, day, home, log):
     return (sc.rank(pct=True)*100).round(), meta
 
 
-def build(root, now=None, log=print, fetch=P.fetch_bhavcopy, pause=1.5, with_model=True):
+def build(root, now=None, log=print, fetch=P.fetch_bhavcopy, pause=1.5, with_model=True, notices=None):
+    """`notices` downloads NSE's corporate-actions list (main gives it); without it the saved list is used."""
     now = now or datetime.now(IST)
     home = folder(root)
     status = dict(started=now.isoformat(timespec='seconds'))
@@ -161,7 +162,16 @@ def build(root, now=None, log=print, fetch=P.fetch_bhavcopy, pause=1.5, with_mod
             shutil.copy2(path, keep)                   # The table as it was, once.
         log(f'{len(fixed)} splits, bonuses or data jumps taken out of the saved prices: '
             + ', '.join(f'{s} {d} x{r:g}' for d, s, r in fixed[-40:]))
-    pn, added = update(pn, now, log, fetch, pause)
+    if notices is not None:
+        first = not A.load(home).get('checked')
+        try:
+            got = A.refresh(home, now.date(), since=pn.days[-1], get=notices)
+            if first:
+                pn, missed = P.catch_up(pn, got['events'])
+                log(f"corporate-actions list read: {len(got['events'])} splits, bonuses and demergers to {got['to']}; missed before: {missed or 'none'}")
+        except (A.N.SourceError, OSError) as exc:      # The price rule still finds the large ones.
+            log(f'corporate-actions list not updated: {exc}')
+    pn, added = update(pn, now, log, fetch, pause, A.load(home).get('events', []))
     pn.save(path)
     t = S.everything(pn)
     day = str(pn.days[-1])
@@ -222,7 +232,7 @@ def main(argv=None):
             fh.write(f'{datetime.now(IST).isoformat(timespec="seconds")} {msg}\n')
             fh.flush()
         try:
-            out = build(args.root, log=log, with_model=not args.no_model)
+            out = build(args.root, log=log, with_model=not args.no_model, notices=A.N.download)
             log(f"built {out.get('status')} {out.get('asof')}")
         except Exception as exc:
             log(f'build failed: {type(exc).__name__}: {exc}')

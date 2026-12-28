@@ -14,7 +14,7 @@ from insights.alpha import nse_evidence as NSE
 from insights.fundamentals import analysis as A, catalysts as CA, economy as E, layout, prices as P, screener as S, writer as W
 from insights.fundamentals.provenance import Ledger
 from insights.fundamentals.scorecard import scorecard
-from insights.smart_money import engine
+from insights.smart_money import actions, engine
 from insights.smart_money.splits import split_ratio
 
 SYMBOL = re.compile(r'^[A-Z0-9][A-Z0-9&_-]{0,19}$')
@@ -193,9 +193,9 @@ class Fundamentals:
         self._path('reports', symbol, f"{r['version']}.json").write_text(body, 'utf-8')     # every report is kept
         self._path('reports', f'{symbol}.json').write_text(body, 'utf-8')                   # the newest, as before
         self._journal(r)
-        ai = self._ai_file(symbol)
-        if ai.exists():
-            r['ai'] = json.loads(ai.read_text('utf-8'))
+        ai = self._ai_text(symbol)
+        if ai:
+            r['ai'] = ai
         return r
 
     def _journal(self, r):
@@ -233,7 +233,10 @@ class Fundamentals:
             pass
         for x in rows:
             now = latest.get(x['symbol'])
-            scale = split_ratio(then[x['symbol'], x.get('day')]/x['price']) if x.get('price') and (x['symbol'], x.get('day')) in then else 1.
+            scale = 1.
+            if x.get('price') and (x['symbol'], x.get('day')) in then:
+                gap = then[x['symbol'], x.get('day')]/x['price']
+                scale = actions.today(self.root/'smart_money', x['day'], asof).get(x['symbol']) or split_ratio(gap)
             x['since'] = round(100*(now/(x['price']*scale)-1), 1) if now and x.get('price') else None
             x['close'] = now
         return dict(rows=list(reversed(rows)), asof=asof)
@@ -244,9 +247,9 @@ class Fundamentals:
         if not path.exists():
             return None
         r = json.loads(path.read_text('utf-8'))
-        ai = self._ai_file(symbol)
-        if ai.exists():
-            r['ai'] = json.loads(ai.read_text('utf-8'))
+        ai = self._ai_text(symbol)
+        if ai:
+            r['ai'] = ai
         r['ai_state'] = self._ai.get(symbol)
         return r
 
@@ -311,6 +314,13 @@ class Fundamentals:
 
     def _ai_file(self, symbol):
         return self._path('ai', f'{symbol}.json')
+
+    def _ai_text(self, symbol):
+        """The saved write-up, or None: not written yet, or being written at this moment."""
+        try:
+            return json.loads(self._ai_file(symbol).read_text('utf-8'))
+        except (OSError, ValueError):
+            return None
 
     def start_ai(self, symbol, client=None):
         symbol = clean(symbol)

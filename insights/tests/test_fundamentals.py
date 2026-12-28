@@ -280,6 +280,8 @@ class ServiceTests(unittest.TestCase):
         r = self.fa.report('ACME')
         self.assertEqual(r['ai_state']['state'], 'DONE')
         self.assertIn('India grew', r['ai']['text'])
+        self.fa._ai_file('ACME').write_text('', 'utf-8')              # read while the next one is being written
+        self.assertNotIn('ai', self.fa.report('ACME'))
 
 
 class ScorecardTests(unittest.TestCase):

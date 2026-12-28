@@ -18,6 +18,7 @@ from datetime import datetime, time as dtime, timedelta
 from pathlib import Path
 
 from insights.config import IST, is_market_session
+from insights.smart_money import actions
 from insights.smart_money.splits import change_today, split_today
 
 CHECK = dtime(11, 15)
@@ -50,8 +51,9 @@ def usual_fraction(now):
     return a+(FRACTION[hi]-a)*(m-lo)/(hi-lo)
 
 
-def judge(rows, quotes, now):
-    """The live reading of every watched share, and which meet the BUY or SELL rule now."""
+def judge(rows, quotes, now, notices=None):
+    """The live reading of every watched share, and which meet the BUY or SELL rule now. `notices`: the splits and bonuses that
+    take effect today (actions.today)."""
     frac = usual_fraction(now)
     seen = []
     for side, group in (('BUY', 'strong'), ('SELL', 'weak')):
@@ -60,7 +62,7 @@ def judge(rows, quotes, now):
             if not q:
                 continue
             vwap = q.get('average_price')
-            ratio = split_today(r.get('close'), q)     # A split today: the usual volume is still on the old scale.
+            ratio = split_today(r.get('close'), q, (notices or {}).get(r['symbol']))     # A split today: the usual volume is still on the old scale.
             vol20 = (r.get('volume20') or 0)/ratio
             pace = q['volume']/(vol20*frac) if frac and vol20 else None
             seen.append(dict(symbol=r['symbol'], id=r.get('id'), side=side, rs=r.get('rs'), stage=r.get('stage'), price=q['last_price'],
@@ -198,7 +200,7 @@ class SmartMoney:
         self.update_live(watch, quotes, now)
 
     def update_live(self, watch, quotes, now):
-        rows, market = judge(watch, quotes, now)
+        rows, market = judge(watch, quotes, now, actions.today(self.home, self.daily().get('asof') or now.date(), now.date()))
         path = self.home/f'intraday_{now.date()}.json'
         state = self._live if self._live.get('day') == str(now.date()) else self._load_day(path, now)
         signals = state.get('signals', [])
