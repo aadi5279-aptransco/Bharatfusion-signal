@@ -225,6 +225,45 @@ class MatchTests(unittest.TestCase):
         m = match(self.items(), rows, self.scale(), self.reading['candles']['pitch_px'])
         self.assertEqual((m['status'], m['offset']), ('MATCHED', 3))
 
+    def test_picture_ahead_of_the_app(self):
+        # Seen live on Dhan, 29 Dec 2026: the chart showed the 14:20 candle forming while the app's candles ended at 14:15.
+        for newer in (1, 2):
+            rows = app_rows(self.candles)[:-newer]
+            m = match(self.items(), rows, self.scale(), self.reading['candles']['pitch_px'])
+            self.assertEqual((m['status'], m['offset']), ('MATCHED', -newer), m['reason'])
+            self.assertEqual(m['slots'][-1]['t'], rows[-1]['t'])          # the candle the app does not have gets no time
+
+    def zoomed_out(self, n=225, step=3.493, reported=3.5):
+        """A zoomed-out chart as the reader gives it: spacing a little off, and every fifth candle glued to its neighbour,
+        so that one of its ends is wrong."""
+        rows = app_rows(random_candles(n, seed=31))
+        scale = Map('linear', max(r['h'] for r in rows)+50, -(max(r['h'] for r in rows)-min(r['l'] for r in rows)+100)/600)
+        items = []
+        for i, r in enumerate(rows):
+            y = {k: scale.y(v) for k, v in (('h', r['h']), ('l', r['l']), ('top', max(r['o'], r['c'])), ('bottom', min(r['o'], r['c'])))}
+            if i % 5 == 0 or i % 25 in (6, 7):
+                y['l' if i % 2 else 'h'] += 20 if i % 2 else -20
+            items.append(dict(i=i, x=20+step*i, y=y, dir='up' if r['c'] >= r['o'] else 'down'))
+        return rows, scale, items, reported
+
+    def test_zoomed_out_chart_keeps_its_times_far_back(self):
+        rows, scale, items, pitch = self.zoomed_out()
+        m = match(items, rows, scale, pitch)
+        self.assertEqual((m['status'], m['offset']), ('MATCHED', 0), m['reason'])
+        self.assertGreater(len(m['slots']), 0.9*len(items))
+        for s in m['slots']:
+            self.assertEqual(s['t'], rows[s['i']]['t'])
+
+    def test_other_data_further_back_gets_no_times(self):
+        rows, scale, items, pitch = self.zoomed_out()
+        for name, app in (('a bar missing', rows[:100]+rows[101:]),
+                          ('other prices', [dict(r, **{k: r[k]+40*abs(scale.b) for k in 'ohlc'}) for r in rows[:100]]+rows[100:])):
+            with self.subTest(name):
+                m = match(items, app, scale, pitch)
+                self.assertEqual(m['status'], 'MATCHED', m['reason'])
+                wrong = [s for s in m['slots'] if s['t'] != rows[s['i']]['t'] or s["i"] < 100]
+                self.assertLessEqual(len(wrong), 3, 'candles of the other data were given times')
+
     def test_one_bad_candle_does_not_spoil_the_match(self):
         # Fixed 21 Dec 2026, seen live on TradingView: one candle cut at the picture's edge missed by 288 px and tilted the
         # fit for the other 157, which then all missed by 3.4 px, so no candle got its time.

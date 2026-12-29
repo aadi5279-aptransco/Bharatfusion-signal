@@ -342,6 +342,27 @@ class PriceTagAmongIndicatorTagsTests(unittest.TestCase):
         self.assertAlmostEqual(got['layout']['price_pane'][3], truth['pane_h'], delta=2)
         self.assertAlmostEqual(got['current_price']['value'], round(truth['candles'][-1]['c'], 2), delta=0.011)
 
+    def test_border_through_the_label_of_the_pane_below(self):
+        """Seen live on Dhan's NIFTY chart, 29 Dec 2026: the border cut the lower pane's top label (150.00) in half, was
+        skipped as a grid line, and the Squeeze Momentum bars were read as candles. A grid line there is still no border."""
+        import chartgen
+        from PIL import ImageDraw
+        data, truth = render(random_candles(120, seed=11), width=1000, height=560, sub_pane=True, ema_n=None)
+        for name, colour, border in (('border', None, truth['pane_h']), ('grid line', chartgen.THEMES['light']['grid'], None)):
+            with self.subTest(name):
+                img = Image.open(io.BytesIO(data)).convert('RGB')
+                d, fnt = ImageDraw.Draw(img), chartgen.font(12)
+                if colour:
+                    d.line([(0, truth['pane_h']), (truth['plot_w'] - 1, truth['pane_h'])], fill=colour)
+                d.text((truth['plot_w'] + 8, truth['pane_h'] + 2), '150.00', fill=(19, 23, 34), font=fnt, anchor='lm')
+                out = io.BytesIO()
+                img.save(out, 'PNG')
+                pane = read_picture(out.getvalue())['layout']['price_pane']
+                if border is None:
+                    self.assertGreater(pane[3], truth['pane_h'] + 20)
+                else:
+                    self.assertAlmostEqual(pane[3], border, delta=2)
+
     def test_an_indicator_tag_is_never_the_price(self):
         for kwargs in (dict(price_tag=False), dict(price_tag=False, lower_tag=False)):
             got, close = self.dhan_like(**kwargs)

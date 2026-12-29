@@ -223,6 +223,15 @@ one's structure, nearest resistance and support (judged against the same current
 lines and key Fibonacci levels are drawn on this chart: a higher timeframe's line is placed at the fraction of its own
 candle that each of this chart's candles falls in, so a 1-hour line keeps its true slope on a 5-minute chart.
 
+## Is Chrome running the new version? (0.10.2)
+
+Chrome goes on running the old extension after an update until Reload is pressed on it. The popup now compares the two
+versions and, when they differ, says so and has a **Reload the extension** button. Each picture's record keeps the version
+of the extension that sent it (`extension_version`).
+
+A broker's chart can be a candle or two ahead of the app's candles, and its candle spacing is rarely a whole number of
+pixels: both are allowed for when the picture's candles are matched to the app's (`engine/coords.py`).
+
 ## Reading only what can be seen (0.10.1)
 
 A box over the chart pauses the pictures ("Chart covered"), also when it opens inside the chart's own frame, as Dhan's

@@ -555,6 +555,7 @@ def analyse_meta(meta):
                   'confidence': chart.get('confidence')},
         'pointer_over_chart': pointer,
         'data_delay': delay,
+        'extension_version': clean(meta.get('extension_version'), 20) or None,   # Chrome keeps an old one until Reload
         'chart_key': chart_key,
         'fields': fields,
     }

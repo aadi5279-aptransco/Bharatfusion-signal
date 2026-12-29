@@ -23,6 +23,7 @@ MIN_PAIRS = 10        # candles that must line up
 CLEAR_PX = 0.75       # the next best place must miss by this much more (or by 1.8x)
 SCALE_SLACK = 0.05    # a matched scale may differ from the OCR scale by 5%
 WINDOW = 60           # the newest candles that fix the match; older ones get times only while they keep lining up
+AHEAD = 2                     # candles the chart may be newer than the app's last one
 
 APP_TIMEFRAMES = {'1m': '1m', '3m': '3m', '5m': '5m', '15m': '15m', '30m': '30m', '1h': '1h', '4h': '4h', '1D': '1D',
                   '1W': '1W', '1Mo': '1Mo'}
@@ -103,9 +104,24 @@ def app_timeframe(timeframe):
 
 # ------------------------------------------------------------------------------------------------ matching
 def _slots(items, pitch):
-    """Slot of each picture candle counted back from the right-most (0)."""
-    ref = items[-1]['x']
-    return [int(round((ref-c['x'])/pitch)) for c in items]
+    """Slot of each picture candle counted back from the right-most (0). The pitch is known to a hundredth of a pixel or so;
+    on a zoomed-out chart that adds up to a whole candle after a day (3.50 for 3.493 px, seen live on 29 Dec 2026). So the
+    spacing is fitted again on the candles already placed, a little further back each time."""
+    back = items[-1]['x']-np.array([c['x'] for c in items], float)
+    step, first, reach = float(pitch), 0., 24.
+    last = float(back.max())/pitch
+    while reach < 1.5*last:
+        near = back <= reach*step
+        k = np.round((back[near]-first)/step)
+        if near.sum() >= 12 and np.ptp(k) >= 10:
+            b, a = np.polyfit(k, back[near], 1)
+            fit = np.abs(back[near]-(a+b*k)) <= .35*step               # two candles read as one stand between slots
+            if fit.sum() >= 12 and np.ptp(k[fit]) >= 10:
+                b, a = np.polyfit(k[fit], back[near][fit], 1)
+            if abs(b/pitch-1) <= .02 and abs(a) <= .5*pitch:
+                step, first = float(b), float(a)
+        reach *= 1.4
+    return [int(round((v-first)/step)) for v in back]
 
 
 def match(items, app, scale=None, pitch=None, *, use_body=False, max_px=MAX_PX, min_pairs=MIN_PAIRS):
@@ -137,10 +153,14 @@ def match(items, app, scale=None, pitch=None, *, use_body=False, max_px=MAX_PX, 
     use = (k > 0) & (k <= max(WINDOW, min_pairs+1))
     N = len(app)
     tried = []
-    for d in range(0, N-min_pairs):
+    # The chart can be ahead of the app: a broker draws the candle that is forming at once, Dhan's candles can still end one
+    # or two before it (seen live on 29 Dec 2026, nothing matched then). d < 0 are those places.
+    for d in range(-AHEAD, N-min_pairs):
         j = N-1-d-k
-        ok = use & (j >= 0)
+        ok = use & (j >= 0) & (j < N)
         if ok.sum() < min_pairs:
+            if d < 0:
+                continue
             break
         Y = np.concatenate([y_hi[ok], y_lo[ok]])
         P = np.concatenate([p_hi[j[ok]], p_lo[j[ok]]])
@@ -172,7 +192,10 @@ def match(items, app, scale=None, pitch=None, *, use_body=False, max_px=MAX_PX, 
         return dict(out, status='NOT MATCHED', reason=f'Two places fit almost equally ({miss:.2f} and {nxt:.2f} px): not sure which '
                                                       'candle is which, so no times are given.')
     m = Map(kind, -A/B, 1/B)                          # price = (y - A)/B
-    # Going back from the newest, candles keep their times while they still line up; three misses in a row end it.
+    # Going back from the newest, candles keep their times while they still line up. On a zoomed-out chart an indicator's
+    # line glues neighbours together: one end is then wrong and the other exact, so an exact end counts. Three misses in a
+    # row, or three among eight, end it: where the chart's data is another one, or a bar off, about every third misses.
+    limit, exact = max(3*max_px, 4.0), max(max_px, 3*miss)
     resid = {}
     for c, s in zip(items, slots):
         j = N-1-d-s
@@ -180,17 +203,16 @@ def match(items, app, scale=None, pitch=None, *, use_body=False, max_px=MAX_PX, 
             a = app[j]
             yh, yl = (c['y']['top'], c['y']['bottom']) if use_body else (c['y']['h'], c['y']['l'])
             ph, pl = (max(a['o'], a['c']), min(a['o'], a['c'])) if use_body else (a['h'], a['l'])
-            r = max(abs(yh-(A+B*f(ph))), abs(yl-(A+B*f(pl))))
-            resid[s] = min(resid.get(s, r), r)        # two pieces in one slot: the one that fits
-    limit, cutoff, good, streak = max(3*max_px, 4.0), None, 0, 0
+            ends = abs(yh-(A+B*f(ph))), abs(yl-(A+B*f(pl)))
+            hit = max(ends) <= limit or min(ends) <= exact
+            resid[s] = resid.get(s, False) or hit     # two pieces in one slot: the one that fits
+    cutoff, seen = None, []
     for s in sorted(resid):
-        if resid[s] <= limit:
-            good, streak = s, 0
-        else:
-            streak += 1
-            if streak >= 3:
-                cutoff = good
-                break
+        seen.append((s, resid[s]))
+        missed = [q for q, hit in seen[-8:] if not hit]
+        if len(missed) >= 3:
+            cutoff = max([q for q, hit in seen if hit and q < missed[0]], default=0)
+            break
     rows = []
     for c, s in zip(items, slots):
         j = N-1-d-s
@@ -199,8 +221,8 @@ def match(items, app, scale=None, pitch=None, *, use_body=False, max_px=MAX_PX, 
             rows.append(dict(i=c.get('i'), x=c['x'], t=a['t'], o=a['o'], h=a['h'], l=a['l'], c=a['c']))
     reason = f'{n} candles line up within {miss:.2f} px' + (f' (next best place {nxt:.2f} px)' if nxt is not None else '')
     if cutoff is not None:
-        reason += (f'; {sum(1 for s in resid if s > cutoff)} older candles do not line up with the app\'s (the chart\'s data '
-                   f'and Dhan\'s differ there), so they get no times')
+        reason += (f'; {sum(1 for s in resid if s > cutoff)} older candles do not line up clearly with the '
+                   'app\'s, so they get no times')
     return dict(out, status='MATCHED', map=m.as_dict(), slots=rows, timed_back=cutoff, reason=reason)
 
 

@@ -57,6 +57,11 @@ async function render() {
   eng.className = `row between ${st.engine.ok ? 'ok' : 'bad'}`;
   $('engineText').textContent = st.engine.ok ? `Engine on (version ${st.engine.version})` : 'Engine off';
   engineOn = !!st.engine.ok;
+  // Chrome keeps running the old extension until it is reloaded, while this popup already shows the engine's new version.
+  const own = chrome.runtime.getManifest().version;
+  const differs = engineOn && !!st.engine.version && st.engine.version !== own;
+  $('oldVersion').classList.toggle('hidden', !differs);
+  if (differs) $('oldText').textContent = `Chrome is running extension ${own}, but the engine is ${st.engine.version}. Reload the extension, then press F5 on the chart page and Start monitoring again.`;
   const eb = $('btnEngine');
   eb.classList.remove('hidden');
   eb.textContent = engineOn ? 'Engine Off' : 'Engine On';
@@ -335,6 +340,7 @@ async function main() {
     $('engineText').textContent = engineOn ? 'Turning the engine off…' : 'Starting the engine…';
     return send(engineOn ? 'popup:engine-off' : 'popup:engine-on');
   }));
+  $('btnReload').addEventListener('click', () => chrome.runtime.reload());
   $('btnHighlight').addEventListener('click', () => act(() => send('popup:to-content', { action: 'cr:highlight' })));
   $('btnClear').addEventListener('click', () => act(() => send('popup:to-content', { action: 'cr:clear-region' })));
   $('btnRead').addEventListener('click', () => act(() => send('popup:read-page')));

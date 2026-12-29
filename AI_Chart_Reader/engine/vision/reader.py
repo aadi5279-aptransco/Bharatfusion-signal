@@ -102,13 +102,29 @@ def _ink_centre(rgb, t, axis_bg):
     return y0 + float((ink * (np.arange(len(ink)) + 0.5)).sum() / ink.sum())
 
 
-def _separators(rgb, bg, x0, x1, y0, y1, avoid):
-    """Rows that are a solid line across the whole plot (pane borders), away from price-label heights."""
+def _line_colour(rgb, y, x0, x1, bg):
+    """The colour of the line drawn along a row, or None."""
+    row = rgb[int(y), x0:x1] if 0 <= int(y) < rgb.shape[0] else rgb[:0, 0]
+    row = row[dist_to(row[None], bg)[0] > 5] if len(row) else row
+    if len(row) < 20:
+        return None
+    vals, counts = np.unique(row, axis=0, return_counts=True)
+    return vals[counts.argmax()].astype(float)
+
+
+def _separators(rgb, bg, x0, x1, y0, y1, avoid, unsure=(), grid=None):
+    """Rows that are a solid line across the whole plot (pane borders), away from price-label heights. unsure: heights of
+    labels that are not on the price scale; a line there is a border when it is not drawn in the grid's colour (the border
+    can cut the top label of the pane below in half: Dhan's chart, seen live on 29 Dec 2026)."""
     out = []
     for r in range(y0, y1):
         row = rgb[r, x0:x1]
         diff = dist_to(row[None], bg)[0] > 12
         if diff.mean() >= 0.92 and row[diff].std(axis=0).max() < 20 and all(abs(r + 0.5 - a) > 3 for a in avoid):
+            if any(abs(r + 0.5 - a) <= 3 for a in unsure):
+                own = _line_colour(rgb, r, x0, x1, bg)
+                if grid is None or own is None or np.linalg.norm(own - grid) <= 10:
+                    continue
             out.append(r)
     return out
 
@@ -233,7 +249,10 @@ def read_picture(data, parsed=None, meta=None):
         # Where labels are, or would be (a tag can hide one). A label that is not on the price scale counts where its text
         # stands: the top label of a pane below can snap to the pane's border, which must still be found (Dhan, 29 Dec 2026).
         on_scale = {id(t) for t in inliers}
-        ticks = [t['y'] if id(t) in on_scale else t['ink_y'] for t in labels]
+        ticks = [t['y'] for t in inliers]
+        unsure = [t['ink_y'] for t in labels if id(t) not in on_scale]
+        lines_at = [c for c in (_line_colour(rgb, t['y'], px0, px1, plot_bg) for t in inliers if t['y'] != t['ink_y']) if c is not None]
+        grid_colour = np.median(lines_at, axis=0) if len(lines_at) >= 3 else None
         vals = sorted(t['value'] for t in inliers)
         step = min((b - a for a, b in zip(vals, vals[1:]) if b > a), default=None)
         if step and scale.kind == 'linear':
@@ -242,7 +261,7 @@ def read_picture(data, parsed=None, meta=None):
                     y = scale.y(v)
                     if 0 <= y <= py1:
                         ticks.append(y)
-        seps = _separators(rgb, plot_bg, px0, px1, 0, py1, ticks)
+        seps = _separators(rgb, plot_bg, px0, px1, 0, py1, ticks, unsure, grid_colour)
         below = [r for r in seps if r > max(ys)]
         above = [r for r in seps if r < min(ys)]
         pt, pb = (above[-1] + 1 if above else 0), (below[0] if below else py1)

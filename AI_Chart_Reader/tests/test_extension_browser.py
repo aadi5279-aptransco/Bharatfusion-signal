@@ -88,7 +88,7 @@ def free_port():
 class Browser:
     """One browser with the extension loaded, plus a local engine on a free port."""
 
-    def __init__(self, grant_all_sites=True, off_switch=False, env=None, link=None):
+    def __init__(self, grant_all_sites=True, off_switch=False, env=None, link=None, version=None):
         from playwright.sync_api import sync_playwright
         import uvicorn
         from engine.app import create_app
@@ -100,7 +100,9 @@ class Browser:
         if grant_all_sites:   # stands in for the user pressing "Allow capture without a click" in Settings
             m = json.loads((ext / 'manifest.json').read_text(encoding='utf-8'))
             m['host_permissions'] = m['host_permissions'] + ['<all_urls>']
+            m['version'] = version or m['version']
             (ext / 'manifest.json').write_text(json.dumps(m), encoding='utf-8')
+        self.ext = ext
         self.port = free_port()
         self.app = create_app(tmp / 'data', on_exit=(lambda: setattr(self.server, 'should_exit', True)) if off_switch else None,
                               link=link)
@@ -209,6 +211,7 @@ class ExtensionInBrowserTests(unittest.TestCase):
     def test_tradingview_chart_is_found_cropped_and_read(self):
         pop, frame = self.start('https://in.tradingview.com/chart/abc/')
         try:
+            self.assertFalse(pop.is_visible('#oldVersion'), 'same version, but the popup says the extension is old')
             dpr = self.b.page.evaluate('devicePixelRatio')
             self.assertEqual((frame['width'], frame['height']), (round(900 * dpr), round(500 * dpr)))
             w, h, rows = self.picture(frame['id'])
@@ -487,6 +490,35 @@ class ChartCoveredAndDelayedTests(unittest.TestCase):
             pop.wait_for_timeout(500)
         self.assertIn('15 minutes behind the market', pop.inner_text('#checks'))
         pop.close()
+
+
+@unittest.skipUnless(os.getenv('CHART_READER_BROWSER_TEST') == '1', 'browser run: use RUN_FULL_TEST.bat')
+class OldExtensionTests(unittest.TestCase):
+    """Seen live on 29 Dec 2026: the files were updated and the popup showed the engine's new version, but Chrome went on
+    running the old extension, because Reload had not been pressed on it."""
+
+    def test_popup_says_the_extension_is_old_and_reloads_it(self):
+        from engine import config
+        if not find_browser():
+            raise unittest.SkipTest('No browser.')
+        b = Browser(version='0.10.0')
+        try:
+            b.open('https://in.tradingview.com/chart/abc/')
+            pop = b.popup()
+            pop.wait_for_selector('#oldVersion:not(.hidden)', timeout=8000)
+            said = pop.inner_text('#oldText')
+            self.assertIn('0.10.0', said)
+            self.assertIn(config.VERSION, said)
+            self.assertTrue(b.message(pop, {'type': 'popup:start', 'tabId': b.tab})['ok'])
+            frame = b.wait_frames(1)[0]
+            self.assertEqual(b.store.frame(frame['id'])['parsed']['extension_version'], '0.10.0')
+            m = json.loads((b.ext / 'manifest.json').read_text(encoding='utf-8'))        # what the update puts on disk
+            (b.ext / 'manifest.json').write_text(json.dumps({**m, 'version': config.VERSION}), encoding='utf-8')
+            with b.ctx.expect_event('serviceworker', timeout=20000) as again:
+                pop.click('#btnReload')
+            self.assertEqual(again.value.evaluate('chrome.runtime.getManifest().version'), config.VERSION)
+        finally:
+            b.close()
 
 
 @unittest.skipUnless(os.getenv('CHART_READER_BROWSER_TEST') == '1', 'browser run: use RUN_FULL_TEST.bat')
