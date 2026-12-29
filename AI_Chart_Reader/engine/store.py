@@ -247,6 +247,14 @@ class Store:
             row = db.execute('SELECT body FROM readings WHERE frame_id=?', (int(frame_id),)).fetchone()
         return json.loads(row['body']) if row else None
 
+    def same_picture(self, frame_id, limit=8):
+        """Other frames of the chart with exactly this picture, newest first. An unchanged chart is not read again, so its
+        reading stays under the first frame's number."""
+        with self._db() as db:
+            rows = db.execute('SELECT b.id FROM frames a JOIN frames b ON b.chart_key=a.chart_key AND b.sha256=a.sha256 AND b.id<>a.id '
+                              'WHERE a.id=? ORDER BY b.id DESC LIMIT ?', (int(frame_id or 0), int(limit))).fetchall()
+        return [r['id'] for r in rows]
+
     def latest_reading(self, chart_key):
         with self._db() as db:
             row = db.execute('SELECT body FROM readings WHERE chart_key=? ORDER BY frame_id DESC LIMIT 1',

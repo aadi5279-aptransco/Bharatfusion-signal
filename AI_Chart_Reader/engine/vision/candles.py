@@ -151,22 +151,21 @@ def _on_grid(candles, pitch, body_w):
     The spacing is rarely a whole number of pixels (12.15 px on a TradingView 1-hour chart, 6.1 px on a 5-minute one), so
     measuring every candle from one end with a rounded spacing drifts off the grid within a few dozen candles, and one
     stray piece at that end (a marker, a label, a sliver of a volume bar) shifts the whole grid: both threw out most of
-    the real candles. Here every spacing within 0.6 px of the measured one and every piece's position are tried, the
-    pair that the most candle bodies agree on wins, and the spacing and position are then fitted to all of them."""
+    the real candles. Here the spacings within 0.6 px of the measured one are tried as a rhythm: each candle votes with its
+    place inside the spacing, and votes that point the same way add up. The steps are fine enough that the last of
+    hundreds of candles is still in time: with steps of 0.02 px, 349 candles at 4.23 px were taken for 3.44 px (Dhan's
+    chart, seen live on 29 Dec 2026). The spacing and position are then fitted to all the candles on the grid."""
     cx = np.array([c['cx'] for c in candles], float)
     wt = np.minimum(np.array([c['w'] for c in candles], float), float(max(1, body_w)))
     tol = max(1.5, 0.3 * pitch)
-    tight = max(1.0, 0.2 * pitch)
-    best = (-1.0, pitch, cx[-1])
-    for p in sorted(np.arange(max(1.5, pitch - 0.6), pitch + 0.601, 0.02), key=lambda v: abs(v - pitch)):
-        ph = np.mod(cx, p)
-        d = np.abs(ph[:, None] - ph[None, :])
-        d = np.minimum(d, p - d)
-        score = ((d <= tight) * wt[None, :]).sum(axis=1)
-        i = int(score.argmax())
-        if score[i] > best[0] + 1e-9:
-            best = (float(score[i]), float(p), float(cx[i]))
-    _, p, ref = best
+    lo, hi = max(1.5, pitch - 0.6), pitch + 0.6
+    step = min(0.02, max(0.0002, 0.1 * lo * lo / max(1.0, float(np.ptp(cx)))))
+    tries = np.append(np.arange(lo, hi + step / 2, step), pitch)
+    turn = np.concatenate([np.exp(2j * np.pi * cx[None, :] / part[:, None]) @ wt
+                           for part in np.array_split(tries, 1 + len(tries) // 500)])
+    best = int((np.abs(turn) * (1 - 0.02 * np.abs(tries - pitch) / 0.6)).argmax())     # equally good: the nearer one
+    p = float(tries[best])
+    ref = float(np.angle(turn[best]) / (2 * np.pi) * p)
     k = np.round((cx - ref) / p)
     on = np.abs(cx - ref - k * p) <= tol
     if on.sum() >= 3 and np.ptp(k[on]) > 0:           # fit the spacing and the grid's position to every candle on it
@@ -207,10 +206,16 @@ def find_candles(rgb, scale, *, y_offset=0, x_offset=0, ok=None):
     pitch = _pitch(centres)
     widths = sorted(c['x1'] - c['x0'] + 1 for c in raw)
     body_w = widths[len(widths) // 2]
+    # The true spacing first (3.5 px, not the 4 px between most neighbours): two touching candles are 6 px wide there, and
+    # with the rounded spacing they passed for one piece that stands off the grid.
+    singles = [{'cx': x, 'w': c['x1'] - c['x0'] + 1} for x, c in zip(centres, raw) if pitch and c['x1'] - c['x0'] + 1 <= 1.6 * pitch]
+    exact = _on_grid(singles, pitch, body_w)[1] if len(singles) >= 5 else None
+    pitch = exact or pitch
+    one = min(body_w, max(1, int(pitch))) if pitch else body_w          # n touching candles: n-1 spacings and one body wide
     candles = []
     for c in raw:                                     # touching candles of one colour (zoomed far out): split evenly
         w = c['x1'] - c['x0'] + 1
-        parts = int(round(w / pitch)) if pitch and w > 1.6 * pitch else 1
+        parts = 1 + int(round((w - one) / pitch)) if pitch and w >= pitch + one - 1 else 1
         for k in range(max(1, parts)):
             x0 = c['x0'] + int(round(k * w / parts)) if parts > 1 else c['x0']
             x1 = c['x0'] + int(round((k + 1) * w / parts)) - 1 if parts > 1 else c['x1']
@@ -235,7 +240,7 @@ def find_candles(rgb, scale, *, y_offset=0, x_offset=0, ok=None):
     if body_w >= 4:      # a 1-2 px sliver beside 5 px bodies is the edge of a price or volume tag, legend text or a candle
         keep = [c for c in candles if c['w'] >= 0.5 * body_w or c['hidden']]       # cut by the picture's edge, not a candle
         slivers, candles = len(candles) - len(keep), keep
-    pitch = _pitch([c['cx'] for c in candles]) or pitch
+    pitch = exact or _pitch([c['cx'] for c in candles]) or pitch
     dropped = 0
     if pitch and len(candles) >= 5:                   # candles sit on an even grid; pieces off the grid are not candles
         candles, pitch, dropped = _on_grid(candles, pitch, body_w)

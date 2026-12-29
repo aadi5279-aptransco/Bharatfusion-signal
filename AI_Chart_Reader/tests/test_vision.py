@@ -264,6 +264,32 @@ class CandleGridTests(unittest.TestCase):
         self.assertEqual((len(kept), dropped), (60, 1))
         self.assertAlmostEqual(pitch, 12.15, delta=0.01)
 
+    def test_grid_fit_over_hundreds_of_candles(self):
+        """Seen live on Dhan, 29 Dec 2026: 349 candles 4.227 px apart were measured as 3.44 px, so none got its time."""
+        from engine.vision.candles import _on_grid
+        for true in (3.493, 4.23, 4.379, 6.13):
+            for start in (0.0, 2.2):
+                pieces = [{'cx': float(round(start + true * k)), 'w': 3} for k in range(int(1470 / true))]
+                kept, pitch, dropped = _on_grid(pieces, 4.0 if true < 5 else 6.0, 3)
+                self.assertAlmostEqual(pitch, true, delta=0.005)
+                self.assertEqual(dropped, 0)
+
+    def test_touching_candles_are_counted_one_by_one(self):
+        """At 3.5 px neighbours of one colour touch: 6 px wide, taken for one piece off the grid (69 of 308 on Dhan's chart)."""
+        import numpy as np
+        from engine.vision.candles import find_candles
+        from engine.coords import Map
+        rng, n, up, down = np.random.default_rng(5), 380, (8, 153, 129), (242, 54, 69)
+        img = np.full((400, 1400, 3), 255, np.uint8)
+        y = 200 + np.cumsum(rng.integers(-6, 7, n)).clip(-150, 150)
+        for k in range(n):
+            x, h = round(20 + 3.493 * k), int(rng.integers(8, 24))
+            img[y[k]:y[k] + h, x:x + 3] = up if k % 5 in (0, 3) else down        # one touching pair in five
+        got = find_candles(img, Map('linear', 1000.0, -0.5))[0]
+        self.assertAlmostEqual(got['pitch_px'], 3.49, delta=0.01)
+        self.assertGreaterEqual(got['count'], n - 6)
+        self.assertLessEqual(got['count'], n)
+
 
 class PriceTagAmongIndicatorTagsTests(unittest.TestCase):
     """Seen live on Angel One, 21 Dec 2026: six tags on the price scale (Ichimoku, EMA, OI profile and the price). The

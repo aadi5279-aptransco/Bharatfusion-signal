@@ -113,10 +113,11 @@ async function overlayFor(info, thumb, region, s) {
   let p;
   try { p = await engine(`/api/overlay?chart_key=${encodeURIComponent(key)}`, { timeout: 3000 }); } catch { return null; }
   if (!p || p.status !== 'READY') return { stale: true, why: p?.reason || 'No drawings yet.' };
-  const saved = info.frameThumbs?.[String(p.frame_id)];
-  const f = fresh(saved ? fromBase64(saved) : null, thumb, s);
+  // An unchanged chart is not read again: its reading keeps the first picture's number, and same_frames names the others.
+  const id = [p.frame_id, ...(p.same_frames || [])].sort((a, b) => b - a).find(i => info.frameThumbs?.[String(i)]);
+  const f = fresh(id ? fromBase64(info.frameThumbs[String(id)]) : null, thumb, s);
   if (!f.fresh) return { stale: true, why: f.why, frameId: p.frame_id };
-  return toPage(p, region);
+  return { ...toPage(p, region), frameId: id };
 }
 
 // After a picture is sent its reading takes a few seconds: ask again until it is there, then hand it to the page.

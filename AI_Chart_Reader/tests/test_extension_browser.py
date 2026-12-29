@@ -690,8 +690,10 @@ class DrawingsOnTheChartTests(unittest.TestCase):
         """Pixels of the chart area on screen that differ from the picture the engine received (the drawings)."""
         r = self.region()
         shot = read_png(self.b.page.screenshot(clip={'x': r['x'], 'y': r['y'], 'width': r['w'], 'height': r['h']}))
-        data, _ = self.b.store.image(frame_id)
-        pic = read_png(data)
+        kept = self.__dict__.setdefault('pictures', {})          # a repeat of the same picture is not kept for long
+        if frame_id not in kept:
+            kept[frame_id] = read_png(self.b.store.image(frame_id)[0])
+        pic = kept[frame_id]
         w, h = min(shot[0], pic[0]), min(shot[1], pic[1])
         n = 0
         for y in range(margin, h - margin, 2):                       # the dashed outline sits on the border: left out
@@ -710,13 +712,83 @@ class DrawingsOnTheChartTests(unittest.TestCase):
             time.sleep(0.5)
         return self.differs(frame_id)
 
-    def test_drawings_on_the_chart(self):
+    def test_drawings_come_back_after_stop_and_start_on_an_unchanged_chart(self):
+        """Found on 29 Dec 2026: with the market closed the same picture is not read again, and its reading was no longer
+        recognised after Stop and Start, so no drawings appeared until the chart moved."""
         b = self.b
         b.open(self.URL)
         pop = b.popup()
+        try:
+            for go in ('first start', 'after stop and start'):
+                before = len(b.frames())
+                end = time.time() + 10
+                while time.time() < end and pop.inner_text('#btnToggle') != 'Start monitoring':
+                    pop.wait_for_timeout(200)
+                pop.click('#btnToggle')
+                frame = b.wait_frames(before + 1)[0]
+                self.assertTrue(b.app.state.worker.wait_idle(60))
+                self.assertGreater(self.wait_drawn(frame['id'], 15), 300, f'no drawings: {go}')
+                b.message(pop, {'type': 'popup:stop', 'tabId': b.tab})
+        finally:
+            pop.close()
+
+    def test_leftover_drawings_never_get_into_a_picture(self):
+        """Seen live on Dhan, 29 Dec 2026: after Reload the old copy's drawings stayed on the open page, got into every new
+        picture and were read as the chart: a wrong price and no matched candles."""
+        b = self.b
+        b.open(self.URL)
+        pop, before = b.popup(), len(b.frames())
         pop.click('#btnToggle')
-        frames = b.wait_frames(1)
-        self.assertTrue(frames, 'no picture reached the engine')
+        clean = b.store.frame(b.wait_frames(before + 1)[0]['id'])['sha256']
+        try:
+            b.page.evaluate("""() => {
+                const d = document.createElement('div');
+                d.setAttribute('data-ai-chart-reader', 'overlay');            // what an old copy leaves in the page
+                Object.assign(d.style, {position: 'fixed', left: '20%', top: '30%', width: '40%', height: '30px', background: '#f00', zIndex: 2147483646, pointerEvents: 'none'});
+                document.documentElement.append(d);
+            }""")
+            count = len(b.frames())
+            b.message(pop, {'type': 'popup:capture', 'tabId': b.tab})
+            again = b.wait_frames(count + 1)[0]
+            self.assertEqual(b.store.frame(again['id'])['sha256'], clean, 'leftover drawings got into a picture')
+        finally:
+            b.message(pop, {'type': 'popup:stop', 'tabId': b.tab})
+            pop.close()
+
+    def test_reload_takes_the_drawings_away_and_needs_no_f5(self):
+        b = self.b
+        b.open(self.URL)
+        pop = b.popup()
+        before = len(b.frames())
+        pop.click('#btnToggle')
+        first = b.wait_frames(before + 1)[0]
+        self.assertTrue(b.app.state.worker.wait_idle(60))
+        self.assertGreater(self.wait_drawn(first['id']), 300, 'no drawings appeared over the chart')
+        with b.ctx.expect_event('serviceworker', timeout=20000) as again:
+            pop.evaluate('() => { setTimeout(() => chrome.runtime.reload(), 50); }')
+        b.sw = again.value
+        end = time.time() + 10
+        while time.time() < end and self.differs(first['id']) > 60:
+            time.sleep(0.5)
+        self.assertLess(self.differs(first['id']), 60, 'the old copy left its drawings on the chart')
+        pop = b.popup()                                              # same page, no F5
+        try:
+            count = len(b.frames())
+            pop.click('#btnToggle')
+            new = b.wait_frames(count + 1)
+            self.assertGreater(len(new), count, 'no picture after Reload without F5')
+            self.assertEqual(b.store.frame(new[0]['id'])['sha256'], b.store.frame(first['id'])['sha256'])
+        finally:
+            b.message(pop, {'type': 'popup:stop', 'tabId': b.tab})
+            pop.close()
+
+    def test_drawings_on_the_chart(self):
+        b = self.b
+        b.open(self.URL)
+        pop, before = b.popup(), len(b.frames())
+        pop.click('#btnToggle')
+        frames = b.wait_frames(before + 1)
+        self.assertGreater(len(frames), before, 'no picture reached the engine')
         self.assertTrue(b.app.state.worker.wait_idle(60))
         first = frames[0]
         r = b.store.latest_reading(first['chart_key'])

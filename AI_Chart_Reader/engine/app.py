@@ -178,7 +178,7 @@ def create_app(root=None, *, store=None, local_clients=LOCAL_CLIENTS, exit_token
         if not got:
             return {'ok': True, 'status': 'NOTHING TO DRAW', 'reason': 'No reading for this chart yet.', 'shapes': [], 'counts': {}}
         from . import overlay as OV
-        return OV.payload(got)
+        return dict(OV.payload(got), same_frames=app.state.store.same_picture(got.get('frame_id')))
 
     @app.get('/api/calibration')
     def get_calibration(chart_key: str):

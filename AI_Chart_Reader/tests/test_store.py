@@ -41,6 +41,14 @@ class StoreTests(unittest.TestCase):
         m = dict(META, **meta)
         return self.store.save(make_png(800, 400, seed=seed), m, analyse_meta(m))
 
+    def test_frames_with_the_same_picture(self):
+        a, other, b, c = self.save(1), self.save(2), self.save(1), self.save(1)
+        m = dict(META, texts={'symbol_text': 'BANKNIFTY', 'interval_text': '5'})       # the same bytes on another chart
+        self.store.save(make_png(800, 400, seed=1), m, analyse_meta(m))
+        self.assertEqual(self.store.same_picture(a['frame_id']), [c['frame_id'], b['frame_id']])
+        self.assertEqual(self.store.same_picture(other['frame_id']), [])
+        self.assertEqual(self.store.same_picture(None), [])
+
     def test_history_rule(self):
         first = self.save(1)
         self.assertEqual((first['archived'], first['why'], first['chart_key']), (True, 'first picture', 'NIFTY|5m'))

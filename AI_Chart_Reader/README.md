@@ -229,6 +229,14 @@ Chrome goes on running the old extension after an update until Reload is pressed
 versions and, when they differ, says so and has a **Reload the extension** button. Each picture's record keeps the version
 of the extension that sent it (`extension_version`).
 
+Reload also cuts off the copy that is already running in the open chart page. From 0.10.3 that copy takes its drawings off
+the chart, and the new one removes any that are left before each picture, so F5 is not needed. Until then the old drawings
+stayed, got into the pictures and were read as part of the chart.
+
+The candle spacing is found as a rhythm over all candles (`_on_grid` in `engine/vision/candles.py`), and touching candles are
+split with that spacing. An unchanged chart is not read twice; `/api/overlay` lists the frames with the same picture
+(`same_frames`), so the drawings come back after Stop and Start.
+
 A broker's chart can be a candle or two ahead of the app's candles, and its candle spacing is rarely a whole number of
 pixels: both are allowed for when the picture's candles are matched to the app's (`engine/coords.py`).
 

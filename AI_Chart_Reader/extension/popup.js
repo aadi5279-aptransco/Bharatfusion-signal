@@ -61,7 +61,7 @@ async function render() {
   const own = chrome.runtime.getManifest().version;
   const differs = engineOn && !!st.engine.version && st.engine.version !== own;
   $('oldVersion').classList.toggle('hidden', !differs);
-  if (differs) $('oldText').textContent = `Chrome is running extension ${own}, but the engine is ${st.engine.version}. Reload the extension, then press F5 on the chart page and Start monitoring again.`;
+  if (differs) $('oldText').textContent = `Chrome is running extension ${own}, but the engine is ${st.engine.version}. Reload the extension, then press Start monitoring again.`;
   const eb = $('btnEngine');
   eb.classList.remove('hidden');
   eb.textContent = engineOn ? 'Engine Off' : 'Engine On';
@@ -96,7 +96,7 @@ async function render() {
   const btn = $('btnToggle');
   btn.textContent = monitoring ? 'Stop' : 'Start monitoring';
   btn.className = monitoring ? 'danger' : 'primary';
-  btn.disabled = !page?.ok && !monitoring;
+  btn.disabled = false; // Start reads the page itself first, so it also works on a page opened before Reload
 
   const notes = [];
   if (st.info.note && (monitoring || st.info.state === 'stopped')) notes.push(st.info.note);

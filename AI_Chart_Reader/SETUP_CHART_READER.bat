@@ -125,6 +125,8 @@ echo "Option writers": whether CALL BUILDUP or PUT BUILDUP is heavy, which way i
 echo interest and the plan for the index. On the index's own chart both strikes are drawn ^(layer "OI walls"^). It needs the
 echo BharatSignal app running, is watch-only after its back-test and never makes a STRONG call. Also fixed: the bar on the
 echo chart now shows the STRONG BUY, STRONG SELL or NO TRADE verdict; until now only the popup did.
+echo Version 0.10.3: after Reload the old drawings no longer stay on the open chart, where they were read as part of it.
+echo Candles on zoomed-out charts are counted right: touching ones one by one, and the spacing is measured more finely.
 echo Version 0.10.2: when Chrome still runs an older extension, the popup says so and has a Reload button. Candles are
 echo matched to Dhan's also when the chart is a candle or two ahead of the app, and far back on zoomed-out charts.
 echo Version 0.10.1, from a live check on Dhan's chart: a box that opens inside the chart, like Symbol Search, now pauses the

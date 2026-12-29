@@ -354,6 +354,20 @@
 
   let box = null, tag = null, canvas = null, bar = null;
   let outlineOn = false, flashUntil = 0, lastRegion = null, lastState = null;
+  // After Reload in chrome://extensions the old copy of this script lives on in the open page, cut off from the extension.
+  // Its drawings stayed on the chart, got into the new copy's pictures and were read as the chart (seen live on Dhan,
+  // 29 Dec 2026). So a copy that is cut off takes its drawings away and stays quiet, and before every picture whatever
+  // another copy left is removed.
+  let retired = false;
+  const cutOff = () => { try { return !chrome.runtime?.id; } catch { return true; } };
+  function retire() {
+    setMonitoring(false);
+    retired = true; overlayData = null; stale = false;
+    if (overlayHost) overlayHost.remove();
+  }
+  function removeLeftovers() {
+    for (const n of document.querySelectorAll('[data-ai-chart-reader="overlay"]')) if (n !== overlayHost) n.remove();
+  }
   function ensureOverlay() {
     if (overlayHost && overlayHost.isConnected) return;
     overlayHost = document.createElement('div');
@@ -381,6 +395,7 @@
     document.documentElement.appendChild(overlayHost);
   }
   function drawOverlay() {
+    if (retired) return;
     ensureOverlay();
     const flashing = Date.now() < flashUntil;
     const r = lastRegion;
@@ -426,7 +441,7 @@
   }
 
   function paintDrawings() {
-    if (!canvas) return;
+    if (!canvas || retired) return;
     const r = lastRegion, o = overlayData;
     const fits = !!(r && o && o.size && Math.abs(o.size.w - r.w) <= 2 && Math.abs(o.size.h - r.h) <= 2);
     const show = drawingsOn && drawingsShown && fits && !stale && document.visibilityState === 'visible';
@@ -562,6 +577,7 @@
   }
   let watchPending = null;
   function watchLabels() {
+    if (cutOff()) { retire(); return; }
     if (!monitoring || document.visibilityState !== 'visible') return;
     const sig = quickSignature();
     if (lastSig && sig !== lastSig && !watchPending) {
@@ -577,7 +593,7 @@
       const scan = await scanPage();
       lastRegion = scan.region;
       const capturing = scan.visibility === 'visible' && !!scan.region;
-      if (capturing) { setOverlayVisible(false); await repaint(); }
+      if (capturing) { removeLeftovers(); setOverlayVisible(false); await repaint(); }
       let res;
       try { res = await chrome.runtime.sendMessage({ type: 'tick', reason, ...scan }); }
       finally { setOverlayVisible(true); }
@@ -589,7 +605,7 @@
       drawOverlay();
       return res;
     } catch (e) {
-      if (/context invalidated|Extension context/i.test(String(e))) setMonitoring(false);
+      if (cutOff() || /context invalidated|Extension context/i.test(String(e))) retire();
       return { ok: false, error: String(e?.message || e) };
     } finally {
       busy = false;
