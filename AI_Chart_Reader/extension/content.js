@@ -14,6 +14,8 @@
   // The chart's own "data is late" badge, e.g. TradingView's "15 min delayed" without a real-time plan.
   const DELAYED = /\bdelay(ed)?\b/i;
   const COVER_SHARE = 0.12;
+  const BOXES = '[role="dialog"],[role="alertdialog"],dialog[open],[aria-modal="true"],[data-dialog-name]';
+  let overlayHost = null; // our own drawings over the chart (top page only)
   const QUERY_KEYS = ['symbol', 'tradingsymbol', 'tsym', 'sym', 'scrip', 'interval', 'resolution', 'tf', 'timeframe', 'period', 'exchange', 'segment'];
 
   const LIBRARIES = [
@@ -210,30 +212,57 @@
 
   // Something on top of the chart that is not part of it (a site's sign-up or ad-blocker box, a menu, a panel): the
   // picture would show it instead of candles. Points across the chart are tested for what is on top there.
+  // A broker's chart often lives in a frame, and its boxes (Dhan's Symbol Search, seen live on 29 Dec 2026) open inside that
+  // frame, so every page from the chart up to the top one is looked at; a frame of another site looks for itself.
   function coverOf(region, best) {
-    let host = best && best.el;
-    try { while (host && host.ownerDocument !== document) host = host.ownerDocument.defaultView.frameElement; } catch { host = null; }
-    if (!host || !region) return null;
+    if (!best || !best.el || !region) return null;
+    const found = [];
+    try {
+      let el = best.el;
+      if (best.report) { if (best.report.covered) found.push(best.report.covered); }
+      else {
+        for (let area = best.local; el.ownerDocument !== document; ) {
+          if (area) found.push(coverIn(el.ownerDocument, area, el));
+          const f = el.ownerDocument.defaultView.frameElement;
+          const r = rectOf(f);
+          area = area && clip(shift(area, r.x + f.clientLeft, r.y + f.clientTop), f.ownerDocument.defaultView.innerWidth, f.ownerDocument.defaultView.innerHeight);
+          el = f;
+        }
+      }
+      while (el.ownerDocument !== document) el = el.ownerDocument.defaultView.frameElement;
+      found.push(coverIn(document, region, el));
+    } catch { /* a frame went away while it was looked at */ }
+    return found.sort((a, b) => b.share - a.share)[0] || null;
+  }
+
+  function coverIn(doc, region, host) {
     let n = 0, hit = 0, what = null;
     for (let i = 0; i < 8; i++) {
       for (let j = 0; j < 6; j++) {
-        const t = document.elementFromPoint(region.x + region.w * (0.04 + 0.92 * i / 7), region.y + region.h * (0.06 + 0.88 * j / 5));
+        const t = doc.elementFromPoint(region.x + region.w * (0.04 + 0.92 * i / 7), region.y + region.h * (0.06 + 0.88 * j / 5));
         n++;
         if (!t || t === host || host.contains(t) || t.contains(host) || (overlayHost && (t === overlayHost || overlayHost.contains(t)))) continue;
         hit++;
         if (!what) {
-          what = t.closest('[role="dialog"],[role="alertdialog"],dialog,[aria-modal="true"]') ? 'a dialog box'
+          what = t.closest(BOXES) ? 'a dialog box'
             : t.closest('[role="menu"],[role="listbox"],[role="tooltip"]') ? 'a menu' : 'another part of the page';
         }
       }
     }
     if (what === 'another part of the page') {
       // A sign-up or message box usually lies on a see-through backdrop over the whole page: name the box, not the backdrop.
-      const box = [...document.querySelectorAll('[role="dialog"],[role="alertdialog"],dialog[open],[aria-modal="true"]')].find(shown);
-      if (box) what = 'a dialog box';
+      const dialog = [...doc.querySelectorAll(BOXES)].find(shown);
+      if (dialog) what = 'a dialog box';
       else if (hit / n >= 0.9) what = 'a box over the whole page (a sign-in, ad-blocker or message window)';
     }
     return { share: Math.round(100 * hit / n) / 100, what, blocks: hit / n >= COVER_SHARE };
+  }
+
+  // What a frame of another site says about itself is only a hint from that page: keep a number and one of our own words.
+  const COVER_WORDS = ['a dialog box', 'a menu', 'another part of the page', 'a box over the whole page (a sign-in, ad-blocker or message window)'];
+  function coverReport(c) {
+    const share = Number(c?.share);
+    return share > 0 && share <= 1 ? { share, what: COVER_WORDS.includes(c.what) ? c.what : null, blocks: share >= COVER_SHARE } : null;
   }
 
   function pageInfo() {
@@ -256,7 +285,7 @@
     if (!data || typeof data !== 'object' || !data[KEY]) return;
     if (data[KEY] === 'report') {
       const frame = [...document.querySelectorAll('iframe, frame')].find(f => f.contentWindow === ev.source);
-      if (frame) frameReports.set(ev.source, { at: Date.now(), best: data.best, texts: data.texts, pointerOver: !!data.pointerOver });
+      if (frame) frameReports.set(ev.source, { at: Date.now(), best: data.best, texts: data.texts, covered: coverReport(data.covered), pointerOver: !!data.pointerOver });
       return;
     }
     if (data[KEY] === 'request' && !TOP && ev.source === window.parent) {
@@ -269,7 +298,7 @@
       window.parent.postMessage({
         [KEY]: 'report',
         best: best && { rect: round(best.rect), library: best.library, conf: best.conf, axes: best.axes },
-        texts, pointerOver: pointerIn(best?.rect) || !!best?.report?.pointerOver,
+        texts, covered: best ? coverOf(best.rect, best) : null, pointerOver: pointerIn(best?.rect) || !!best?.report?.pointerOver,
       }, '*');
     }
   });
@@ -323,7 +352,7 @@
 
   // ---------------------------------------------------------------- overlay (never blocks the chart; hidden for captures)
 
-  let overlayHost = null, box = null, tag = null, canvas = null, bar = null;
+  let box = null, tag = null, canvas = null, bar = null;
   let outlineOn = false, flashUntil = 0, lastRegion = null, lastState = null;
   function ensureOverlay() {
     if (overlayHost && overlayHost.isConnected) return;

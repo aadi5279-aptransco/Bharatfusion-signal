@@ -296,6 +296,61 @@ class PriceTagAmongIndicatorTagsTests(unittest.TestCase):
         self.assertEqual(cur['status'], 'READ', cur.get('reason'))
         self.assertAlmostEqual(cur['value'], round(close, 2), delta=0.011)
 
+    def dhan_like(self, price_tag=True, lower_tag=True):
+        """Seen live on Dhan's chart, 29 Dec 2026: tags hardly wider than their text, a pivot tag further up, and an
+        indicator in the pane below with its own tag (-3.67). That tag, and once the pivot's, was read as the price."""
+        import chartgen
+        from PIL import ImageDraw
+        data, truth = render(random_candles(120, seed=11), tag=False, width=1000, height=560, sub_pane=True, ema_n=None)
+        img = Image.open(io.BytesIO(data)).convert('RGB')
+        d, fnt = ImageDraw.Draw(img), chartgen.font(12)
+        close = truth['candles'][-1]['c']
+        lows, highs = [c['l'] for c in truth['candles']], [c['h'] for c in truth['candles']]
+        other = close + 0.3 * (max(highs) - min(lows)) if close < (max(highs) + min(lows)) / 2 else close - 0.3 * (max(highs) - min(lows))
+
+        def tag(y, text, fill, wider=0):
+            w = d.textlength(text, font=fnt) + wider
+            d.rectangle([truth['plot_w'] + 5, round(y - 9), truth['plot_w'] + 10 + w, round(y + 9)], fill=fill)
+            d.text((truth['plot_w'] + 8, y), text, fill=(255, 255, 255), font=fnt, anchor='lm')
+        tag(truth['f'](other), f'{other:,.2f}', (200, 110, 40))
+        tag(truth['f'](other) + 60, f'{other + 1:,.2f}', (120, 60, 200))         # pushed away from its own place
+        if price_tag:
+            tag(truth['f'](close), f'{close:,.2f}', truth['colours']['up' if truth['last_up'] else 'down'])
+        if lower_tag:
+            tag((truth['pane_h'] + truth['plot_h']) / 2, '-3.67', (128, 0, 0), wider=12)
+        out = io.BytesIO()
+        img.save(out, 'PNG')
+        return read_picture(out.getvalue()), round(close, 2)
+
+    def test_tags_no_wider_than_their_text(self):
+        got, close = self.dhan_like()
+        self.assertEqual(got['current_price']['status'], 'READ', got['current_price'].get('reason'))
+        self.assertAlmostEqual(got['current_price']['value'], close, delta=0.011)
+
+    def test_border_is_found_when_the_pane_below_starts_with_a_label(self):
+        """Seen live on Dhan, 29 Dec 2026: the lower pane's top label (200.00) stood just under the border, snapped onto
+        it, and the border was skipped as a grid line, so the indicator's bars were read as candles."""
+        import chartgen
+        from PIL import ImageDraw
+        data, truth = render(random_candles(120, seed=11), width=1000, height=560, sub_pane=True, ema_n=None)
+        img = Image.open(io.BytesIO(data)).convert('RGB')
+        d, fnt = ImageDraw.Draw(img), chartgen.font(12)
+        d.text((truth['plot_w'] + 8, truth['pane_h'] + 5), '200.00', fill=(19, 23, 34), font=fnt, anchor='lm')
+        out = io.BytesIO()
+        img.save(out, 'PNG')
+        got = read_picture(out.getvalue())
+        self.assertAlmostEqual(got['layout']['price_pane'][3], truth['pane_h'], delta=2)
+        self.assertAlmostEqual(got['current_price']['value'], round(truth['candles'][-1]['c'], 2), delta=0.011)
+
+    def test_an_indicator_tag_is_never_the_price(self):
+        for kwargs in (dict(price_tag=False), dict(price_tag=False, lower_tag=False)):
+            got, close = self.dhan_like(**kwargs)
+            cur = got['current_price']
+            self.assertNotEqual(cur.get('value'), -3.67)
+            if cur['status'] == 'READ':                       # one tag at its own value may stand; nothing else may
+                ok = {c['what']: c['ok'] for c in got['cross_checks']}
+                self.assertTrue(ok['Price tag sits at its own price on the fitted scale'])
+
 
 if __name__ == '__main__':
     unittest.main()

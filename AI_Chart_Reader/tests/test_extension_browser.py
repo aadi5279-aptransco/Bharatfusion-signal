@@ -440,6 +440,40 @@ class ChartCoveredAndDelayedTests(unittest.TestCase):
         b.message(pop, {'type': 'popup:stop', 'tabId': b.tab})
         pop.close()
 
+    def test_a_box_inside_the_charts_own_frame_pauses_too(self):
+        """Seen live on Dhan, 29 Dec 2026: Symbol Search opens inside the chart's frame, was not noticed, and the half
+        hidden chart was read. Checked for a frame of the same site and for one of another site."""
+        b = self.b
+        for url, inner in (('https://kite.zerodha.com/chart/ext/tvc/NFO/NIFTY26JAN24000CE/12345', '/chart/frame.html'),
+                           ('https://groww.in/charts/nifty', 's.tradingview.com')):
+            with self.subTest(url=url):
+                b.open(url)
+                pop = b.popup()
+                b.message(pop, {'type': 'popup:start', 'tabId': b.tab})
+                end = time.time() + 15
+                while time.time() < end and pop.inner_text('#stateText') != 'Monitoring':
+                    pop.wait_for_timeout(300)
+                self.assertEqual(pop.inner_text('#stateText'), 'Monitoring')
+                frame = next(f for f in b.page.frames if inner in f.url)
+                frame.evaluate("""() => {
+                    const d = document.createElement('div');
+                    d.id = 'search'; d.setAttribute('data-dialog-name', 'Symbol Search');
+                    Object.assign(d.style, {position: 'fixed', left: '30%', top: '12%', width: '52%', height: '80%', background: '#fff', zIndex: 100});
+                    d.textContent = 'Symbol Search'; document.body.append(d);
+                }""")
+                end = time.time() + 15
+                while time.time() < end and pop.inner_text('#stateText') != 'Chart covered':
+                    pop.wait_for_timeout(300)
+                self.assertEqual(pop.inner_text('#stateText'), 'Chart covered')
+                self.assertIn('covered by a dialog box', pop.inner_text('#note'))
+                frame.evaluate("() => document.getElementById('search').remove()")
+                end = time.time() + 15
+                while time.time() < end and pop.inner_text('#stateText') == 'Chart covered':
+                    pop.wait_for_timeout(300)
+                self.assertEqual(pop.inner_text('#stateText'), 'Monitoring')
+                b.message(pop, {'type': 'popup:stop', 'tabId': b.tab})
+                pop.close()
+
     def test_delay_badge_is_shown(self):
         b = self.b
         b.open('https://in.tradingview.com/chart/abc/')

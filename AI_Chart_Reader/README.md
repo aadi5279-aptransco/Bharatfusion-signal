@@ -223,6 +223,12 @@ one's structure, nearest resistance and support (judged against the same current
 lines and key Fibonacci levels are drawn on this chart: a higher timeframe's line is placed at the fraction of its own
 candle that each of this chart's candles falls in, so a 1-hour line keeps its true slope on a 5-minute chart.
 
+## Reading only what can be seen (0.10.1)
+
+A box over the chart pauses the pictures ("Chart covered"), also when it opens inside the chart's own frame, as Dhan's
+Symbol Search does. A tag on the price scale is taken as the price only when it is in the price pane, at its own value on
+the scale, and at the last candle's close (or in the candles' colour); otherwise the price is DATA INSUFFICIENT.
+
 ## Option writers card (0.10.0)
 
 On an index or crude oil chart, and on charts of their options and futures, with the BharatSignal app running, the popup

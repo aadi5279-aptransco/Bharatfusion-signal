@@ -45,6 +45,18 @@ def _beside_colour(rgb, t):
     return tuple(int(v) for v in np.median(px, axis=0))
 
 
+def _fill_colour(rgb, t):
+    """The colour a piece of text stands on: the most common colour inside its box. On Dhan's chart a tag is hardly wider
+    than its text, so the pixels beside the text are the plain scale again (seen live, 29 Dec 2026)."""
+    H, W = rgb.shape[:2]
+    y0, y1 = max(0, int(t['y0']) + 2), min(H, int(math.ceil(t['y1'])) - 2)
+    x0, x1 = max(0, int(t['x0']) + 1), min(W, int(math.ceil(t['x1'])) - 1)
+    if y1 - y0 < 3 or x1 - x0 < 6:
+        return None
+    vals, counts = np.unique(rgb[y0:y1, x0:x1].reshape(-1, 3), axis=0, return_counts=True)
+    return tuple(int(v) for v in vals[counts.argmax()]) if counts.max() >= 0.3 * counts.sum() else None
+
+
 def _tag_left(rgb, t, colour):
     y = int(round(t['cy']))
     x = int(t['x0'])
@@ -181,8 +193,9 @@ def read_picture(data, parsed=None, meta=None):
         for t in texts:
             if t['x1'] < col['x0'] - 4 or t['x0'] > col['x1'] + 4:
                 continue
-            ring = _beside_colour(rgb, t)
-            if ring and np.linalg.norm(np.array(ring) - np.array(axis_bg)) > 60:
+            ring = next((c for c in (_fill_colour(rgb, t), _beside_colour(rgb, t))
+                         if c and np.linalg.norm(np.array(c) - np.array(axis_bg)) > 60), None)
+            if ring:
                 got = ocr.axis_number(t['text'])
                 tags.append({**t, 'colour': ring, 'value': got[0] if got else None, 'decimals': got[1] if got else 0})
         tag_ids = {id(t) for t in tags}
@@ -217,7 +230,10 @@ def read_picture(data, parsed=None, meta=None):
         scale, inliers, outliers, rms = got
 
         ys = [t['y'] for t in inliers]
-        ticks = [t['y'] for t in labels]                  # where labels are, or would be (a tag can hide one)
+        # Where labels are, or would be (a tag can hide one). A label that is not on the price scale counts where its text
+        # stands: the top label of a pane below can snap to the pane's border, which must still be found (Dhan, 29 Dec 2026).
+        on_scale = {id(t) for t in inliers}
+        ticks = [t['y'] if id(t) in on_scale else t['ink_y'] for t in labels]
         vals = sorted(t['value'] for t in inliers)
         step = min((b - a for a, b in zip(vals, vals[1:]) if b > a), default=None)
         if step and scale.kind == 'linear':
@@ -264,28 +280,38 @@ def read_picture(data, parsed=None, meta=None):
     # The price tag sits where the last candle closes. Position decides before colour: on Angel One's chart six tags stood
     # on the scale (Ichimoku, EMA, OI profile) and the price's teal was close enough to an Ichimoku line's green to be
     # handed to that line, so an Ichimoku value was read as the price (seen live, 21 Dec 2026).
-    at_close = None
+    # A tag can only be the price when it belongs to the price pane and stands at its own value on the scale: an indicator
+    # in a pane below (Squeeze Momentum, -3.67) or a tag pushed aside by its neighbours cannot be it.
+    at_close, others = None, []
+
+    def candle_like(g):
+        return min((float(np.linalg.norm(np.array(g['colour']) - np.array(c))) for c in colours.values() if c), default=999.)
+    for g in tags:
+        g['scale_px'] = abs(scale.y(g['value']) - g['cy']) if g['value'] is not None else None
+        g['own_place'] = g['scale_px'] is not None and g['scale_px'] <= 4 and pt <= g['cy'] <= pb
     if last and last['c'] is not None:
         close_y = last['y']['top'] if last['dir'] == 'up' else last['y']['bottom']
-        near = [g for g in tags if g['value'] is not None and abs(g['cy'] - close_y) <= 4]
+        near = [g for g in tags if g['own_place'] and abs(g['cy'] - close_y) <= 4]
         if near:
-            def candle_like(g):
-                return min((float(np.linalg.norm(np.array(g['colour']) - np.array(c))) for c in colours.values() if c), default=999.)
             at_close = min(near, key=lambda g: (abs(g['cy'] - close_y) > 2, candle_like(g), abs(g['cy'] - close_y)))
     for g in tags:
-        if g['value'] is None:
+        if g['value'] is None or not pt <= g['cy'] <= pb or g['scale_px'] > 80:      # another pane's tag, or misread
             continue
-        g['scale_px'] = abs(scale.y(g['value']) - g['cy'])
         if g is at_close:
             cur_tags.append(g)
             continue
-        near_candle = any(c and np.linalg.norm(np.array(g['colour']) - np.array(c)) < 70 for c in colours.values())
+        near_candle = candle_like(g) < 70
         line = next((ln for ln in lines if np.linalg.norm(np.array(g['colour']) - np.array(ln['rgb'])) < 70), None)
         if line is not None and not near_candle:
-            line['tag_value'] = g['value']
-            line['tag_check'] = abs(line['last_value'] - g['value']) <= 3 * precision
-        elif near_candle or len(colours) and not line:
-            cur_tags.append(g)
+            if 'tag_value' not in line or abs(line['last_value'] - g['value']) < abs(line['last_value'] - line['tag_value']):
+                line['tag_value'] = g['value']                    # two green tags, one green line: the nearer value is its own
+                line['tag_check'] = abs(line['last_value'] - g['value']) <= 3 * precision
+        elif g['own_place']:
+            (cur_tags if near_candle else others).append(g)
+    if not cur_tags and len(others) == 1:             # the only tag there is, in a colour of its own
+        cur_tags = others
+    if not cur_tags and (others or any(g['scale_px'] is not None for g in tags)):
+        current = insufficient('The price tag could not be told apart from the indicator tags on the scale.')
     if cur_tags:
         if last and last['c'] is not None:
             close_y = last['y']['top'] if last['dir'] == 'up' else last['y']['bottom']

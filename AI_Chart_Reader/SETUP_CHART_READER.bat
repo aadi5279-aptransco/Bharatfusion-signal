@@ -125,6 +125,9 @@ echo "Option writers": whether CALL BUILDUP or PUT BUILDUP is heavy, which way i
 echo interest and the plan for the index. On the index's own chart both strikes are drawn ^(layer "OI walls"^). It needs the
 echo BharatSignal app running, is watch-only after its back-test and never makes a STRONG call. Also fixed: the bar on the
 echo chart now shows the STRONG BUY, STRONG SELL or NO TRADE verdict; until now only the popup did.
+echo Version 0.10.1, from a live check on Dhan's chart: a box that opens inside the chart, like Symbol Search, now pauses the
+echo reading ^("Chart covered"^), and an indicator's tag on the price scale is never taken as the price.
+echo Engine Off during a reading now closes the engine in about a second instead of six.
 echo How to work with it, step by step: AI_Chart_Reader_User_Manual.pdf in this folder.
 echo Press Reload on the AI Chart Reader card in chrome://extensions after this setup. Nothing is ever ordered.
 (<nul set /p="%CD%\extension")| clip

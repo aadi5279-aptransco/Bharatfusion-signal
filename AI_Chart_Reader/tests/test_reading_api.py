@@ -226,7 +226,7 @@ class EngineOffQuitsAtOnceTests(unittest.TestCase):
             pressed = time.time()
             self.assertEqual(call('/api/stop', b'{}')['status'], 'stopping')
             proc.wait(timeout=20)
-            self.assertLess(time.time() - pressed, 6, 'the engine waited for the reading after Engine Off')
+            self.assertLess(time.time() - pressed, 4, 'the engine waited for the reading after Engine Off')
             self.assertFalse((Path(data.name) / 'engine.token').exists())
         finally:
             if proc.poll() is None:

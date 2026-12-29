@@ -37,7 +37,8 @@ def create_app(root=None, *, store=None, local_clients=LOCAL_CLIENTS, exit_token
     async def lifespan(app):
         yield
         if app.state.worker is not None:
-            app.state.worker.stop()
+            # The real engine (it has an Off switch) ends the process itself: waiting 5 s here kept it open after Off.
+            app.state.worker.stop(timeout=0.5 if on_exit else 5.0)
 
     app = FastAPI(title=config.APP_NAME, version=config.VERSION, docs_url=None, redoc_url=None, openapi_url=None,
                   lifespan=lifespan)
