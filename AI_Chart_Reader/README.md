@@ -31,11 +31,14 @@ This folder stands on its own. It does not need the BharatSignal app and can be 
 
 ## Install on a PC (once)
 
+Step by step: `AI_Chart_Reader_Install_Guide.pdf`. For another PC, double-click `MAKE_PACKAGE.bat`: it makes
+`out/AI_Chart_Reader_<version>.zip` with every Python package for 3.11 to 3.14 inside, so the setup there needs no internet.
+
 1. Copy the whole `AI_Chart_Reader` folder to the PC (for example `C:\AI_Chart_Reader`).
-2. Double-click `SETUP_CHART_READER.bat`. It finds Python 3.11–3.14 (or tells you the one command to install it),
-   makes its own `.venv`, installs the packages (about 200 MB, a few minutes the first time: the picture reader
-   needs OpenCV and the OCR models), runs the checks, sets up the **Engine On** switch for Chrome and Edge, and puts
-   the extension folder name on the clipboard.
+2. Double-click `SETUP_CHART_READER.bat`. It finds Python 3.11–3.14 (or offers to install 3.11), checks the PC, makes its
+   own `.venv`, installs the 32 packages of `requirements.txt` (from the `packages` folder when it is there, otherwise
+   from the internet, about 90 MB), reads a test chart, sets up the **Engine On** switch for Chrome and Edge, and puts
+   the extension folder name on the clipboard. Only `SETUP COMPLETE.` means it worked.
 3. Open `chrome://extensions` in Chrome (or `edge://extensions` in Edge), turn on **Developer mode**, press
    **Load unpacked** and choose the `extension` folder inside `AI_Chart_Reader` (paste the name with Ctrl+V).
 4. Pin **AI Chart Reader** to the toolbar (puzzle-piece button → pin).

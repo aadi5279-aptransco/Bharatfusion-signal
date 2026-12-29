@@ -39,6 +39,9 @@
   th, td { border: 1px solid var(--line); padding: 6px 8px; vertical-align: top; text-align: left; }
   th { background: #f4f6f9; font-weight: 700; }
   tr { break-inside: avoid; }
+  table.tight { font-size: 9.3pt; line-height: 1.4; }
+  table.tight th, table.tight td { padding: 4px 8px; }
+  table.tight code { font-size: 8.6pt; }
   .muted { color: var(--muted); }
   .small { font-size: 9pt; }
   .toc li { margin: 3px 0; }
@@ -67,7 +70,7 @@
         Index Options and the expiry tool, Technical Analysis, Fundamental Analysis and the new
         <b>INSTITUTIONAL RESEARCH</b> desk (ten tabs, PDF export, report history). It reads market data from your
         Dhan account, read-only.</p></div>
-      <div class="card"><h4>2 · AI Chart Reader (version 0.9.0)</h4>
+      <div class="card"><h4>2 · AI Chart Reader (version 0.10.4)</h4>
         <p>A Chrome / Edge extension plus a small local engine (<code>http://127.0.0.1:8777</code>). It reads the chart
         you have open at any broker or on TradingView and draws zones, trendlines, levels and trap checks on it.
         It works on its own; with the BharatSignal app running it also gets dates, period levels and the Company card.</p></div>
@@ -91,7 +94,7 @@
       <li>Safety notes and test results</li><li>Quick reference card</li>
     </ol>
     <p class="muted small">Prepared 19 December 2026, at the end of development (all 11 phases built, tested and
-      installed), updated the same day with the Help and Engine Off fixes. AI Chart Reader 0.9.0. How to work with the Chart Reader each day: <b>AI_Chart_Reader\AI_Chart_Reader_User_Manual.pdf</b>.</p>
+      installed), updated 29 December 2026 for AI Chart Reader 0.10.4 and its new setup. How to work with the Chart Reader each day: <b>AI_Chart_Reader\AI_Chart_Reader_User_Manual.pdf</b>. The Chart Reader alone on another PC: <b>AI_Chart_Reader\AI_Chart_Reader_Install_Guide.pdf</b>.</p>
   </div>
 </section>
 
@@ -102,7 +105,7 @@
     <tr><th style="width:28%">Item</th><th>Details</th><th style="width:18%">Needed for</th></tr>
     <tr><td><b>Windows 10 or 11</b></td><td>64-bit. About 3 GB of free disk space (Python packages, the picture reader's OCR models, saved data).</td><td>Both</td></tr>
     <tr><td><b>Internet</b></td><td>During setup (to download packages) and while using the app (market data).</td><td>Both</td></tr>
-    <tr><td><b>Python 3.11</b> (3.12 to 3.14 also work)</td><td>The setup finds it by itself. If it is missing, the setup shows the one command to install it:
+    <tr><td><b>Python 3.11</b>, 64-bit (3.12 to 3.14 also work; <b>3.15 does not work yet</b> but may stay installed beside it)</td><td>The setup finds it by itself. If it is missing, install it with this command (the Chart Reader setup offers to do it for you):
       <pre>winget install -e --id Python.Python.3.11</pre>Or download it from python.org and tick <b>Add python.exe to PATH</b> while installing.</td><td>Both</td></tr>
     <tr><td><b>Node.js LTS</b></td><td>Only needed to build the app's web page: always on a fresh download from GitHub, never when you copy the folder from a PC where the app already runs (the built page comes along).
       <pre>winget install -e --id OpenJS.NodeJS.LTS</pre></td><td>App (download only)</td></tr>
@@ -132,10 +135,10 @@
       </ol></div>
     <div class="card"><h4>Way B · Download from GitHub</h4>
       <ol class="small">
-        <li>Open <code>github.com/aadi5279-aptransco/Bharatfusion-signal</code>.</li>
-        <li>Switch the branch to <code>feature/phase5-dhan-validation-20261208</code>.</li>
-        <li>Press <b>Code → Download ZIP</b>.</li>
-        <li>Right-click the ZIP → <b>Extract All…</b> to, for example, <code>D:\</code>. Never run the setup from inside the ZIP.</li>
+        <li>Open this link; it downloads the right ZIP: <a style="word-break:break-all" href="https://github.com/aadi5279-aptransco/Bharatfusion-signal/archive/refs/heads/feature/phase5-dhan-validation-20261208.zip">https://github.com/aadi5279-aptransco/Bharatfusion-signal/archive/refs/heads/feature/phase5-dhan-validation-20261208.zip</a><br>
+          (GitHub's first page shows an older branch <b>without</b> the Chart Reader.)</li>
+        <li>Right-click the ZIP → <b>Extract All…</b>. Never run the setup from inside the ZIP.</li>
+        <li>Rename the inner folder to a short name, for example <code>D:\BharatSignal</code>. With GitHub's long name twice in a row, Windows cannot write some files.</li>
         <li>Install <b>Node.js LTS</b> before the setup (the web page is built on the first run).</li>
       </ol>
       <p class="small muted">With Git: <code>git clone -b feature/phase5-dhan-validation-20261208 https://github.com/aadi5279-aptransco/Bharatfusion-signal.git</code></p></div>
@@ -188,13 +191,18 @@ DHAN_ACCESS_TOKEN=your access token</pre>
 <!-- ============================================================ 5 CHART READER -->
 <section class="page">
   <h2>5 · Install the AI Chart Reader</h2>
-  <p>The Chart Reader lives in the <code>AI_Chart_Reader</code> folder inside the app folder. You can also copy just that
-    folder to a PC that does not have the app: it then works in its picture-only mode.</p>
+  <p>The Chart Reader lives in the <code>AI_Chart_Reader</code> folder inside the app folder. For a PC that does not have the app,
+    double-click <code>MAKE_PACKAGE.bat</code> in that folder: it makes one ZIP, <code>out\AI_Chart_Reader_0.10.4.zip</code> (230 MB), with every
+    package inside, so the setup there needs no internet once Python is installed.</p>
   <ol class="steps">
     <li><b class="t">Open the <code>AI_Chart_Reader</code> folder and double-click <code>SETUP_CHART_READER.bat</code></b>
-      It finds Python, makes its own <code>.venv</code>, installs the picture reader (about 200 MB, a few minutes the first time),
-      runs its checks and registers the <b>Engine On</b> switch for Chrome and Edge.
-      <div class="screen">[4/6] Checking the engine, the picture reader and the extension files...
+      It checks the PC, finds Python, makes its own <code>.venv</code>, installs its 32 packages (one to five minutes the first time),
+      reads a test chart and registers the <b>Engine On</b> switch for Chrome and Edge.
+      <div class="screen">[1/6] Checking this PC, and closing the engine if it is running...
+This PC is ready: Python, files, folder, disk space and the Visual C++ library are fine.
+[3/6] Installing the Python packages...
+All 32 Python packages are installed and load.
+[4/6] Checking the picture reader, the engine and the extension files, under a minute...
 The engine and extension files passed their checks.
 [5/6] Setting up the Engine On switch for Chrome and Edge, this Windows user only...
 SETUP COMPLETE.
@@ -202,7 +210,7 @@ Start the engine now? Press Y or N:</div>Press <b>Y</b>. The extension folder's 
     <li><b class="t">Open the extensions page</b>In Chrome type <code>chrome://extensions</code> in the address bar (in Edge: <code>edge://extensions</code>).</li>
     <li><b class="t">Turn on <b>Developer mode</b></b>The switch is at the top right (Chrome) or on the left (Edge).</li>
     <li><b class="t">Press <b>Load unpacked</b> and choose the <code>extension</code> folder</b>
-      It is <code>…\AI_Chart_Reader\extension</code>. Paste its name with <b>Ctrl+V</b> in the folder box. The card <b>AI Chart Reader 0.9.0</b> appears.</li>
+      It is <code>…\AI_Chart_Reader\extension</code>. Paste its name with <b>Ctrl+V</b> in the folder box. The card <b>AI Chart Reader 0.10.4</b> appears.</li>
     <li><b class="t">Pin it</b>Press the puzzle-piece button in the toolbar → pin <b>AI Chart Reader</b>.</li>
     <li><b class="t">Already installed before?</b>Just press the round <b>Reload</b> arrow on the AI Chart Reader card after each setup.
       (Only if you still have the very first version 0.1.0: press <b>Remove</b> on its card, then Load unpacked again.)</li>
@@ -225,8 +233,8 @@ Start the engine now? Press Y or N:</div>Press <b>Y</b>. The extension folder's 
     <tr><td>App in the browser</td><td><code>http://127.0.0.1:8765</code> opens; top bar <b>DHAN · CONNECTED</b>; Data health <b>VERIFIED RESPONSE</b> with your token's expiry time</td></tr>
     <tr><td>New research desk</td><td>Sidebar → <b>INSTITUTIONAL RESEARCH</b> → type <code>HDFCBANK</code> → <b>Open</b>: six green labels (chart, drawings, levels, technical, fundamental, combined) within about a minute</td></tr>
     <tr><td>Chart Reader setup</td><td><code>SETUP COMPLETE.</code> at the end of <code>SETUP_CHART_READER.bat</code></td></tr>
-    <tr><td>Chart Reader engine</td><td>The popup says <b>Engine on (version 0.9.0)</b>; <code>http://127.0.0.1:8777</code> opens the captures page</td></tr>
-    <tr><td>Full tests (optional)</td><td>Double-click <code>AI_Chart_Reader\RUN_FULL_TEST.bat</code>: <b>ALL TESTS PASSED</b> (about 2 minutes, it opens Edge or Chrome hidden)</td></tr>
+    <tr><td>Chart Reader engine</td><td>The popup says <b>Engine on (version 0.10.4)</b>; <code>http://127.0.0.1:8777</code> opens the captures page</td></tr>
+    <tr><td>Full tests (optional)</td><td>Double-click <code>AI_Chart_Reader\RUN_FULL_TEST.bat</code>: <b>ALL TESTS PASSED</b> (about 5 minutes, it opens Edge or Chrome hidden)</td></tr>
   </table>
 </section>
 
@@ -262,10 +270,12 @@ Start the engine now? Press Y or N:</div>Press <b>Y</b>. The extension folder's 
 <!-- ============================================================ 10 TROUBLE -->
 <section class="page">
   <h2>10 · Troubleshooting</h2>
-  <table>
+  <table class="tight">
     <tr><th style="width:38%">You see</th><th>Do this</th></tr>
     <tr><td><code>Python 3.11, 3.12, 3.13 or 3.14 was not found</code></td><td>Run <code>winget install -e --id Python.Python.3.11</code> in a new Command Prompt, then double-click the setup again.</td></tr>
     <tr><td><code>The web page is not built yet and Node.js was not found</code></td><td>Run <code>winget install -e --id OpenJS.NodeJS.LTS</code>, then run <code>SETUP_ON_THIS_PC.bat</code> again (it builds the page in about a minute).</td></tr>
+    <tr><td>Chart Reader: <code>No module named 'uvicorn'</code>, or <code>The setup is not finished on this PC</code></td><td>Its packages are not installed. Before version 0.10.4 this happened on PCs with Python 3.13 or newer. Get the new files and run <code>AI_Chart_Reader\SETUP_CHART_READER.bat</code> again until it says <code>SETUP COMPLETE.</code></td></tr>
+    <tr><td>Chart Reader setup: a line with <b>PROBLEM</b> or <b>MISSING OR BROKEN</b></td><td>The line says what is wrong and what to do: folder not extracted, folder name too long, disk full, Visual C++ library missing, or the name of the package.</td></tr>
     <tr><td><code>The Python packages did not install</code></td><td>Check the internet connection (and any office proxy), then run the setup again. It already retries with the Windows certificate store.</td></tr>
     <tr><td><code>DHAN_CLIENT_ID is EMPTY</code> or <code>DHAN_ACCESS_TOKEN is EMPTY</code></td><td>Fill <code>.env</code> as in section 4 and run the setup again.</td></tr>
     <tr><td>Red <b>DHAN · TOKEN EXPIRED</b> banner, or Data health <b>UNAVAILABLE</b></td><td>Generate a new token in Dhan Web, replace the line in <code>.env</code>, then Logout / Exit and start the app again.</td></tr>
@@ -292,10 +302,10 @@ Start the engine now? Press Y or N:</div>Press <b>Y</b>. The extension folder's 
         <li>Send your Dhan token anywhere but Dhan; it stays in <code>.env</code> on your PC.</li>
         <li>Invent numbers: anything that cannot be read is shown as DATA INSUFFICIENT, and every fundamental figure shows its source.</li>
       </ul></div>
-    <div class="card"><h4>Tested at the end of development</h4>
+    <div class="card"><h4>Tested</h4>
       <ul class="small">
-        <li>BharatSignal app: 1,299 automatic tests passed.</li>
-        <li>AI Chart Reader: 125 tests passed, including a real-browser test of the extension; JavaScript: 9 passed.</li>
+        <li>BharatSignal app: 1,376 automatic tests run on 29 December 2026, none failed.</li>
+        <li>AI Chart Reader 0.10.4: 150 engine tests, 21 real-browser tests of the extension and 10 JavaScript tests passed; its setup was run from the complete ZIP without internet on Python 3.11 and 3.14.</li>
         <li>Every item of the quality checklist is tied to a test (see <code>docs\QA_REPORT_PHASE11.md</code>).</li>
         <li>Live checks on real shares (TCS, HDFC Bank) and an index (NIFTY).</li>
       </ul></div>

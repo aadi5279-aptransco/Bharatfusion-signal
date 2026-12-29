@@ -7,6 +7,9 @@ import socket
 import sys
 
 
+NOT_SET_UP = 3          # exit code when a Python package is missing
+
+
 def port_in_use(host, port):
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
         s.settimeout(0.5)
@@ -25,9 +28,14 @@ def main():
             config.DATA.mkdir(parents=True, exist_ok=True)
             log = open(config.DATA / 'engine.log', 'a', encoding='utf-8', buffering=1)
         sys.stdout = sys.stderr = log
-    import uvicorn
-    from .app import create_app
-    from .store import Store
+    try:
+        import uvicorn
+        from .app import create_app
+        from .store import Store
+    except ImportError as exc:                         # the setup did not finish: say so instead of a traceback
+        print(f'The engine cannot start: {exc}.\nThe setup is not finished on this PC, a Python package is missing or damaged. '
+              'Double-click SETUP_CHART_READER.bat, wait for SETUP COMPLETE, then start the engine again.')
+        return NOT_SET_UP
     store = Store()
     store.prune()
     token = secrets.token_urlsafe(32)

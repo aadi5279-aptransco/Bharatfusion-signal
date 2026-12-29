@@ -17,6 +17,7 @@ from pathlib import Path
 
 HOME = Path(__file__).resolve().parents[1]
 PYTHON = HOME / '.venv' / 'Scripts' / 'python.exe'
+LOCAL = urllib.request.build_opener(urllib.request.ProxyHandler({}))      # this PC only: never through an office proxy
 DETACHED_PROCESS, NEW_GROUP, BREAKAWAY = 0x00000008, 0x00000200, 0x01000000
 
 
@@ -41,7 +42,7 @@ def send(stream, obj):
 
 def ping(port, timeout=1.0):
     try:
-        with urllib.request.urlopen(f'http://127.0.0.1:{port}/api/ping', timeout=timeout) as r:
+        with LOCAL.open(f'http://127.0.0.1:{port}/api/ping', timeout=timeout) as r:
             return json.loads(r.read().decode('utf-8'))
     except Exception:
         return None
@@ -65,14 +66,17 @@ def start(port, wait_s=25.0):
     with open(data / 'engine.log', 'ab') as log:
         args = dict(cwd=str(HOME), env=env, stdin=subprocess.DEVNULL, stdout=log, stderr=log, close_fds=True)
         try:                                            # leave the browser's process group so it outlives this helper
-            subprocess.Popen([str(PYTHON), '-m', 'engine.main'], creationflags=DETACHED_PROCESS | NEW_GROUP | BREAKAWAY, **args)
+            proc = subprocess.Popen([str(PYTHON), '-m', 'engine.main'], creationflags=DETACHED_PROCESS | NEW_GROUP | BREAKAWAY, **args)
         except OSError:
-            subprocess.Popen([str(PYTHON), '-m', 'engine.main'], creationflags=DETACHED_PROCESS | NEW_GROUP, **args)
+            proc = subprocess.Popen([str(PYTHON), '-m', 'engine.main'], creationflags=DETACHED_PROCESS | NEW_GROUP, **args)
     deadline = time.time() + wait_s
     while time.time() < deadline:
         got = ping(port, 0.8)
         if got:
             return {'ok': True, 'state': 'running', 'note': 'Engine started.', 'version': got.get('version')}
+        if proc.poll() == 3:                            # engine.main.NOT_SET_UP
+            return {'ok': False, 'state': 'not installed', 'error': 'A Python package is missing: the setup is not finished. '
+                                                                    'Run SETUP_CHART_READER.bat, then press Engine On again.'}
         time.sleep(0.4)
     return {'ok': False, 'state': 'starting', 'error': f'The engine did not answer within {int(wait_s)} s. '
                                                        f'See {data / "engine.log"}.'}

@@ -25,7 +25,7 @@ def stop(port=config.PORT, wait=10.0):
         req = urllib.request.Request(f'http://{config.HOST}:{port}/api/exit', data=b'{}', method='POST',
                                      headers={'X-Chart-Reader': '1', 'X-Exit-Token': token,
                                               'Content-Type': 'application/json'})
-        urllib.request.urlopen(req, timeout=5).read()
+        urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=5).read()      # not through a proxy
     except (OSError, ValueError):
         return 'running'
     end = time.monotonic() + wait
