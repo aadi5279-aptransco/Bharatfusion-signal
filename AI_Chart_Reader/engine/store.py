@@ -286,6 +286,7 @@ class Store:
                 'levels': Store._levels_short(reading.get('levels')),
                 'guide': Store._guide_short(reading.get('drawings')),
                 'company': reading.get('company'),
+                'options': reading.get('options'),
                 'verdict': reading.get('verdict') or ({'call': 'NO TRADE', 'why': [reading.get('reason') or 'The picture could not be read.']}
                                                       if reading.get('status') == 'DATA INSUFFICIENT' else None),
                 'signals': {'status': (reading.get('signals') or {}).get('status'), 'context': (reading.get('signals') or {}).get('context'),

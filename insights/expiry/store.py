@@ -70,6 +70,13 @@ class Store:
         r = self._all('SELECT * FROM snaps WHERE u=? AND expiry=? AND ts<=? ORDER BY ts DESC LIMIT 1', (u, expiry, int(ts)-min_age))
         return self._snap(r[0] if r else None)
 
+    def hour_ago(self, u, expiry, day, ts, age=3600, least=1200):
+        """Today's snapshot about an hour old, or today's first one when that is at least `least` seconds old."""
+        r = self._all('SELECT * FROM snaps WHERE u=? AND expiry=? AND day=? AND ts<=? ORDER BY ts DESC LIMIT 1', (u, expiry, day, int(ts)-age))
+        if not r:
+            r = self._all('SELECT * FROM snaps WHERE u=? AND expiry=? AND day=? AND ts<=? ORDER BY ts LIMIT 1', (u, expiry, day, int(ts)-least))
+        return self._snap(r[0] if r else None)
+
     def first(self, u, expiry, day):
         r = self._all('SELECT * FROM snaps WHERE u=? AND expiry=? AND day=? ORDER BY ts LIMIT 1', (u, expiry, day))
         return self._snap(r[0] if r else None)

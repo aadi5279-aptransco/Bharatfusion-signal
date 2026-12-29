@@ -373,7 +373,7 @@
   // until the next picture has been read. The canvas never takes a click; only the small toolbar does, and its clicks
   // never reach the page.
   const LAYER_NAMES = { verdict: 'Plan', levels: 'Levels', zones: 'Zones', trendlines: 'Lines', channels: 'Channels', pitchfork: 'Fork',
-    fibonacci: 'Fib', patterns: 'Patterns', harmonics: 'Harmonics', htf: 'Higher TF', signals: 'Traps' };
+    fibonacci: 'Fib', patterns: 'Patterns', harmonics: 'Harmonics', htf: 'Higher TF', signals: 'Traps', oi: 'OI walls' };
   let drawingsOn = true, drawingsShown = true, overlayData = null, stale = false, staleWhy = '';
   const hiddenLayers = new Set();
   chrome.storage.local.get('overlayLayers').then(({ overlayLayers = [] }) => {
@@ -455,6 +455,11 @@
       v.className = 'verdict ' + (call === 'STRONG BUY' ? 'buy' : call === 'STRONG SELL' ? 'sell' : 'none');
       v.textContent = call;
       bar.append(v);
+    }
+    if (o?.writers && !stale) {
+      const w = document.createElement('span');
+      w.className = 'state'; w.textContent = `${o.writers.buildup} · ${o.writers.side.toLowerCase()} (watch-only)`;
+      bar.append(w);
     }
     for (const [id, name] of Object.entries(LAYER_NAMES)) {
       const n = (o?.counts || {})[id] || 0;

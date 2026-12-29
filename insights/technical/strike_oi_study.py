@@ -195,11 +195,18 @@ def decide(parts, v):
     return 'CE' if score >= v['lean'] and s >= 0 else 'PE' if score <= -v['lean'] and s <= 0 else None
 
 
-def run(period):
+def recent_rows(f, since, day):
+    """The rows of `f` (sorted by time) from the start of `since` to the end of `day`: all that one day's test looks at."""
+    a = f.index.searchsorted(pd.Timestamp(datetime.combine(since, time(0), IST)))
+    return f.iloc[a:f.index.searchsorted(pd.Timestamp(datetime.combine(day+timedelta(days=1), time(0), IST)))]
+
+
+def run(period, only=None):
     data = load()
-    ce_all, pe_all = data['CALL'], data['PUT']
-    days = sorted({d for d in ce_all.index.date if period[0] <= d.isoformat() <= period[1]})
-    sessions = sorted(set(ce_all.index.date))
+    ce_full, pe_full = data['CALL'], data['PUT']
+    sessions = sorted(set(ce_full.index.date))
+    days = [d for d in sessions if period[0] <= d.isoformat() <= period[1]]
+    days = days if only is None else [days[i] for i in only]
     trades = {i: [] for i in range(len(VARIANTS))}
     skipped = dict(after_expiry=0, no_close=0)
     for day in days:
@@ -207,6 +214,8 @@ def run(period):
         if i == 0:
             continue
         prev = sessions[i-1]
+        since = min(prev, day-timedelta(days=8))                # The readings look back six days at most.
+        ce_all, pe_all = recent_rows(ce_full, since, day), recent_rows(pe_full, since, day)
         pce, ppe = ce_all[ce_all.index.date == prev], pe_all[pe_all.index.date == prev]
         last_ce, last_pe = pce[pce.index == pce.index.max()], ppe[ppe.index == ppe.index.max()]
         if not len(last_ce) or not len(last_pe):

@@ -89,7 +89,7 @@ exit /b 1
 :built
 echo [6/6] Checking Technical Analysis, option cards, strike reading, the expiry tool and its traps, period levels, the Chart Reader link and drawings, paper trades, sector lists, order flow, fundamental report sources, versions, catalysts, conviction, economy and industry, the combined assessment, the Institutional Research desk, the Phase 11 QA checklist, Scanner and AI Dash board, a few seconds...
 set "PYTHON_DOTENV_DISABLED=1"
-set "CHECKS=insights.tests.test_technical insights.tests.test_strike_oi insights.tests.test_expiry insights.tests.test_job_lock insights.tests.test_orderflow insights.tests.test_sector_flow insights.tests.test_stock_scanner insights.tests.test_ai_dashboard insights.tests.test_phase4_tabs insights.tests.test_stop_running_app insights.tests.test_levels insights.tests.test_expiry_traps insights.tests.test_chart_link insights.tests.test_drawings insights.tests.test_drawing_patterns insights.tests.test_fundamentals insights.tests.test_fundamental_provenance insights.tests.test_fundamental_phase7 insights.tests.test_fundamental_phase8 insights.tests.test_combined insights.tests.test_research_desk insights.tests.test_qa_phase11 insights.tests.test_opening insights.tests.test_stretch insights.tests.test_stretch_swing insights.tests.test_splits insights.tests.test_actions insights.tests.test_job_lock insights.tests.test_positional insights.tests.test_market_news_filter insights.tests.test_chart_verdict insights.tests.test_preopen insights.tests.test_premarket_rebuild"
+set "CHECKS=insights.tests.test_technical insights.tests.test_strike_oi insights.tests.test_expiry insights.tests.test_job_lock insights.tests.test_orderflow insights.tests.test_sector_flow insights.tests.test_stock_scanner insights.tests.test_ai_dashboard insights.tests.test_phase4_tabs insights.tests.test_stop_running_app insights.tests.test_levels insights.tests.test_expiry_traps insights.tests.test_chart_link insights.tests.test_drawings insights.tests.test_drawing_patterns insights.tests.test_fundamentals insights.tests.test_fundamental_provenance insights.tests.test_fundamental_phase7 insights.tests.test_fundamental_phase8 insights.tests.test_combined insights.tests.test_research_desk insights.tests.test_qa_phase11 insights.tests.test_opening insights.tests.test_stretch insights.tests.test_stretch_swing insights.tests.test_splits insights.tests.test_actions insights.tests.test_job_lock insights.tests.test_positional insights.tests.test_market_news_filter insights.tests.test_chart_verdict insights.tests.test_preopen insights.tests.test_premarket_rebuild insights.tests.test_buildup"
 .venv\Scripts\python.exe -m unittest -q %CHECKS% >nul 2>&1
 if errorlevel 1 (
  echo The check found a problem. Details:
@@ -163,6 +163,13 @@ echo Share splits and bonuses are now taken out of the shared price file, so Swi
 echo volume checks no longer show old-price triggers. The next evening build repairs the saved prices by itself and keeps
 echo the old file as panel_before_split_fix.npz. NSE's own list of splits, bonuses and demergers is read every evening, so a small
 echo bonus ^(1:3, 1:4 or 1:5^) is no longer taken for a fall. Replayed on 289 past splits and bonuses: all 289 came out right.
+echo New at the top of Index Options, "Smart money": for NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY, SENSEX and Crude Oil it says
+echo whether CALL BUILDUP or PUT BUILDUP is heavy ^(since yesterday and in the last hour^), who is doing it ^(writers or buyers^),
+echo which way that leans, the support and resistance where the most puts and calls sit and whether they are being built or
+echo cut, and a guide: CE only, PE only, WAIT, or NO TRADE TODAY on expiry day, with entry, stop and target on the index.
+echo It was back-tested on NIFTY for three years: right on 57%% of days, then 49%% in the later year, and no way of trading it
+echo passed, so it is watch-only and says so ^(insights\expiry\buildup_study.py^). Crude Oil is now read before the F^&O stock scan.
+echo The AI Chart Reader 0.10.0 shows the same reading on index and crude charts: run its SETUP_CHART_READER.bat too.
 echo Paper trades are kept in %USERPROFILE%\.bharatsignal-insights\technical\paper_options.json and survive this setup.
 echo.
 echo SETUP COMPLETE.

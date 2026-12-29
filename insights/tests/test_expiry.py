@@ -1,6 +1,7 @@
 """The expiry tool (insights/expiry) on made-up candles and option chains. No real prices, no Dhan calls."""
 import math
 import tempfile
+import threading
 import unittest
 from datetime import datetime, timedelta
 from types import SimpleNamespace
@@ -396,6 +397,60 @@ class EngineTests(unittest.TestCase):
             self.assertEqual(perf['rows'][0]['outcome']['why'], 'target 2')
             self.assertAlmostEqual(perf['rows'][0]['outcome']['pct'], 45.)
 
+
+
+class BuildupEngineTests(unittest.TestCase):
+    """The call/put buildup of the last read, for the Index Options board and the AI Chart Reader."""
+    def test_board_and_chart_reader_answers(self):
+        with tempfile.TemporaryDirectory() as root:
+            eng = ExpiryEngine(service(root), clock=lambda: NOW)
+            before = {r['name']: r for r in eng.buildup()['rows']}
+            self.assertEqual(list(before), ['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'SENSEX', 'CRUDEOIL'])
+            self.assertFalse(before['NIFTY']['available'])
+            eng.analyse('NIFTY', now=NOW)
+            r = next(r for r in eng.buildup()['rows'] if r['name'] == 'NIFTY')
+            self.assertEqual((r['available'], r['side'], r['support']['strike'], r['resistance']['strike']), (True, 'BULLISH', 25000., 26000.))
+            self.assertEqual(r['action'], 'LOOK FOR CE ONLY')
+            self.assertTrue(r['tested']['watch_only'])
+            got = eng.recent('NIFTY')
+            self.assertEqual((got['available'], got['stale'], got['name']), (True, False, 'NIFTY'))
+            self.assertEqual(eng._asked, {})                         # fresh: no second read of the chain
+
+    def test_an_expiry_picked_by_hand_does_not_replace_the_nearest_on_the_board(self):
+        with tempfile.TemporaryDirectory() as root:
+            eng = ExpiryEngine(service(root), clock=lambda: NOW)
+            near = eng.analyse('NIFTY', now=NOW)['expiry']
+            later = [e for e in eng.expiries(*eng.resolve('NIFTY', NOW, None)[:2], NOW) if e != near][0]
+            self.assertEqual(eng.analyse('NIFTY', expiry=later, now=NOW)['expiry'], later)
+            self.assertEqual(eng.recent('NIFTY')['expiry'], near)
+
+    def test_the_first_question_starts_a_read_and_says_so(self):
+        with tempfile.TemporaryDirectory() as root:
+            eng = ExpiryEngine(service(root), clock=lambda: NOW)
+            got = eng.recent('NIFTY')
+            self.assertEqual((got['available'], got['preparing']), (False, True))
+            for t in threading.enumerate():
+                if t.name == 'ExpiryAsk':
+                    t.join(30)
+            self.assertTrue(eng.recent('NIFTY')['available'])
+
+    def test_crude_is_read_before_the_long_stock_scan(self):
+        with tempfile.TemporaryDirectory() as root:
+            eng, order = ExpiryEngine(service(root), clock=lambda: NOW), []
+            eng.analyse = lambda name, **k: order.append(name)
+            eng.stock_radar = lambda now: order.append('stocks')
+            eng.stock_deep = lambda now: order.append('deep')
+            eng.tick(NOW)
+            self.assertEqual(order[:7], ['NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'SENSEX', 'CRUDEOIL', 'stocks'])
+
+    def test_expiry_day_says_no_trade(self):
+        class ExpiryToday(Broker):
+            def expiry_list(self, item):
+                return ['2026-12-17', '2026-12-22', '2026-12-29']
+
+        with tempfile.TemporaryDirectory() as root:
+            r = ExpiryEngine(service(root, ExpiryToday()), clock=lambda: NOW).analyse('NIFTY', now=NOW)
+            self.assertEqual(r['buildup']['action'], 'NO TRADE TODAY')
 
 
 class StudyTests(unittest.TestCase):

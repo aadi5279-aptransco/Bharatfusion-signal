@@ -756,6 +756,13 @@ def create_app(service=None):
         try:return jsonify(service.chart_verdict(symbol))
         except Exception as exc:return jsonify(error=f'The tested lists could not be read just now ({type(exc).__name__})'),503
 
+    @app.get('/api/v1/chart-link/options/<symbol>')
+    def chart_link_options(symbol):
+        # Read-only, for the AI Chart Reader on this PC: call/put buildup and OI walls of an index, Crude Oil or F&O share.
+        if request.remote_addr not in ('127.0.0.1','::1'):return jsonify(error='Local requests only'),403
+        try:return jsonify(service.expiry.recent(symbol))
+        except Exception as exc:return jsonify(error=f'The option chain reading failed ({type(exc).__name__})'),503
+
     @app.get('/api/v1/chart-link/company/<symbol>')
     def chart_link_company(symbol):
         # Read-only, for the AI Chart Reader on this PC: the saved fundamental report and today's technical analysis combined.
@@ -776,6 +783,11 @@ def create_app(service=None):
     @app.get('/api/v1/expiry/summary')
     def expiry_summary():
         return jsonify(service.expiry.summary())
+
+    @app.get('/api/v1/expiry/buildup')
+    def expiry_buildup():
+        # Call buildup against put buildup, the OI walls and the plan of every index. Watch-only; nothing is ordered.
+        return jsonify(service.expiry.buildup())
 
     @app.get('/api/v1/expiry/stocks')
     def expiry_stocks():

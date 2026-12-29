@@ -20,6 +20,7 @@ from pathlib import Path
 import pandas as pd
 
 from insights.config import IST
+from insights.expiry import buildup as BU
 from insights.expiry import traps as TR
 from insights.expiry import chain as CH, diverge as DIV, futures as FU, price as PR, radar as RD, setup as SU
 from insights.expiry.store import Store
@@ -73,6 +74,8 @@ class ExpiryEngine:
         self.lock = threading.Lock()
         self.cache = {}
         self.latest = {}
+        self.nearest = {}                 # as latest, but never an expiry somebody picked by hand
+        self._asked, self._why = {}, {}   # the AI Chart Reader's questions: when a read was started, why it failed
         self.stocks = dict(status='Waiting for the first NSE scan', bullish=[], bearish=[], deep=[], updated_at=None)
         self._gates = {}
         self._stop = threading.Event()
@@ -152,6 +155,8 @@ class ExpiryEngine:
                 self.cache[ck] = (time.monotonic(), out)
                 if out.get('ok'):
                     self.latest[out['name']] = out
+                    if not expiry:
+                        self.nearest[out['name']] = out
         if alert and out.get('ok'):
             self._alerts(out, now)
         return out
@@ -217,6 +222,7 @@ class ExpiryEngine:
                          'worked out again from the option premiums.')
         snap_first = prev = None
         flows = {}
+        built = dict(available=False, reason='No option chain to read.')
         if rows and opt_under:
             tab = CH.table(rows, opt_under, years, trust)
             atm = CH.atm_view(tab, opt_under, years)
@@ -255,6 +261,16 @@ class ExpiryEngine:
                 self.store.record_iv(disp, day, atm.get('iv'))
             self.store.save(disp, expiry, now.timestamp(), day, opt_under, tab['atm'], atm.get('straddle'), atm.get('iv'), pc.get('oi'),
                             (walls.get('support') or {}).get('strike'), (walls.get('resistance') or {}).get('strike'), compact)
+            try:                                         # which side is built, the walls and the plan (buildup.py)
+                old = self.store.hour_ago(disp, expiry, day, now.timestamp())
+                built = BU.guide(tab, walls, opt_under, compact, old['rows'] if old else None,
+                                 datetime.fromtimestamp(old['ts'], IST).strftime('%H:%M') if old else None,
+                                 expiry_day=bool(exps) and exps[0] == day, live=live,
+                                 # The stop and target limits were set on NIFTY (IV about 12): crude moves more, so they widen with its IV.
+                                 scale=min(4., max(1., (atm.get('iv') or 30.)/12.)) if kind == 'commodity' else 1.)
+            except Exception:
+                log.exception('call/put buildup failed for %s', disp)
+                built = dict(available=False, reason='The buildup could not be worked out from this chain.')
         elif not chain_note:
             chain_note = 'The option chain came back empty.'
         if chain_note:
@@ -307,7 +323,7 @@ class ExpiryEngine:
                    futures=fut, card=card, data=data, notes=notes, disclaimer=NOTE,
                    underlying_id=str(item.get('id') or ''), underlying_segment=item.get('segment'),
                    price=self._price_out(P), chain=self._chain_out(ch, flows, opt_under), radar=radar, traps=trap,
-                   divergences=div_rows, lot=lot, missing=why,
+                   divergences=div_rows, lot=lot, missing=why, buildup=built,
                    timing=dict(candles=round(t1-t0, 1), chain=round(t2-t1, 1), total=round(time.monotonic()-t0, 1)))
         out = clean(out)
         if card.get('signal', '').startswith('BUY') and live:
@@ -483,6 +499,43 @@ class ExpiryEngine:
                                               bullish=len(self.stocks['bullish']), bearish=len(self.stocks['bearish'])),
                     now=self.clock().isoformat(timespec='seconds'), disclaimer=NOTE, not_proven=SU.NOT_PROVEN)
 
+    def buildup(self):
+        """The call/put buildup, walls and plan of every index and Crude Oil, from the last five-minute read."""
+        rows = []
+        for name in INDICES+('CRUDEOIL',):
+            r = self.nearest.get(name)
+            rows.append(dict(name=name, available=False, reason='Not read yet: refreshed every 5 minutes in market hours.') if not r else
+                        dict(r.get('buildup') or {}, name=name, expiry=r['expiry'], built=r['built'], market=r['market']))
+        return dict(rows=rows, tested=BU.TESTED, disclaimer=NOTE, now=self.clock().isoformat(timespec='seconds'))
+
+    def recent(self, name, max_age=330):
+        """For the AI Chart Reader: the last read when it is fresh (or the market is closed), else a new one is started in the
+        background and the answer says so. A chart asks again with every picture, so it must never cost a read each time."""
+        now = self.clock().astimezone(IST)
+        key = _norm(name)
+        key = 'CRUDEOIL' if key == 'CRUDE' else key
+        r = self.nearest.get(key)
+        age = (now-datetime.fromisoformat(r['built'])).total_seconds() if r else None
+        stale = r is None or (age > max_age and (r['market'] == 'LIVE' or age > 6*3600))
+        with self.lock:
+            ask = stale and time.monotonic()-self._asked.get(key, -1e9) > 60
+            if ask:
+                self._asked[key] = time.monotonic()
+        if ask:
+
+            def run():
+                try:
+                    self.analyse(name)
+                    self._why.pop(key, None)
+                except Exception as exc:
+                    self._why[key] = str(exc)[:200] if isinstance(exc, ValueError) else f'The option chain could not be read ({type(exc).__name__}); tried again with a later picture.'
+            threading.Thread(target=run, name='ExpiryAsk', daemon=True).start()
+        why = self._why.get(key)
+        if r is None:
+            return dict(available=False, preparing=why is None, name=key, reason=why or 'The option chain is being read; it shows with a later picture.')
+        return dict(r.get('buildup') or dict(available=False), name=r['name'], expiry=r['expiry'], built=r['built'], market=r['market'],
+                    age_s=round(age), stale=bool(stale))
+
     # ------------------------------------------------------------------ F&O stocks
     def _stock_items(self):
         return [x for x in self.service.instruments() if x.get('kind') == 'stock' and x.get('future')]
@@ -636,6 +689,15 @@ class ExpiryEngine:
                         done.append(name)
                     except Exception as exc:
                         log.info('Expiry %s skipped (%s)', name, type(exc).__name__)
+        # Before the F&O stock scan, which takes minutes: crude used to wait behind it.
+        if mcx and m % 5 >= 2 and (day, 'crude', slot) not in self._done:
+            self._done.add((day, 'crude', slot))
+            try:
+                self.analyse('CRUDEOIL', now=now, refresh=True, alert=True)
+                done.append('CRUDEOIL')
+            except Exception as exc:
+                log.info('Expiry crude skipped (%s)', type(exc).__name__)
+        if nse and m >= 9*60+20 and m % 5 >= 2:
             if m >= 9*60+25 and (day, 'stocks', m//10) not in self._done:
                 self._done.add((day, 'stocks', m//10))
                 try:
@@ -647,13 +709,6 @@ class ExpiryEngine:
                 self._done.add((day, 'deep', m//15))
                 self.stock_deep(now)
                 done.append('stock deep')
-        if mcx and m % 5 >= 2 and (day, 'crude', slot) not in self._done:
-            self._done.add((day, 'crude', slot))
-            try:
-                self.analyse('CRUDEOIL', now=now, refresh=True, alert=True)
-                done.append('CRUDEOIL')
-            except Exception as exc:
-                log.info('Expiry crude skipped (%s)', type(exc).__name__)
         if m % 5 == 4 and (day, 'reconcile', slot) not in self._done:
             self._done.add((day, 'reconcile', slot))
             self.reconcile(now)

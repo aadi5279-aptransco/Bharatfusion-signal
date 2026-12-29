@@ -8,7 +8,7 @@
 <body class="popup">
 <header>
   <strong>AI Chart Reader</strong>
-  <span class="pill muted">0.9 · verdict on every chart</span>
+  <span class="pill muted">0.10 · call or put buildup</span>
 </header>
 
 <section id="engine" class="row between"><span><span class="dot"></span><span id="engineText">Checking the engine…</span></span>
@@ -19,6 +19,15 @@
   <div id="vLevels" class="small"></div>
   <ul id="vWhy" class="small"></ul>
   <div id="vLean" class="small muted"></div>
+</section>
+
+<section class="card hidden" id="oiCard">
+  <div class="row between"><b id="oiTitle">Option writers</b><span id="oiSide" class="pill muted">—</span></div>
+  <div class="row between"><b id="oiBuildup"></b><b id="oiAction"></b></div>
+  <ul id="oiList" class="small guide"></ul>
+  <div id="oiPlanHead" class="small hidden"><b>Plan on the index</b> <span id="oiPlanNote" class="muted">(watch-only)</span></div>
+  <ul id="oiPlans" class="small guide"></ul>
+  <p id="oiNote" class="small muted"></p>
 </section>
 
 <section class="card">

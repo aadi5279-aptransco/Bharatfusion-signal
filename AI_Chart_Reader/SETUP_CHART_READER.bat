@@ -120,6 +120,11 @@ echo Version 0.9.0: every chart now shows one verdict, STRONG BUY, STRONG SELL o
 echo and on the chart's bar, with the entry, stop and target drawn on the chart ^(layer "Plan"^). STRONG comes only
 echo from a rule that passed its back-test after costs on both periods ^(the app's 09:30 and 09:40 big-money lists and
 echo the 25%% stretch from the 20-day average^); the chart's own trap checks did not, so they show as watch-only.
+echo Version 0.10.0: on index and crude oil charts, and on charts of their options and futures, the popup has a new card,
+echo "Option writers": whether CALL BUILDUP or PUT BUILDUP is heavy, which way it leans, support and resistance from open
+echo interest and the plan for the index. On the index's own chart both strikes are drawn ^(layer "OI walls"^). It needs the
+echo BharatSignal app running, is watch-only after its back-test and never makes a STRONG call. Also fixed: the bar on the
+echo chart now shows the STRONG BUY, STRONG SELL or NO TRADE verdict; until now only the popup did.
 echo How to work with it, step by step: AI_Chart_Reader_User_Manual.pdf in this folder.
 echo Press Reload on the AI Chart Reader card in chrome://extensions after this setup. Nothing is ever ordered.
 (<nul set /p="%CD%\extension")| clip

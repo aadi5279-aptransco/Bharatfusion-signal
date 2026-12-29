@@ -36,6 +36,7 @@ import InstitutionalResearch from './research.jsx';
 import {FnoPaper} from './paper_trades.jsx';
 import StrikeOI from './strike_oi.jsx';
 import Expiry from './expiry.jsx';
+import Buildup from './buildup.jsx';
 import HelpButton from './help.jsx';
 import ScorecardShortlist from './scorecard.jsx';
 import ParticipantTrend from './participant_trend.jsx';
@@ -1101,6 +1102,7 @@ function App(){
     active==='F&O Stocks'?e(Stretch0930,{tab:'fno'}):null,
     active==='F&O Stocks'?e(OpeningTop5,{tab:'fno'}):null,
     active==='F&O Stocks'?e(FnoPaper):null,
+    active==='Index Options'?e(Buildup):null,
     active==='Index Options'?e(StrikeOI):null,
     ['Index Options','F&O Stocks'].includes(active)?e(Expiry,{key:'expiry-'+active,tab:active==='Index Options'?'index':'stocks'}):null,
     ['Index Options','F&O Stocks'].includes(active)?e(OptionRetest,{key:active,tab:active==='Index Options'?'index':'stocks'}):null,

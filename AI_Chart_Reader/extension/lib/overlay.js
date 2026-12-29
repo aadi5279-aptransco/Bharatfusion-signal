@@ -4,7 +4,9 @@
 // picture they were read from: a ticking candle is fine, a scroll, a zoom or a new candle (a big change) is not.
 import { changedPct, classify } from './frame_diff.js';
 
-export const LAYERS = ['verdict', 'levels', 'zones', 'trendlines', 'channels', 'pitchfork', 'fibonacci', 'patterns', 'harmonics', 'htf', 'signals'];
+export const LAYERS = ['verdict', 'levels', 'zones', 'trendlines', 'channels', 'pitchfork', 'fibonacci', 'patterns', 'harmonics', 'htf', 'signals', 'oi'];
+const CALLS = ['STRONG BUY', 'STRONG SELL', 'NO TRADE'];
+const BUILDUPS = ['CALL BUILDUP HEAVY', 'PUT BUILDUP HEAVY', 'BOTH SIDES BUILT', 'BOTH SIDES CUT'];
 const SAFE_COLOUR = /^(#[0-9a-f]{3,8}|rgba?\([\d\s.,]+\)|transparent)$/i;
 
 export function fresh(frameThumb, nowThumb, s) {
@@ -50,6 +52,9 @@ export function toPage(payload, region) {
     shapes, counts, size: { w: region.w, h: region.h }, frameId: payload.frame_id ?? null,
     guide: (payload.guide || []).slice(0, 5).map(String), alignment: payload.alignment ? String(payload.alignment) : null,
     tested: payload.tested ? String(payload.tested) : null, matched: !!payload.matched,
+    // for the bar: the one verdict, and which side option writers build (an index or crude oil chart only)
+    verdict: CALLS.includes(payload.verdict?.call) ? { call: payload.verdict.call } : null,
+    writers: BUILDUPS.includes(payload.writers?.buildup) ? { buildup: payload.writers.buildup, side: String(payload.writers.side || '').slice(0, 10) } : null,
   };
 }
 

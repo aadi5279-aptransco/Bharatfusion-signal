@@ -640,3 +640,19 @@ line.ta-grid{stroke:var(--line);stroke-width:1;opacity:.6}
 .stretch-near{color:var(--amber,#d9901a)}
 .stretch-circuit{min-width:190px;white-space:normal}
 .stretch-stuck td:not(.stretch-circuit):not(:nth-child(2)){opacity:.6}
+/* Smart money: call/put buildup (buildup.jsx) */
+.xp .smb-table,.xp .smb-card .ta-table{width:100%;border-collapse:collapse}.xp .smb-table td,.xp .smb-table th{white-space:nowrap}
+.xp .smb-table td,.xp .smb-table th,.xp .smb-card .ta-table td,.xp .smb-card .ta-table th{text-align:left;vertical-align:middle;padding:7px 10px;font-size:13px;border-bottom:1px solid var(--xp-line)}
+.xp .smb-table th,.xp .smb-card .ta-table th{font-size:11.5px;font-weight:600;color:var(--muted)}.xp .smb-table tr.xp-atm td{background:rgba(119,173,250,.12)}
+.xp .smb-pick{background:none;border:0;color:inherit;font:inherit;font-weight:700;padding:0;cursor:pointer}
+.xp .smb-card{color:var(--xp-ink);margin-top:12px}.xp .smb-card .muted{color:var(--xp-muted)}.xp .smb-card .up{color:var(--xp-up)}.xp .smb-card .down{color:var(--xp-down)}.xp .smb-card .warn{color:var(--xp-warn)}
+.xp .smb-card .ta-table th,.xp .smb-card .ta-table td{border-color:var(--xp-line);color:inherit}
+.xp .smb-action{display:flex;flex-direction:column;align-items:flex-end;gap:4px}.xp .smb-action b{font-size:18px}
+.xp .smb-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin:10px 0}
+.xp .smb-window{border:1px solid var(--xp-line);border-radius:8px;padding:10px 12px}
+.xp .smb-bar{display:grid;grid-template-columns:42px 1fr auto;gap:8px;align-items:center;font-size:12px;margin-top:6px}
+.xp .smb-bar i{display:block;height:8px;background:var(--xp-line);border-radius:4px;overflow:hidden}.xp .smb-bar i b{display:block;height:100%;border-radius:4px}
+.xp .smb-bar b.ce{background:var(--xp-down)}.xp .smb-bar b.pe{background:var(--xp-up)}.xp .smb-bar b.cut{opacity:.45}
+.xp .smb-bar strong{font-variant-numeric:tabular-nums}
+.xp .smb-wall{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;margin-top:8px}.xp .smb-wall>span:first-child{flex-basis:100%}
+@media (max-width:760px){.xp .smb-action{align-items:flex-start}}

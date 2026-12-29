@@ -245,8 +245,45 @@ function renderVerdict(r, engineOk) {
   $('vLean').textContent = v.lean && v.lean.length ? `${v.lean_note || 'Watch-only'} ${v.lean.join(' · ')}` : '';
 }
 
+// Call buildup against put buildup and the OI support and resistance of the index, from the BharatSignal app's option chain.
+// Watch-only: its back-test did not pass, so it never changes the verdict above it.
+const oiAmount = v => !Number.isFinite(v) ? '—' : (v > 0 ? '+' : v < 0 ? '−' : '') +
+  (Math.abs(v) >= 1e7 ? (Math.abs(v) / 1e7).toFixed(2) + ' crore' : Math.abs(v) >= 1e5 ? (Math.abs(v) / 1e5).toFixed(1) + ' lakh' : fmt(Math.abs(v)));
+function renderOptions(r, engineOk) {
+  const card = $('oiCard');
+  const o = r && r.options;
+  card.classList.toggle('hidden', !engineOk || !o);
+  if (!engineOk || !o) return;
+  const list = $('oiList'), plans = $('oiPlans');
+  list.replaceChildren(); plans.replaceChildren();
+  const add = (ul, text, cls) => { const li = document.createElement('li'); if (cls) li.className = cls; li.textContent = text; ul.append(li); };
+  $('oiTitle').textContent = `Option writers · ${o.symbol || ''}`;
+  const side = $('oiSide');
+  const read = o.status === 'READ';
+  side.textContent = read ? o.side : o.preparing ? 'reading…' : 'DATA INSUFFICIENT';
+  side.className = `pill ${o.side === 'BULLISH' ? 'good' : o.side === 'BEARISH' ? 'warnpill' : 'muted'}`;
+  $('oiBuildup').textContent = read ? o.buildup || '' : '';
+  $('oiAction').textContent = read ? o.action || '' : '';
+  $('oiPlanHead').classList.toggle('hidden', !read || !(o.plans || []).length);
+  if (!read) { add(list, o.reason || 'No reading.'); $('oiNote').textContent = ''; return; }
+  $('oiPlanNote').textContent = o.expiry_day ? '(levels only: expiry day)' : '(watch-only)';
+  if (o.why) add(list, o.why);
+  for (const w of [o.day, o.hour]) {
+    if (w) add(list, `Since ${w.since}: calls ${oiAmount(w.ce_added)}, puts ${oiAmount(w.pe_added)}`, w.side === 'BULLISH' ? 'up' : w.side === 'BEARISH' ? 'down' : '');
+  }
+  if (o.resistance) add(list, `Resistance ${fmt(o.resistance.strike)} (most call OI, ${String(o.resistance.state || '').toLowerCase()})`, 'down');
+  if (o.support) add(list, `Support ${fmt(o.support.strike)} (most put OI, ${String(o.support.state || '').toLowerCase()})`, 'up');
+  add(list, `Price ${fmt(o.spot)}: ${String(o.where || '').toLowerCase()}`);
+  for (const p of o.plans || []) {
+    add(plans, `${p.option}: ${p.trigger}. Index entry ${fmt(p.entry)}, stop ${fmt(p.stop)}, target ${fmt(p.target)}`, p.option === 'CE' ? 'up' : 'down');
+  }
+  const at = o.built ? new Date(o.built).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' }) : '';
+  $('oiNote').textContent = [`Expiry ${o.expiry || '—'}, read ${at}${o.live ? '' : ' (market closed)'}${o.stale ? ', being read again' : ''}.`, o.tested].filter(Boolean).join(' ');
+}
+
 function renderReading(r, engineOk, sent) {
   renderVerdict(r, engineOk);
+  renderOptions(r, engineOk);
   renderGuide(r, engineOk);
   renderSignals(r, engineOk);
   renderCompany(r, engineOk);

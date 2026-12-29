@@ -10,6 +10,8 @@ drawings     zones, trendlines, channels, a pitchfork and Fibonacci from the app
              Without the app's drawings (app stopped, link off, or a chart the app does not read: any broker, TradingView,
              options, foreign markets) engine/standalone.py draws from the picture's own candles, labelled picture-only.
 company      for an NSE share: the app's fundamental report and technical analysis combined (Phase 9).
+options      for an index or crude oil chart, or a chart of its options: call buildup against put buildup and the OI
+             support and resistance from the app (watch-only: its back-test did not pass).
 """
 from __future__ import annotations
 
@@ -21,6 +23,7 @@ from . import config, signals as SG, standalone, verdict as VD
 from .coords import ChartMap, Map, app_symbol, app_timeframe, match
 
 FINISHED = ('previous_week', 'previous_day', 'previous_month', 'previous_quarter')
+OPTION_ROOTS = ('NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'SENSEX', 'CRUDEOIL')   # what the app reads chains of
 LAYERS = ('zones', 'trendlines', 'channels', 'pitchfork', 'fibonacci', 'patterns', 'harmonics')
 DRAW_COUNT = 400
 
@@ -319,7 +322,47 @@ def _drawings(link, sym, tf, cmap, app_rows, pane, matched):
 
 
 def link_reading(reading, parsed, link, *, opening=None):
-    """Adds chart_link, chart_map, levels and drawings to `reading` in place; returns it."""
+    """Adds chart_link, chart_map, levels, drawings and the option writers' view to `reading` in place; returns it."""
+    _link_reading(reading, parsed, link, opening=opening)
+    reading['options'] = _options(link, reading, parsed)
+    return reading
+
+
+def option_root(instrument):
+    """The index (or CRUDEOIL) whose option chain belongs to this chart, or None. An option's or a future's own chart counts."""
+    ins = instrument if isinstance(instrument, dict) else {}
+    if ins.get('status') != 'READ' or ins.get('kind') == 'equity':
+        return None
+    u = str(ins.get('underlying') or ins.get('symbol') or '').upper()
+    u = 'CRUDEOIL' if u.startswith('CRUDE') else u
+    return u if u in OPTION_ROOTS else None
+
+
+def _options(link, reading, parsed):
+    ins = (parsed or {}).get('instrument') if isinstance(parsed, dict) else None
+    root = option_root(ins)
+    if root is None:
+        return None
+    if link is None or not getattr(link, 'enabled', False) or not hasattr(link, 'options'):
+        return {'status': 'DATA INSUFFICIENT', 'symbol': root,
+                'reason': (getattr(link, 'why_off', None) or 'The link to the BharatSignal app is off.') + ' Open interest cannot be read from a picture.'}
+    got, err = link.options(root)
+    if not got or got.get('error') or not got.get('available'):
+        got = got or {}
+        return {'status': 'DATA INSUFFICIENT', 'symbol': root, 'preparing': bool(got.get('preparing')),
+                'reason': err or got.get('error') or got.get('reason') or 'No answer.'}
+    out = {k: got.get(k) for k in ('buildup', 'side', 'agree', 'day', 'hour', 'support', 'resistance', 'pin', 'where', 'action', 'why', 'plans',
+                                   'text', 'spot', 'live', 'expiry', 'expiry_day', 'built', 'stale')}
+    out.update(status='READ', symbol=root, tested=(got.get('tested') or {}).get('label'), watch_only=True)
+    # The two OI strikes are drawn only on the index's or crude oil's own chart, and only while its price agrees with the
+    # app's: a future or another contract month trades at another price, so its lines would be in the wrong place.
+    price, spot = (reading.get('current_price') or {}).get('value'), got.get('spot')
+    own = (ins or {}).get('kind') in ('index', 'commodity', 'commodity_future')
+    out['draw'] = bool(own and isinstance(price, (int, float)) and isinstance(spot, (int, float)) and spot > 0 and abs(price / spot - 1) <= .005)
+    return out
+
+
+def _link_reading(reading, parsed, link, *, opening=None):
     opening = int(opening or config.OPENING_MINUTES)
     parsed = parsed if isinstance(parsed, dict) else {}
     scale_d = (reading.get('price_scale') or {}).get('map')

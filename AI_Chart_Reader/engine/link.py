@@ -21,8 +21,8 @@ from urllib.error import HTTPError, URLError
 
 DEFAULT_URL = 'http://127.0.0.1:8765'
 LOCAL = ('127.0.0.1', 'localhost', '::1')
-TTL = {'levels': 60.0, 'candles': 20.0, 'drawings': 20.0, 'mtf': 20.0, 'company': 300.0, 'verdict': 30.0}
-WAIT = {'levels': 30.0, 'candles': 20.0, 'drawings': 30.0, 'mtf': 45.0, 'company': 20.0, 'verdict': 20.0}   # the app reads Dhan first: its first answer can take 10-20 s
+TTL = {'levels': 60.0, 'candles': 20.0, 'drawings': 20.0, 'mtf': 20.0, 'company': 300.0, 'verdict': 30.0, 'options': 60.0}
+WAIT = {'levels': 30.0, 'candles': 20.0, 'drawings': 30.0, 'mtf': 45.0, 'company': 20.0, 'verdict': 20.0, 'options': 10.0}   # the app reads Dhan first: its first answer can take 10-20 s
 PREPARING_TTL = 15.0    # a company view whose technical side is still being made is asked again soon
 
 
@@ -105,13 +105,21 @@ class AppLink:
     def company(self, symbol):
         """The share's saved fundamental report and today's technical analysis combined (insights/combined.py): an investment
         decision and the trading signals, kept apart. The app never reads a company page for this."""
-        path = f"/api/v1/chart-link/company/{urllib.parse.quote(str(symbol), safe='')}"
-        body, err = self._get(path, {}, TTL['company'], WAIT['company'])
+        return self._made_in_background('company', symbol)
+
+    def options(self, symbol):
+        """Call buildup against put buildup and the OI walls of an index or crude oil (insights/expiry/buildup.py). The app
+        answers from its last five-minute read of the option chain, or starts one and says so."""
+        return self._made_in_background('options', symbol)
+
+    def _made_in_background(self, what, symbol):
+        path = f"/api/v1/chart-link/{what}/{urllib.parse.quote(str(symbol), safe='')}"
+        body, err = self._get(path, {}, TTL[what], WAIT[what])
         if body and body.get('preparing'):
             with self.lock:
                 key = (path, ())
                 if key in self.cache:
-                    self.cache[key] = (time.monotonic() - (TTL['company'] - PREPARING_TTL),) + self.cache[key][1:]
+                    self.cache[key] = (time.monotonic() - (TTL[what] - PREPARING_TTL),) + self.cache[key][1:]
         return body, err
 
     def state(self):

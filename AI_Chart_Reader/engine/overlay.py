@@ -5,7 +5,7 @@ never takes a click and is hidden at the moment of every screenshot.
 
 Shapes: rect (x1, y1, x2, y2, fill), seg (a straight line x1, y1, x2, y2), poly (points), each with its layer, colour,
 dash and an optional label. Layers: levels, zones, trendlines, channels, pitchfork, fibonacci, patterns, harmonics, htf
-(the higher timeframes). Nothing here is new analysis: it is the reading, drawn.
+(the higher timeframes), oi (the strikes where call and put writers sit). Nothing here is new analysis: it is the reading, drawn.
 """
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ LEVEL_COLOURS = {'previous_week': '#f59e0b', 'previous_day': '#38bdf8', 'current
 LAYER_COLOURS = {'trendlines': '#f59e0b', 'channels': '#22d3ee', 'pitchfork': '#c084fc', 'fibonacci': '#facc15',
                  'patterns': '#e879f9', 'harmonics': '#a3e635', 'htf': '#e5e7eb'}
 ZONE_RGB = {'resistance': (248, 113, 113), 'support': (52, 211, 153), 'inside': (96, 165, 250)}
-LAYERS = ('verdict', 'levels', 'zones', 'trendlines', 'channels', 'pitchfork', 'fibonacci', 'patterns', 'harmonics', 'htf', 'signals')
+LAYERS = ('verdict', 'levels', 'zones', 'trendlines', 'channels', 'pitchfork', 'fibonacci', 'patterns', 'harmonics', 'htf', 'signals', 'oi')
 SIGNAL_COLOURS = {1: '#22c55e', -1: '#ef4444', 0: '#94a3b8'}
 KEY_FIB = ('0%', '38.2%', '50%', '61.8%', '78.6%', '100%')
 
@@ -98,6 +98,27 @@ def _verdict_shapes(reading):
     return out
 
 
+def _oi_shapes(reading):
+    """The strikes with the most call OI (resistance) and put OI (support) across the price pane (engine/enrich._options)."""
+    o = reading.get('options') or {}
+    m = (reading.get('price_scale') or {}).get('map')
+    pane = (reading.get('layout') or {}).get('price_pane')
+    if o.get('status') != 'READ' or not o.get('draw') or not m or not pane:
+        return []
+    from .coords import Map
+    mp = Map.from_dict(m)
+    out = []
+    for key, col, name in (('resistance', '#fb7185', 'Call OI resistance'), ('support', '#2dd4bf', 'Put OI support')):
+        w = o.get(key) or {}
+        if isinstance(w.get('strike'), (int, float)):
+            y = mp.y(w['strike'])
+            if y == y and pane[1] <= y <= pane[3]:
+                state = {'BEING BUILT': ' (being built)', 'BEING CUT': ' (being cut)'}.get(w.get('state'), '')
+                out.append(dict(layer='oi', type='seg', x1=pane[0], y1=round(y, 1), x2=pane[2], y2=round(y, 1), color=col, dash=[10, 4],
+                                label=f"{name} {_money(w['strike'])}{state}"))
+    return out
+
+
 def build(reading):
     """Everything to draw for one reading, in picture pixels, with the counts per layer."""
     shapes = []
@@ -131,6 +152,7 @@ def build(reading):
         elif e.get('y') is not None:
             shapes.append(dict(layer='signals', type='seg', x1=e['x'] - 2 * pitch, y1=e['y'], x2=e['x'] + 3 * pitch, y2=e['y'],
                                color=col, dash=[], label=name + ('' if (e.get('tested') or {}).get('works') else ' (watch-only)')))
+    shapes += _oi_shapes(reading)
     shapes += _verdict_shapes(reading)
     counts = {k: 0 for k in LAYERS}
     for s in shapes:
@@ -148,9 +170,12 @@ def payload(reading, summary=None):
     o = build(reading)
     g = (reading.get('drawings') or {}).get('guide') or {}
     mt = reading.get('mtf') or {}
+    oi = reading.get('options') or {}
+    writers = [f"Option writers, {oi.get('symbol')}: {oi.get('buildup')}, {oi.get('side')}; {oi.get('action')} (watch-only)."] if oi.get('status') == 'READ' else []
     return {'ok': True, 'frame_id': reading.get('frame_id'), 'read_at': reading.get('read_at'), 'status': 'READY',
             'size': o['size'], 'pane': o['pane'], 'shapes': o['shapes'], 'counts': o['counts'],
             'matched': (reading.get('chart_map') or {}).get('status') == 'MATCHED',
-            'guide': (g.get('summary') or [])[:2] + [w.get('text') for w in (g.get('watch') or [])[:3]],
+            'guide': writers + (g.get('summary') or [])[:2] + [w.get('text') for w in (g.get('watch') or [])[:3]],
             'alignment': (mt.get('alignment') or {}).get('text'), 'tested': g.get('tested'),
+            'writers': {k: oi.get(k) for k in ('symbol', 'buildup', 'side')} if oi.get('status') == 'READ' else None,
             'verdict': {k: (reading.get('verdict') or {}).get(k) for k in ('call', 'side', 'entry', 'stop', 'target', 'waiting')}}

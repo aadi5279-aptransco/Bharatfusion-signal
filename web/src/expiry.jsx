@@ -1,5 +1,6 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {PaperTrades,usePaperBook} from './paper_trades.jsx';
+import {BuildupCard} from './buildup.jsx';
 
 // Expiry tool (Index Options and F&O Stocks): one underlying read through price action, SMC, volume, futures OI and the
 // option chain, scored out of 100, with the Big Move Radar and trap warnings. Read-only Dhan data; nothing here places
@@ -7,7 +8,7 @@ import {PaperTrades,usePaperBook} from './paper_trades.jsx';
 const API='/api/v1/expiry';
 const PICKS=[['NIFTY','NIFTY 50'],['BANKNIFTY','BANK NIFTY'],['FINNIFTY','FINNIFTY'],['MIDCPNIFTY','MIDCAP NIFTY'],['SENSEX','SENSEX'],['CRUDEOIL','CRUDE OIL (MCX)'],['CRUDEOILM','CRUDE OIL MINI (MCX)']];
 const TFS=['1m','3m','5m','15m','30m','1h','daily'];
-const VIEWS=[['card','Signal card'],['chain','Option chain'],['oi','Institutional OI'],['smc','Structure (SMC)'],['radar','Big Move Radar'],['traps','Traps'],['div','Volume divergence'],['perf','Performance']];
+const VIEWS=[['card','Signal card'],['smart','Smart money'],['chain','Option chain'],['oi','Institutional OI'],['smc','Structure (SMC)'],['radar','Big Move Radar'],['traps','Traps'],['div','Volume divergence'],['perf','Performance']];
 const n2=v=>Number.isFinite(v)?v.toLocaleString('en-IN',{maximumFractionDigits:2}):'—';
 const n0=v=>Number.isFinite(v)?Math.round(v).toLocaleString('en-IN'):'—';
 const money=v=>Number.isFinite(v)?'₹'+n2(v):'—';
@@ -305,6 +306,7 @@ export default function Expiry({tab='index'}){
       <nav className="xp-views" role="tablist">{VIEWS.map(([k,l])=><button type="button" role="tab" aria-selected={view===k} key={k} className={view===k?'on':''} onClick={()=>setView(k)}>{l}
         {k==='radar'&&d.radar?.length?<small> {d.radar.length}</small>:null}</button>)}</nav>
       {view==='card'&&<Card d={d} busy={busy} paper={paper}/>}
+      {view==='smart'&&<><BuildupCard b={d.buildup} name={d.name}/><p className="small ta-tested-warn">{d.buildup?.tested?.label}</p></>}
       {view==='chain'&&<Chain ch={d.chain}/>}
       {view==='oi'&&<OI d={d}/>}
       {view==='smc'&&<SMC p={d.price}/>}

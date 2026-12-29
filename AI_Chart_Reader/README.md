@@ -223,6 +223,16 @@ one's structure, nearest resistance and support (judged against the same current
 lines and key Fibonacci levels are drawn on this chart: a higher timeframe's line is placed at the fraction of its own
 candle that each of this chart's candles falls in, so a 1-hour line keeps its true slope on a 5-minute chart.
 
+## Option writers card (0.10.0)
+
+On an index or crude oil chart, and on charts of their options and futures, with the BharatSignal app running, the popup
+shows whether call buildup or put buildup is heavy (nine strikes around the price, since yesterday's close and in the last
+hour), which way it leans, the support (most put OI) and resistance (most call OI) with whether they are being built or cut,
+and a plan with entry, stop and target on the index (`insights/expiry/buildup.py` in the app, `/api/v1/chart-link/options`).
+On the index's own chart both strikes are drawn (layer `oi`), only while the chart's price agrees with the app's within
+0.5%. It is watch-only: the back-test (`insights/expiry/buildup_study.py`) did not pass, so it never makes a STRONG call.
+Open interest is never read or guessed from a picture: without the app the card says DATA INSUFFICIENT.
+
 ## Company card and standalone mode (Phase 9)
 
 **Company card** (an NSE share's chart, with the BharatSignal app running): the popup shows the app's fundamental report

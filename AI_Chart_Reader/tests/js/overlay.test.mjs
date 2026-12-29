@@ -51,3 +51,13 @@ test('only the last few pictures are remembered', () => {
   for (let id = 1; id <= 6; id++) m = remember(m, id, `t${id}`, 4);
   assert.deepEqual(Object.keys(m), ['3', '4', '5', '6']);
 });
+
+test('the verdict and the option writers reach the bar, and only known words do', () => {
+  const r = { x: 0, y: 0, w: 800, h: 450 };
+  const o = toPage({ ...payload, verdict: { call: 'NO TRADE' }, writers: { symbol: 'NIFTY', buildup: 'CALL BUILDUP HEAVY', side: 'BEARISH' } }, r);
+  assert.deepEqual(o.verdict, { call: 'NO TRADE' });
+  assert.deepEqual(o.writers, { buildup: 'CALL BUILDUP HEAVY', side: 'BEARISH' });
+  for (const call of ['STRONG BUY', 'STRONG SELL']) assert.equal(toPage({ ...payload, verdict: { call } }, r).verdict.call, call);
+  assert.equal(toPage({ ...payload, verdict: { call: 'BUY NOW' }, writers: { buildup: 'x' } }, r).verdict, null);
+  assert.equal(toPage(payload, r).writers, null);
+});
