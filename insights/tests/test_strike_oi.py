@@ -71,6 +71,7 @@ class StrikeTests(unittest.TestCase):
             self.assertEqual((r['strike'], r['atm'], r['expiry']), (25550., 25550., '2026-12-22'))
             self.assertEqual(r['day']['reading'], 'CE')
             self.assertEqual(r['side'], 'CE')
+            self.assertEqual(r['verdict'], 'Leans CE: 25550 CE, watch-only')      # it lost in the back-test: never "buy"
             self.assertGreaterEqual(r['score'], SO.LEAN)
             self.assertEqual(set(r['parts']), {'sheet', 'recent', 'charts', 'index'})
             lv = r['card']['levels']
@@ -89,6 +90,11 @@ class StrikeTests(unittest.TestCase):
             so = SO.StrikeOI(SimpleNamespace(broker=Today(), root=root), SimpleNamespace(analyse=lambda s: {}), lambda i, n: True)
             self.assertEqual(so.analyse('NIFTY', now=NOW)['expiry'], '2026-12-22')
             self.assertEqual(so.analyse('NIFTY', expiry='2026-12-17', now=NOW)['expiry'], '2026-12-17')     # Still on the list.
+            for day in ('2026-12-17', '2026-12-22'):                         # No option buy on expiry day, on any expiry.
+                r = so.analyse('NIFTY', expiry=day, now=NOW)
+                self.assertIn('No trade today, expiry day', r['verdict'])
+                self.assertIsNone(r['card'])
+                self.assertIn('no option is bought today', r['gate'])
 
     def test_strike_without_candles_today_waits(self):
         class Quiet(Broker):

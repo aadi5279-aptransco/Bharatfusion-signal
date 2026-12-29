@@ -52,7 +52,7 @@ class TechnicalTab:
             self.strike.cache.clear()
         r = self.strike.analyse(index, strike, expiry, now)
         if not r.get('card'):
-            raise ValueError('The reading says wait now, so there is no side to paper trade.')
+            raise ValueError(r.get('gate') or 'The reading says wait now, so there is no side to paper trade.')
         if not r['card'].get('lot'):
             raise ValueError('The lot size of this contract is not loaded yet; try again in a minute.')
         if not (r['card'].get('levels') or {}).get('stop'):

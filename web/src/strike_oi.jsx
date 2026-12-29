@@ -49,11 +49,12 @@ export default function StrikeOI(){
     {d&&<>
       <div className={'so-verdict '+(d.side==='CE'?'up':d.side==='PE'?'down':'flat')}>
         <div><span className="small muted">{d.index} {money(d.spot)} · ATM {n2(d.atm)} · {d.expiry} expiry · {d.market==='LIVE'?'live':'market closed'} · read {new Date(d.built).toLocaleTimeString('en-IN',{timeZone:'Asia/Kolkata',hour:'2-digit',minute:'2-digit',second:'2-digit'})}</span>
-          <h4>{d.verdict}</h4></div>
+          <h4>{d.verdict}</h4><span className="ta-chip warn" title={d.tested}>Watch-only: lost in the back-test</span></div>
         <div className="so-score" title="−100 = every part points to the PE, +100 = every part points to the CE">
           <b>{sg(d.score,0)}</b><span className="small muted">score · side at ±{d.lean}</span>
           <div className="so-bar"><i style={{left:'50%',width:Math.abs(d.score)/2+'%',transform:d.score<0?'translateX(-100%)':'none'}} className={tone(d.score)}/></div></div>
       </div>
+      {d.gate&&<p className="small ta-tested-warn">{d.gate}</p>}
       <div className="table-wrap"><table className="ta-table so-parts"><thead><tr><th>Evidence</th><th>Weight</th><th>Points to</th><th>Why</th></tr></thead>
         <tbody>{Object.keys(NAMES).map(key=>{const v=d.parts?.[key];return <tr key={key}><td>{NAMES[key]}</td><td>{d.weights?.[key]}</td>
           <td className={tone(v)}>{v===undefined?'—':v>0?'CE '+sg(v):v<0?'PE '+sg(v):'neither'}</td><td className="small">{d.why?.[key]||'—'}</td></tr>;})}</tbody></table></div>
@@ -73,7 +74,7 @@ export default function StrikeOI(){
         </tbody></table></div>
       <p className="small muted">Each row is one completed five-minute candle of the {k} CE and PE: price change and OI change against the row before. Put writing (put OI up) with the CE rising reads CE; call writing with the PE rising reads PE.</p>
       {c&&<article className={'ta-plan ta-option '+(c.side==='CE'?'up':'down')}>
-        <header><h4>{c.contract}</h4><span className={'ta-chip '+(c.side==='CE'?'up':'down')}>{c.action}</span><span className="ta-chip warn" title={c.tested}>Not back-tested</span></header>
+        <header><h4>{c.contract}</h4><span className={'ta-chip '+(c.side==='CE'?'up':'down')}>{c.action}</span><span className="ta-chip warn" title={c.tested}>Lost in the back-test</span></header>
         <p className="small">Premium now {money(c.premium)}{c.bid&&c.ask?` (bid ${n2(c.bid)} / ask ${n2(c.ask)})`:''}{c.iv?' · IV '+n2(c.iv)+'%':''} · lot {c.lot||'not loaded yet'}</p>
         {lv?<><div className="ta-levels">
           <div><span>Buy {c.side} near</span><b>{money(lv.entry)}</b><small>{c.lot?'1 lot ≈ '+rs(lv.entry*c.lot):'per unit'}</small></div>

@@ -92,6 +92,7 @@ class GuideTests(unittest.TestCase):
         g = BU.guide(tab, w, 25010., now, then, '12:10')
         self.assertEqual(g['hour']['word'], 'PUT BUILDUP HEAVY')
         self.assertEqual((g['side'], g['action']), ('MIXED', 'WAIT'))
+        self.assertEqual(g['agree'], 'since yesterday bearish, since 12:10 bullish')      # the real start, not "the last hour"
         self.assertEqual(g['plans'], [])
 
     def test_where_the_price_is(self):

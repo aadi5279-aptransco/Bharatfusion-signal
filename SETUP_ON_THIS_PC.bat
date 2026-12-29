@@ -169,6 +169,9 @@ echo which way that leans, the support and resistance where the most puts and ca
 echo cut, and a guide: CE only, PE only, WAIT, or NO TRADE TODAY on expiry day, with entry, stop and target on the index.
 echo It was back-tested on NIFTY for three years: right on 57%% of days, then 49%% in the later year, and no way of trading it
 echo passed, so it is watch-only and says so ^(insights\expiry\buildup_study.py^). Crude Oil is now read before the F^&O stock scan.
+echo The strike reading below it is now back-tested too, and lost: 5.8%% then 5.4%% of the premium a trade after costs, with all
+echo ten settings losing in both periods. Its verdict now says Leans CE or PE, watch-only, and
+echo No trade today on an expiry day, like the rest of the tab.
 echo The AI Chart Reader 0.10.0 shows the same reading on index and crude charts: run its SETUP_CHART_READER.bat too.
 echo Paper trades are kept in %USERPROFILE%\.bharatsignal-insights\technical\paper_options.json and survive this setup.
 echo.

@@ -191,14 +191,15 @@ def guide(tab, walls, spot, now_rows=None, then_rows=None, since=None, expiry_da
         pin = None
     # The side: since yesterday and the last hour must not point different ways.
     a, b = day['side'], hour['side'] if hour else None
+    late = f'since {since}'                          # the real start: soon after the app starts it is less than an hour
     if a != 'NEUTRAL' and b in (None, 'NEUTRAL', a):
-        side, agree = a, 'the last hour agrees' if b == a else 'the last hour adds no side' if b else 'the last hour is not known yet'
+        side, agree = a, f'{late} agrees' if b == a else f'{late} adds no side' if b else 'the last hour is not known yet'
     elif a == 'NEUTRAL' and b in ('BULLISH', 'BEARISH'):
-        side, agree = b, 'only the last hour; the day as a whole is balanced'
+        side, agree = b, f'only {late}; the day as a whole is balanced'
     elif a == 'NEUTRAL':
         side, agree = 'SIDEWAYS', 'neither side leads'
     else:
-        side, agree = 'MIXED', f'since yesterday {a.lower()}, the last hour {b.lower()}'
+        side, agree = 'MIXED', f'since yesterday {a.lower()}, {late} {b.lower()}'
     where = 'NO WALLS READ'
     if ks is not None and spot < ks*(1-PAD):
         where = 'BELOW SUPPORT'
@@ -230,7 +231,7 @@ def guide(tab, walls, spot, now_rows=None, then_rows=None, since=None, expiry_da
         action = 'NO TRADE TODAY'
         why = 'It is expiry day: the app buys no options today. Use the levels to read the market only.'
     elif side == 'MIXED':
-        action, why = 'WAIT', 'The day and the last hour point different ways: wait until they agree.'
+        action, why = 'WAIT', f'Since yesterday and {late} point different ways: wait until they agree.'
     elif side == 'SIDEWAYS' or pin:
         action = 'WAIT'
         why = 'Writers sit on both sides, which tends to mean a range; option buyers lose to time decay in a range.'

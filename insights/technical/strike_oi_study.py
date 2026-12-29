@@ -17,6 +17,11 @@ strike_oi.premium_levels, stop to entry after T1 and to T1 after T2, out at T3, 
 taxes and fees, and half a per cent of the premium for the spread (option_math.round_cost).
 
 Variants are chosen on EARLIER only; LATER is read once, after the choice is written below.
+
+RESULT (29 Dec 2026). EARLIER: all ten variants lost, from -3.32% (PF 0.80) to -6.73% (PF 0.60) of the premium a trade; the
+live one, first in VARIANTS, -5.81% (-9.73 to -1.89), 362 trades, 20.2% won, PF 0.64. Choice: none; the live setting stays as
+it is, marked watch-only. LATER, read once for the record: all ten lost, the live one -5.40% (-10.94 to +0.14), 190 trades,
+18.9% won, PF 0.65.
 """
 from __future__ import annotations
 

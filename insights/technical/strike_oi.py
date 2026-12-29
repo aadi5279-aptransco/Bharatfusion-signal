@@ -35,9 +35,15 @@ LEAN = 30                    # Score (of 100) needed for a side.
 RECENT_BARS = 6              # 30 minutes of five-minute candles.
 KEEP = 30                    # Seconds one analysis is reused.
 TA_EVERY = 300               # Seconds between background Technical Analysis runs of one index.
-NOT_TESTED = ('Not back-tested yet: the test on NIFTY\'s past option candles (insights/technical/strike_oi_study.py) '
-              'has not finished downloading, so treat every verdict as a watch guide, not a trading signal. Every verdict '
-              'is saved and its live record is shown below. Paper-trade it before trading it.')
+TESTED = ('Watch-only: it lost in the back-test. Buying the first verdict of the day on NIFTY\'s weekly options, after costs, '
+          'lost 5.8% of the premium a trade from Jan 2024 to Nov 2025 (362 trades, 20% won, profit factor 0.64) and 5.4% from '
+          'Dec 2025 to Dec 2026 (190 trades, 19% won, 0.65). All ten settings tried lost in both periods. The index Technical '
+          'Analysis part was not in the test (insights/technical/strike_oi_study.py). Every verdict is saved and its live '
+          'record is shown below.')
+
+
+EXPIRY_DAY = ('It is expiry day: no option is bought today, on any expiry. NIFTY options bought on expiry day lost about 16% of '
+              'the premium a trade in the Expiry tool\'s back-test. The reading stays on for information.')
 
 
 def _f(x):
@@ -284,18 +290,22 @@ class StrikeOI:
         score = round(100*sum(WEIGHTS[k]*v for k, v in used.items())/total) if total else 0
         sheet_sign = np.sign(parts.get('sheet') or 0)
         if score >= LEAN and sheet_sign >= 0:
-            side, verdict = 'CE', f'Trade CE: buy the {want:g} CE'
+            side, verdict = 'CE', f'Leans CE: {want:g} CE, watch-only'
         elif score <= -LEAN and sheet_sign <= 0:
-            side, verdict = 'PE', f'Trade PE: buy the {want:g} PE'
+            side, verdict = 'PE', f'Leans PE: {want:g} PE, watch-only'
         else:
             side = None
             verdict = ('Wait: the sheet reading points the other way' if abs(score) >= LEAN else 'Wait: the evidence is mixed')
         if len(table) < 3 and 'charts' not in parts:
             side, verdict = None, 'Wait: too little trading at this strike today to read it; try a strike nearer the ATM'
+        # The user's rule of 18 Dec 2026, as in the Expiry tool: on an index's expiry day no option is bought, on any expiry.
+        gate = EXPIRY_DAY if expiries[0] == now.date().isoformat() else None
+        if side and gate:
+            verdict = f'No trade today, expiry day: the reading leans {side}'
         lot = self._lot(item, ce if side != 'PE' else pe, want, side or 'CE', expiry)
         when = datetime.fromisoformat(expiry).strftime('%d %b').upper()
         card = None
-        if side:
+        if side and not gate:
             x, f = (c, fce) if side == 'CE' else (p, fpe if fce is not None else None)
             entry = x['ask'] or x['last']
             spread = x['ask']-x['bid'] if x['ask'] and x['bid'] else None
@@ -305,12 +315,12 @@ class StrikeOI:
             card = dict(style='intraday', side=side, status='Selected', action=f'BUY {side}', contract=f'{name} {when} {want:g} {side}',
                         strike=want, expiry=expiry, premium=x['last'], bid=x['bid'], ask=x['ask'], iv=x['iv'], lot=lot,
                         levels=lv, security_id=x['security_id'], segment=seg, kind='index', exchange=exchange, underlying=name,
-                        underlying_stop=None, square_off='15:15', tested=NOT_TESTED)
+                        underlying_stop=None, square_off='15:15', tested=TESTED)
         out = dict(built=now.isoformat(timespec='seconds'), symbol=name, index=name, strike=want, atm=atm, expiry=expiry,
                    expiries=expiries[:6], spot=spot, ce=c, pe=p, day=day, table=table[-80:], parts={k: round(v, 2) for k, v in used.items()},
-                   why=why, weights=WEIGHTS, score=score, lean=LEAN, side=side, verdict=verdict, lot=lot, card=card,
+                   why=why, weights=WEIGHTS, score=score, lean=LEAN, side=side, verdict=verdict, gate=gate, lot=lot, card=card,
                    options=[card] if card else [], underlying_id=item['id'], underlying_segment='IDX_I', index_ta=ta,
-                   market='LIVE' if self.is_open(item, now) else 'CLOSED', tested=NOT_TESTED,
+                   market='LIVE' if self.is_open(item, now) else 'CLOSED', tested=TESTED,
                    method=('As in the sheet: put OI change beside the CE price, call OI change beside the PE price. Put '
                            'writing with a rising CE points to the CE; call writing with a rising PE points to the PE. '
                            f'Weights: sheet since yesterday {WEIGHTS["sheet"]}, last 30 minutes {WEIGHTS["recent"]}, '
