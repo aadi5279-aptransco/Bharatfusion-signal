@@ -147,7 +147,8 @@ class EngineTests(unittest.TestCase):
                 self.assertEqual([c['name'] for c in x['checks']], list(EC.NAMES))
                 lv = x['levels']
                 self.assertEqual(lv['option'], opt)
-                self.assertTrue(lv['stop'] < lv['entry'] < lv['targets'][0] < lv['targets'][1])
+                self.assertTrue(lv['stop'] < lv['entry'] < lv['targets'][0] < lv['targets'][1] < lv['targets'][2])
+                self.assertEqual(len(lv['reward_per_lot']), 3)
             ce = {c['name']: c for c in got['sides']['CE']['checks']}
             self.assertEqual((ce['Market direction']['state'], ce['Option chain']['state']), ('YES', 'YES'))
             self.assertIn('India VIX 12.0', ce['Volatility']['text'])
@@ -159,6 +160,20 @@ class EngineTests(unittest.TestCase):
                 if t.name == 'ExpiryAsk':
                     t.join(30)
             self.assertTrue(next(x for x in board['rows'] if x['name'] == 'NIFTY')['available'])
+
+    def test_in_the_evening_crude_is_read_first_and_an_old_index_read_is_not_a_signal(self):
+        with tempfile.TemporaryDirectory() as root:
+            evening = NOW.replace(hour=21, minute=20)
+            e = ExpiryEngine(service(root, VixBroker()), clock=lambda: evening)
+            asked = []
+            e._read_missing = asked.extend
+            side = dict(word='CHECKS MET', yes=6)
+            e.nearest['NIFTY'] = dict(entry_check=dict(available=True, sides=dict(CE=side, PE=dict(word='NO ENTRY', yes=1))), expiry='2026-12-22', built='x', market='LIVE')
+            rows = {r['name']: r for r in e.entry_board()['rows']}
+            self.assertEqual((asked[0], len(asked)), ('CRUDEOIL', 5))
+            self.assertEqual((rows['CRUDEOIL']['market'], rows['NIFTY']['market']), ('LIVE', 'CLOSED'))
+            self.assertEqual([x['word'] for x in rows['NIFTY']['sides'].values()], ['MARKET CLOSED', 'NO ENTRY'])
+            self.assertEqual(side['word'], 'CHECKS MET')                       # the saved read itself is not changed
 
     def test_missing_inputs_are_no_data_not_a_failure(self):
         with tempfile.TemporaryDirectory() as root:

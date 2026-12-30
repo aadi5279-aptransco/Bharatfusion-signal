@@ -688,16 +688,16 @@ function PremarketWatch({data={}}){
        group('Prior-day negative momentum ranks',data.losers||[])),
    e('p',{className:'small muted'},data.note||'Starts at 8:00 AM on an eligible session when app is running and broker history is accessible.'));
 }
-// The five option cells of a setup found on the index: strike, entry, stop and two targets in rupees (server: expiry option_prices).
+// The six option cells of a setup found on the index: strike, entry, stop and three targets in rupees (server: expiry option_prices).
 function optionCells(x){
  const l=x.option_levels;
- if(!l)return [x.spot_entry==null?'—':'index '+x.spot_entry,'—','—','—','—'];
- return [l.strike+' '+l.option,...[l.entry,l.stop,l.targets[0],l.targets[1]].map(v=>e('b',null,price(v)))];
+ if(!l)return [x.spot_entry==null?'—':'index '+x.spot_entry,'—','—','—','—','—'];
+ return [l.strike+' '+l.option,...[l.entry,l.stop,...[0,1,2].map(i=>l.targets[i])].map(v=>e('b',null,price(v)))];
 }
 function OpeningOptionSetups({items=[]}){
  const [index,setIndex]=useState(0);
  const selected=items[Math.min(index,Math.max(0,items.length-1))]||null;
- const names=['Underlying','Strategy','State','Side','CE trigger','PE trigger','Option','Entry ₹','Stop-loss ₹','Target 1 ₹','Target 2 ₹','Option status','Why / latest closes'];
+ const names=['Underlying','Strategy','State','Side','CE trigger','PE trigger','Option','Entry ₹','Stop-loss ₹','Target 1 ₹','Target 2 ₹','Target 3 ₹','Option status','Why / latest closes'];
  const rows=items.map((x,i)=>{
    const values=[x.underlying,x.strategy,x.state,x.side||'—',
      x.trigger_ce??'—',x.trigger_pe??'—',...optionCells(x),x.trade_status||'UNVERIFIED',e('div',null,x.reason||'Waiting for scan',e('small',null,' Last closes: ',(x.last_two_closes||[]).join(' / ')||'—'))];
@@ -729,7 +729,7 @@ function OpeningOptionSetups({items=[]}){
 function FibOptionSetups({items=[]}){
  const [active,setActive]=useState(0);
  const selected=items[Math.max(0,Math.min(active,items.length-1))]||null;
- const heads=['Spot symbol','Strategy','State','Side','0','0.44','0.50','1','Option','Entry ₹','Stop-loss ₹','Target 1 ₹','Target 2 ₹','OI'];
+ const heads=['Spot symbol','Strategy','State','Side','0','0.44','0.50','1','Option','Entry ₹','Stop-loss ₹','Target 1 ₹','Target 2 ₹','Target 3 ₹','OI'];
  const rows=items.map((x,i)=>{
    const fib=x.fib||{};
    const values=[x.underlying,x.strategy,x.trade_status||x.state||'WAITING',

@@ -169,7 +169,7 @@ class PickTests(unittest.TestCase):
 
     def test_levels_follow_the_shares_own_range(self):
         p = ST.plan('swing', tech('A'))
-        self.assertEqual((p['entry'], p['stop'], p['target1'], p['target2'], p['risk_pct']), (100., 94., 112., 118., 6.))
+        self.assertEqual((p['entry'], p['stop'], p['target1'], p['target2'], p['target3'], p['risk_pct']), (100., 94., 106., 112., 118., 6.))
         self.assertEqual((ST.plan('multibagger', tech('A')), ST.plan('swing', tech('A', atr=None)), ST.plan('swing', tech('A', atr=60.))), ({}, {}, {}))
 
 
@@ -193,6 +193,9 @@ class MomentumTests(unittest.TestCase):
         self.assertEqual({k: [x['symbol'] for x in v] for k, v in got.items()}, dict(BUY=['UP'], SELL=['DROP']))
         up = got['BUY'][0]
         self.assertEqual((up['lead'], up['verdict'], up['stop']), (1.5, 'UNKNOWN', 102.))
+        self.assertEqual((up['target1'], up['target2'], up['target3']), (104., 105., 106.))
+        drop = got['SELL'][0]
+        self.assertTrue(drop['target3'] < drop['target2'] < drop['target1'] < drop['price'] < drop['stop'])
 
     def test_a_buy_needs_a_strong_business_and_an_unread_one_is_marked(self):
         rows = quotes(WEAKUP=(3., 3., 103., 102.), GOODUP=(3., 3., 103., 102.), NEWUP=(3., 3., 103., 102.), GOODDOWN=(-3., 3., 97., 98.))
@@ -281,6 +284,13 @@ class EngineTests(unittest.TestCase):
         x = self.st.intraday(at(11, 0))['picks'][0]
         self.assertEqual((x['state'], x['net'] < -1), ('STOPPED', True))
         self.assertEqual(len(self.st.intraday(at(11, 0))['picks']), 1)
+
+    def test_a_pick_saved_without_targets_still_shows_three(self):
+        pick = dict(symbol='OLD', side='SELL', entry=100., stop=101., state='OPEN', last=99.)
+        (self.home/'strong_day.json').write_text(json.dumps(dict(day='2026-12-30', checks=['10:30'], picks=[pick, dict(pick, symbol='NEW', target1=98.5)])), 'utf-8')
+        old, new = self.st.intraday(datetime(2026, 12, 30, 21, 0, tzinfo=IST))['picks']
+        self.assertEqual((old['target1'], old['target2'], old['target3']), (99., 98., 97.))
+        self.assertEqual(new['target1'], 98.5)
 
     def test_yesterdays_quotes_make_no_picks(self):
         self.round = dict(day='2026-12-29', rows=quotes(UP=(3., 3., 103., 102.)))

@@ -276,7 +276,7 @@ class ExpiryEngine:
                                  # The stop and target limits were set on NIFTY (IV about 12): crude moves more, so they widen with its IV.
                                  scale=min(4., max(1., (atm.get('iv') or 30.)/12.)) if kind == 'commodity' else 1.)
                 for p in built.get('plans') or []:       # the same plan as option prices, at the strike nearest to its entry
-                    p['levels'] = self._option_levels(tab, p['option'], p['entry'], p['stop'], p['target'], opt_under, years, 1, exchange)
+                    p['levels'] = self._option_levels(tab, p['option'], p['entry'], p['stop'], [p['target']], opt_under, years, 1, exchange)
             except Exception:
                 log.exception('call/put buildup failed for %s', disp)
                 built = dict(available=False, reason='The buildup could not be worked out from this chain.')
@@ -318,7 +318,7 @@ class ExpiryEngine:
             lot = self._lot(item, kind, leg.get('sid'), expiry, atm_row['strike'], 'CE', fixed_lot)
         for p in built.get('plans') or []:
             if p.get('levels') and lot:
-                p['levels'] = self._option_levels(ch['table'], p['option'], p['entry'], p['stop'], p['target'], opt_under, years, lot, exchange)
+                p['levels'] = self._option_levels(ch['table'], p['option'], p['entry'], p['stop'], [p['target']], opt_under, years, lot, exchange)
         if ch['table'].get('rows') and opt_under and kind != 'share':
             self._tables[disp] = dict(tab=ch['table'], spot=opt_under, expiry=expiry, years=years, lot=lot or 1, exchange=exchange, built=now)
         ctx = dict(now=now, spot=spot and round(spot, 2), opt_spot=opt_under, basis=basis, expiry=expiry, years=years, lot=lot,
@@ -548,17 +548,25 @@ class ExpiryEngine:
         threading.Thread(target=run, name='ExpiryAsk', daemon=True).start()
 
     @staticmethod
-    def _option_levels(tab, opt, entry, stop, target, spot, years, lot, exchange):
-        """An index plan as option prices: the strike nearest to the index entry, the premium expected there, the small stop."""
+    def _option_levels(tab, opt, entry, stop, targets, spot, years, lot, exchange):
+        """An index plan as option prices: the strike nearest to the index entry, the premium expected there, the small stop and
+        always three targets. The plan's own index targets come first; a missing one is a further 60% of the first distance."""
         rows = [r for r in tab.get('rows') or [] if (r[opt.lower()].get('mid') or 0) > 0]
-        if not rows or not all(isinstance(v, (int, float)) for v in (entry, stop, target)):
+        good = lambda v: isinstance(v, (int, float)) and v == v
+        s = 1 if opt == 'CE' else -1
+        if not rows or not good(entry) or not good(stop):
             return None
+        away = sorted({round(s*(t-entry), 4) for t in targets if good(t) and s*(t-entry) > 0})[:3]
+        if not away:
+            return None
+        while len(away) < 3:
+            away.append(away[-1]+.6*away[0])
         row = min(rows, key=lambda r: abs(r['strike']-entry))
-        lv = SU.premium_levels(row[opt.lower()], row['strike'], opt, tab.get('forward') or spot, spot, years, entry, stop, [dict(price=target), dict(price=entry+1.6*(target-entry))], lot, exchange)
+        lv = SU.premium_levels(row[opt.lower()], row['strike'], opt, tab.get('forward') or spot, spot, years, entry, stop, [dict(price=entry+s*d) for d in away], lot, exchange)
         return dict(lv, strike=row['strike'], option=opt) if lv else None
 
     def option_prices(self, items, now=None):
-        """Setups given as index levels (spot_entry, spot_sl, spot_t1 and a CE or PE side) with the same trade as option prices
+        """Setups given as index levels (spot_entry, spot_sl, spot_t1, spot_t2 and a CE or PE side) with the same trade as option prices
         added, from the last chain read of their index. Older than 15 minutes: left out, and the row keeps its index levels."""
         now = now or self.clock()
         out = []
@@ -568,7 +576,7 @@ class ExpiryEngine:
             t = self._tables.get(name)
             if t and x.get('side') in ('CE', 'PE') and x.get('spot_entry') is not None and (now-t['built']).total_seconds() < 900:
                 try:
-                    x = dict(x, option_levels=self._option_levels(t['tab'], x['side'], x['spot_entry'], x['spot_sl'], x['spot_t1'], t['spot'], t['years'], t['lot'], t['exchange']))
+                    x = dict(x, option_levels=self._option_levels(t['tab'], x['side'], x['spot_entry'], x['spot_sl'], [x.get('spot_t1'), x.get('spot_t2')], t['spot'], t['years'], t['lot'], t['exchange']))
                 except Exception:
                     log.exception('option prices failed for %s', name)
             out.append(x)
@@ -603,16 +611,26 @@ class ExpiryEngine:
                 kept['vix_at'] = clock
             return kept['flow'], kept['vix']
 
+    def _open_now(self, name, now):
+        return bool(DA.market_open(now, self.holidays(), dict(kind='commodity') if name in COMMODITIES else dict(segment='IDX_I')))
+
     def entry_board(self):
-        """The seven checks of every index and Crude Oil, from the last five-minute read."""
-        rows = []
+        """The seven checks of every index and Crude Oil, from the last five-minute read. `market` is the market now, not at the
+        read: a read of 15:28 must not say CHECKS MET in the evening."""
+        rows, now = [], self.clock().astimezone(IST)
         for name in INDICES+('CRUDEOIL',):
-            r = self.nearest.get(name)
-            rows.append(dict(name=name, available=False, reason='Being read now; it shows in about a minute.') if not r else
-                        dict(r.get('entry_check') or dict(available=False, reason='Not read yet.'), name=name, spot=r.get('spot'), expiry=r['expiry'], built=r['built'],
-                             market=r['market'], lot=r.get('lot')))
-        self._read_missing([r['name'] for r in rows if not r['available'] and not self.nearest.get(r['name'])])
-        return dict(rows=rows, names=list(EC.NAMES), need=EC.NEED, tested=EC.TESTED, stop_rule=ST.TEXT, disclaimer=NOTE, now=self.clock().isoformat(timespec='seconds'))
+            r, live = self.nearest.get(name), self._open_now(name, now)
+            market = 'LIVE' if live else 'CLOSED'
+            if not r:
+                rows.append(dict(name=name, available=False, market=market, reason='Being read now; it shows in about a minute.'))
+                continue
+            c = r.get('entry_check') or dict(available=False, reason='Not read yet.')
+            if not live and c.get('sides'):
+                c = dict(c, sides={k: dict(x, word='MARKET CLOSED') if x['word'] == 'CHECKS MET' else x for k, x in c['sides'].items()})
+            rows.append(dict(c, name=name, spot=r.get('spot'), expiry=r['expiry'], built=r['built'], market=market, lot=r.get('lot')))
+        # The open markets first: in the evening Crude Oil, which used to wait behind five closed indices.
+        self._read_missing([r['name'] for r in sorted(rows, key=lambda r: r['market'] != 'LIVE') if not r['available'] and not self.nearest.get(r['name'])])
+        return dict(rows=rows, names=list(EC.NAMES), need=EC.NEED, tested=EC.TESTED, stop_rule=ST.TEXT, disclaimer=NOTE, now=now.isoformat(timespec='seconds'))
 
     def buildup(self):
         """The call/put buildup, walls and plan of every index and Crude Oil, from the last five-minute read."""

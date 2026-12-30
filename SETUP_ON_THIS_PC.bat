@@ -185,6 +185,8 @@ echo Fixed: after a monthly expiry the F^&O build-up compared the new contract w
 echo New at the top of Intraday, Swing Trades, Positional and Multibagger: one short list of strong shares, business and trend both
 echo checked, each share once. Everything that was there before is under "Show all other lists". All four were back-tested and did not beat
 echo the average share in the later year, so they are watch-only ^(insights\strong_study.py^).
+echo Entry, stop-loss and targets 1 to 3 are now on every new card ^(the first version of 30 Dec showed two targets, and none on
+echo Intraday^). When NSE is closed, Index Options opens on Crude Oil while MCX is open.
 echo Paper trades are kept in %USERPROFILE%\.bharatsignal-insights\technical\paper_options.json and survive this setup.
 echo.
 echo SETUP COMPLETE.

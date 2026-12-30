@@ -180,7 +180,9 @@ def risk(lv, trg, why, spread=None, spread_max=1.):
     if not lv:
         return _row(NAMES[6], NONE, why or 'No premium levels')
     rr = lv['rr_net'][1] if len(lv.get('rr_net') or []) > 1 else 0
-    text = (f"{lv['strike']:g} {lv['option']} at ₹{lv['entry']:,.2f}: stop ₹{lv['stop']:,.2f}, target 1 ₹{lv['targets'][0]:,.2f}, target 2 ₹{lv['targets'][1]:,.2f}; "
+    text = (f"{lv['strike']:g} {lv['option']} at ₹{lv['entry']:,.2f}: stop ₹{lv['stop']:,.2f}, target 1 ₹{lv['targets'][0]:,.2f}, target 2 ₹{lv['targets'][1]:,.2f}" +
+            (f", target 3 ₹{lv['targets'][2]:,.2f}" if len(lv['targets']) > 2 else '')+
+            "; "
             f"target 2 pays {rr} times the risk after costs")
     if _f(spread) and spread > spread_max:
         return _row(NAMES[6], NO, f'The gap between buyers and sellers is {spread:.1f}% of the price ({spread_max:g}% is the most): it costs too much to get in and out. {text}')

@@ -33,11 +33,11 @@ export function BuildupCard({b,name}){
       <div className="smb-window"><div className="small muted">Support and resistance</div>
         <b>{b.where}</b>{wall(b.resistance,'Resistance (call wall)')}{wall(b.support,'Support (put wall)')}
         {b.pin&&<p className="small warn">Both walls are at {n0(b.pin)}: price tends to stay near it.</p>}</div></div>
-    {b.plans?.length>0&&<div className="table-wrap"><table className="ta-table"><thead><tr><th>Plan{b.expiry_day?' (levels only: expiry day)':''}</th><th>Trigger</th><th>Option</th><th>Entry</th><th>Stop-loss</th><th>Target 1</th><th>Target 2</th></tr></thead>
+    {b.plans?.length>0&&<div className="table-wrap"><table className="ta-table"><thead><tr><th>Plan{b.expiry_day?' (levels only: expiry day)':''}</th><th>Trigger</th><th>Option</th><th>Entry</th><th>Stop-loss</th><th>Target 1</th><th>Target 2</th><th>Target 3</th></tr></thead>
       <tbody>{b.plans.map(p=><tr key={p.kind}><td><Chip t={p.option==='CE'?'up':'down'}>{p.option}</Chip> {p.kind==='pullback'?'on a pullback':'on a break'}</td><td className="small">{p.trigger}</td>
-        {p.levels?<><td>{n0(p.levels.strike)} {p.option}</td><td><b>₹{n2(p.levels.entry)}</b><div className="small muted">index {n0(p.entry)}</div></td><td className="down"><b>₹{n2(p.levels.stop)}</b></td><td className="up"><b>₹{n2(p.levels.targets[0])}</b></td><td className="up"><b>₹{n2(p.levels.targets[1])}</b></td></>
-          :<td colSpan={5} className="small muted">The option price could not be read. Index levels: entry {n0(p.entry)}, stop {n0(p.stop)}, target {n0(p.target)}</td>}</tr>)}</tbody></table>
-      <p className="small muted">Option prices expected when the index reaches the entry, from the chain's own volatility. The stop is never more than 15% of the option price.</p></div>}
+        {p.levels?<><td>{n0(p.levels.strike)} {p.option}</td><td><b>₹{n2(p.levels.entry)}</b><div className="small muted">index {n0(p.entry)}</div></td><td className="down"><b>₹{n2(p.levels.stop)}</b></td>{p.levels.targets.map((t,i)=><td key={i} className="up"><b>₹{n2(t)}</b></td>)}</>
+          :<td colSpan={6} className="small muted">The option price could not be read. Index levels: entry {n0(p.entry)}, stop {n0(p.stop)}, target {n0(p.target)}</td>}</tr>)}</tbody></table>
+      <p className="small muted">Option prices expected when the index reaches the entry, from the chain's own volatility. The stop is never more than 15% of the option price. Target 1 is the next wall; 2 and 3 are 1.6 and 2.2 times as far.</p></div>}
     {[...(b.text||[]).slice(b.hour?2:1),...(b.notes||[])].map((x,i)=><p key={i} className="small">• {x}</p>)}
   </article>;
 }

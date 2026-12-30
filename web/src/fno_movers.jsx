@@ -21,7 +21,7 @@ function Card({x,i}){
       <div><dt>Volume</dt><dd>{ok(x.rvol)?x.rvol.toFixed(1)+'×':'—'}<div className="small muted">of usual</div></dd></div>
       <div><dt>Move still likely</dt><dd>{ok(x.left)?'about '+x.left+'%':'—'}<div className="small muted">high to low; usual day {n2(x.usual)}%</div></dd></div>
       {l&&<><div><dt>{n2(l.strike)} {l.option}, entry</dt><dd>{rs(l.entry)}</dd></div><div><dt>Stop-loss{ok(l.stop_pct)?` (${l.stop_pct}%)`:''}</dt><dd className="negative-text">{rs(l.stop)}</dd></div>
-        <div><dt>Target 1</dt><dd className="positive-text">{rs(l.targets?.[0])}</dd></div><div><dt>Target 2</dt><dd className="positive-text">{rs(l.targets?.[1])}</dd></div></>}
+        {(l.targets||[]).map((t,k)=><div key={k}><dt>Target {k+1}</dt><dd className="positive-text">{rs(t)}</dd></div>)}</>}
       {s&&<div><dt>Checks</dt><dd>{s.yes} of 7<div className="small muted">{s.word.toLowerCase()}</div></dd></div>}</dl>
     {!o&&<p className="small muted">{x.option_note}</p>}
     <p className="small">{x.why.length?x.why.join(' · '):'The five readings do not agree on a side.'}{x.against.length?<span className="muted"> · Against: {x.against.join(', ')}</span>:null}</p>

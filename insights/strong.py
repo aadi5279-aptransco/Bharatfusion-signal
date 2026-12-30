@@ -98,14 +98,14 @@ def fits(tab, r, b):
 
 
 def plan(tab, r):
-    """Entry, stop and two targets from the share's own average range; none for a holding of years."""
+    """Entry, stop and three targets (1, 2 and 3 times the risk) from the share's own average range; none for a holding of years."""
     a, c = r.get('atr'), r.get('close')
     if tab not in STOP_ATR or not _f(a) or not _f(c) or a <= 0:
         return {}
     stop = c-STOP_ATR[tab]*a
     if stop <= 0:
         return {}
-    return dict(entry=round(c, 2), entry_high=round(c+.5*a, 2), stop=round(stop, 2), risk_pct=round(100*(c-stop)/c, 1), target1=round(c+2*(c-stop), 2), target2=round(c+3*(c-stop), 2))
+    return dict(entry=round(c, 2), entry_high=round(c+.5*a, 2), stop=round(stop, 2), risk_pct=round(100*(c-stop)/c, 1), **{f'target{k}': round(c+k*(c-stop), 2) for k in (1, 2, 3)})
 
 
 def pick(table, book):
@@ -190,7 +190,8 @@ def momentum(rows, tech, book, now, rule=None):
         if state == 'DO NOT TRADE':
             continue
         out[side].append(dict(symbol=r['symbol'], id=r.get('id'), side=side, price=r['price'], change=r['change'], lead=round(lead, 2), vs_market=round(r['change']-market, 2),
-                              rvol=r['rvol'], vwap=r['quote_vwap'], stop=round(r['price']*(1-s*gap), 2), risk_pct=round(100*gap, 2), rs=rs, stage=t.get('stage'), verdict=verdict,
+                              rvol=r['rvol'], vwap=r['quote_vwap'], stop=round(r['price']*(1-s*gap), 2), risk_pct=round(100*gap, 2),
+                              **{f'target{k}': round(r['price']*(1+s*k*gap), 2) for k in (1, 2, 3)}, rs=rs, stage=t.get('stage'), verdict=verdict,
                               score=round(abs(lead)*r['rvol'], 2), circuit=state, circuit_text=text, lists=[]))
     for side in out:
         out[side].sort(key=lambda x: -x['score'])
@@ -335,7 +336,9 @@ class Strong:
         base = dict(tab='intraday', tested=R.STRONG_TEXT['intraday'], measured=R.STRONG_INTRADAY, checks=[c.strftime('%H:%M') for c in CHECKS], day=state.get('day'), today=today)
         shown = []
         for x in state.get('picks', []):
-            shown.append(dict(x, facts=facts(book.get(x['symbol']) or {})))
+            # Picks saved before 30 Dec, 9 pm have no targets: the same 1, 2 and 3 times the risk, from their entry and stop.
+            t = {f'target{k}': round(x['entry']+k*(x['entry']-x['stop']), 2) for k in (1, 2, 3)}
+            shown.append(dict(t, **x, facts=facts(book.get(x['symbol']) or {})))
         out = dict(base, picks=shown, now=dict(BUY=[], SELL=[]), status='WAITING', checked=(got or {}).get('checked'))
         if got and got.get('day') == today and EARLY <= now.time() < OUT:
             live = self._now(got, now)

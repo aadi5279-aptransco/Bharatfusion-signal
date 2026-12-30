@@ -67,7 +67,7 @@ function Trades({rows,shares}){
   return <div className="strong-cards">{rows.map(x=>{const f=x.facts,n=ok(x.entry)?shares(x.entry,x.stop):null;
     return <Card key={x.symbol} x={x} score={x.score} note={`trend ${x.technical} · business ${x.fundamental}`} why={x.why.slice(0,3).join(' · ')} items={[
       ['Close',money(x.close),signed(x.change),tone(x.change)],['Buy between',ok(x.entry)?`${money(x.entry)} – ${money(x.entry_high)}`:'—'],
-      ['Stop',money(x.stop),ok(x.risk_pct)?x.risk_pct+'% below':''],['Targets',money(x.target1),'then '+money(x.target2)],n==null?null:['Shares',num(n,0),'for your risk'],
+      ['Stop',money(x.stop),ok(x.risk_pct)?x.risk_pct+'% below':''],...[1,2,3].map(k=>['Target '+k,money(x['target'+k]),k+'× the risk','positive-text']),n==null?null:['Shares',num(n,0),'for your risk'],
       ['Business',<Verdict key="v" f={f}/>],[f.financial?'Return on equity':'ROCE, 3 years',pct(f.financial?f.roe5:f.roce3)],['Profit growth',signed(f.profit3,0),'a year, 3 years']]}>
       <p className="small">{x.why.join(' · ')}</p>{lists(x)}</Card>;})}</div>;
 }
@@ -85,8 +85,8 @@ function Momentum({rows,side,live}){
   if(!rows.length)return <p className="strong-none">{live?`No share meets every ${side==='BUY'?'buy':'sell'} check right now.`:`No ${side==='BUY'?'buy':'sell'} pick yet.`}</p>;
   return <div className="strong-cards">{rows.map(x=><Card key={x.symbol} x={x} side={side} why={`${ok(x.rvol)?x.rvol.toFixed(1)+' times its usual volume':''} · ${side==='BUY'?'above':'below'} VWAP ${money(x.vwap)} · RS rating ${num(x.rs,0)}${x.lists?.length?' · also on '+x.lists.join(', '):''}`} items={[
       live?['Price',money(x.price)]:['Listed at',money(x.entry),when(x.at)],['Day',signed(x.change),null,tone(x.change)],['Against the market',signed(x.vs_market),null,tone(x.vs_market)],
-      ['Stop',money(x.stop),ok(x.risk_pct)?x.risk_pct+'% away':''],live?null:['Now',money(x.last),{OPEN:'open',STOPPED:'stopped',CLOSED:'closed at 15:15'}[x.state]],live?null:['Result',signed(x.net),'after costs',tone(x.net)],
-      ['Business',<Verdict key="v" f={x.facts||{verdict:'UNKNOWN'}}/>]]}><p className="small">{x.circuit_text}</p></Card>)}</div>;
+      ['Stop',money(x.stop),ok(x.risk_pct)?x.risk_pct+'% away':'','negative-text'],...[1,2,3].map(k=>['Target '+k,money(x['target'+k]),k+'× the risk','positive-text']),live?null:['Now',money(x.last),{OPEN:'open',STOPPED:'stopped',CLOSED:'closed at 15:15'}[x.state]],live?null:['Result',signed(x.net),'after costs',tone(x.net)],
+      ['Business',<Verdict key="v" f={x.facts||{verdict:'UNKNOWN'}}/>]]}><p className="small">{x.circuit_text}</p><p className="small muted">The tested exit is the stop or 15:15; the targets are for taking part of the profit.</p></Card>)}</div>;
 }
 
 function Record({r,hold}){

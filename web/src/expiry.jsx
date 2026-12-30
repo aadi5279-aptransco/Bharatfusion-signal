@@ -1,6 +1,7 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {PaperTrades,usePaperBook} from './paper_trades.jsx';
 import {BuildupCard} from './buildup.jsx';
+import {OptionLevels} from './entry_check.jsx';
 
 // Expiry tool (Index Options and F&O Stocks): one underlying read through price action, SMC, volume, futures OI and the
 // option chain, scored out of 100, with the Big Move Radar and trap warnings. Read-only Dhan data; nothing here places
@@ -70,7 +71,8 @@ function Card({d,busy,paper}){
       <p className="small muted">Trigger: <b>{lv.trigger}</b>. The stop is the smallest that still works: at most 15% of the option price. Targets are the next index levels. The setup itself fails at {d.name} {n2(lv.underlying_stop)}. RR is after about {rs(lv.cost_per_lot)}/lot of costs.</p>
       {buy&&<div className="ta-paper-row"><button type="button" className="refresh-btn" disabled={busy||d.market!=='LIVE'||!o.lot} onClick={paper}>Paper trade 1 lot ({o.lot||'—'})</button>
         <span className="small muted">{d.market!=='LIVE'?'Paper trades start only while the market is open.':'Records a paper BUY at the live ask; live profit and loss shows below. No order is placed.'}</span></div>}</>
-      :<p className="small muted">No premium levels: {buy?'the option has no usable price yet.':'there is no confirmed entry trigger, or the trade is gated.'}</p>}
+      :<><p className="small muted">{buy?'The option has no usable price yet.':'No entry trigger yet, so this is not a trade. For reference, an entry at the present price would be:'}</p>
+        {!buy&&<OptionLevels l={d.entry_check?.sides?.[c.side]?.levels} lot={o.lot}/>}</>}
     <div className="xp-grid">
       <section><h5>INSTITUTIONAL EVIDENCE</h5>
         <KV k="Futures OI" v={ev.futures}/><KV k="Options positioning" v={ev.positioning}/><KV k="PCR (OI)" v={ev.pcr}/>

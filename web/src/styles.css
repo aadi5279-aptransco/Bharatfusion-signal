@@ -686,10 +686,10 @@ line.ta-grid{stroke:var(--line);stroke-width:1;opacity:.6}
 .ec-sides{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:12px;margin:10px 0}
 .ec-side{border:1px solid var(--line);border-top:3px solid var(--green);border-radius:12px;padding:14px 16px;background:var(--panel2)}.ec-side.pe{border-top-color:var(--red)}
 .ec-side header{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:center}.ec-side h4{margin:0;font-size:15px}
-.ec-side ol{list-style:none;margin:12px 0;padding:0;display:grid;gap:9px}.ec-side li{display:grid;grid-template-columns:22px 1fr;gap:8px;line-height:1.45}
+.ec-side ol{list-style:none;margin:12px 0;padding:0;display:grid;gap:9px}.ec-side ol>li{display:grid;grid-template-columns:22px 1fr;gap:8px;line-height:1.45}
 .ec-mark{display:grid;place-items:center;width:20px;height:20px;border-radius:50%;font-size:12px;font-weight:800;border:1px solid var(--line);color:var(--muted)}
 .ec-side .yes .ec-mark{color:var(--green);border-color:var(--green)}.ec-side .no .ec-mark{color:var(--red);border-color:var(--red)}.ec-side .wait .ec-mark{color:#dca24f;border-color:#dca24f}
-.ec-levels{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:10px;margin:0 0 8px;border-top:1px solid var(--line);padding-top:10px}
+.ec-levels{display:grid;grid-template-columns:repeat(auto-fill,minmax(108px,1fr));gap:10px;margin:12px 0;padding:12px;border:1px solid var(--line);border-radius:10px;background:var(--panel)}.ec-levels small{display:block;font-size:11px;margin-top:2px}
 .ec-levels dt{font-size:11px;color:var(--muted)}.ec-levels dd{margin:2px 0 0;font-weight:700;font-size:15px;font-variant-numeric:tabular-nums}.ec-levels .up{color:var(--green)}.ec-levels .down{color:var(--red)}
 .ec-warn{border-left:3px solid #dca24f;padding:6px 10px;margin:8px 0;background:color-mix(in srgb,#dca24f 8%,transparent);border-radius:6px}.ec-warn ul{margin:4px 0 0;padding-left:18px}
 .strong-card .ec-sides{grid-template-columns:1fr}.strong-card .notice{margin:8px 0;padding:8px 12px}

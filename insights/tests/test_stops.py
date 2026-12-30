@@ -51,11 +51,16 @@ class ScreenTests(unittest.TestCase):
                 lv = p['levels']
                 self.assertEqual(lv['option'], p['option'])
                 self.assertLessEqual(lv['entry']-lv['stop'], ST.CAP*lv['entry']+.05)
-                self.assertTrue(lv['stop'] < lv['entry'] < lv['targets'][0] < lv['targets'][1])
+                self.assertEqual(len(lv['targets']), 3)
+                self.assertTrue(lv['stop'] < lv['entry'] < lv['targets'][0] < lv['targets'][1] < lv['targets'][2])
             setup = dict(underlying='NIFTY 50', side='CE', spot_entry=25500., spot_sl=25400., spot_t1=25600.)
             got = e.option_prices([setup, dict(setup, side=None), dict(setup, underlying='BANKNIFTY')], NOW)
             self.assertEqual((got[0]['option_levels']['strike'], got[0]['option_levels']['option']), (25500., 'CE'))
             self.assertEqual(got[1:], [dict(setup, side=None), dict(setup, underlying='BANKNIFTY')])
+            one, two = got[0]['option_levels']['targets'], e.option_prices([dict(setup, spot_t2=25900.)], NOW)[0]['option_levels']['targets']
+            self.assertEqual((len(one), len(two), one[0]), (3, 3, two[0]))
+            self.assertGreater(two[1], one[1])                               # the setup's own second target is used
+            self.assertIsNone(e.option_prices([dict(setup, spot_t1=None)], NOW)[0]['option_levels'])
             from datetime import timedelta
             self.assertNotIn('option_levels', e.option_prices([setup], NOW+timedelta(minutes=20))[0])       # too old a price is not shown
 
