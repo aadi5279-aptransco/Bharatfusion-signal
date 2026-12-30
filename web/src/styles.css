@@ -656,3 +656,40 @@ line.ta-grid{stroke:var(--line);stroke-width:1;opacity:.6}
 .xp .smb-bar strong{font-variant-numeric:tabular-nums}
 .xp .smb-wall{display:flex;flex-wrap:wrap;gap:4px 8px;align-items:center;margin-top:8px}.xp .smb-wall>span:first-child{flex-basis:100%}
 @media (max-width:760px){.xp .smb-action{align-items:flex-start}}
+/* Strong stocks: the short list that leads Intraday, Swing Trades, Positional and Multibagger */
+.strong{min-height:0}
+.strong-cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,400px),1fr));gap:12px;margin:10px 0}
+.strong-card{border:1px solid var(--line);border-radius:12px;padding:14px 16px;background:var(--panel2)}
+.strong-card.buy{border-left:3px solid var(--green)}.strong-card.sell{border-left:3px solid var(--red)}
+.strong-card header{display:flex;justify-content:space-between;gap:12px;align-items:flex-start}
+.strong-name{font-size:16px}
+.strong-score{text-align:right}.strong-score b{font-size:22px;font-variant-numeric:tabular-nums}
+.strong-card dl{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:10px 14px;margin:12px 0 8px}
+.strong-card dt{font-size:11px;color:var(--muted)}.strong-card dd{margin:2px 0 0;font-size:14px;font-weight:650;font-variant-numeric:tabular-nums}
+.strong-card dd .small{font-weight:400}.strong-card>p{margin:6px 0 10px;line-height:1.5}
+.strong-yes{color:var(--green)}.strong-no{color:var(--red)}.strong-mid{color:#dca24f}
+.strong-more{padding:5px 12px;border-radius:8px;border:1px solid var(--line);background:transparent;color:inherit;font-size:12px}
+.strong-detail{margin-top:10px;border-top:1px solid var(--line);padding-top:8px}
+.strong-checks{list-style:none;margin:6px 0;padding:0;display:grid;gap:4px;font-size:13px}
+.strong-checks .yes>span:first-child{color:var(--green)}.strong-checks .no>span:first-child{color:var(--red)}
+.strong-none{color:var(--muted);margin:6px 0 14px}
+.strong-size{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;margin:10px 0;font-size:13px}
+.strong-size input{width:110px;margin-left:6px;background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:7px 9px;color:var(--ink)}
+.strong-record{margin:12px 0}
+.link-button{background:none;border:0;padding:0;color:var(--accent);text-decoration:underline;font:inherit}
+.more-lists-button{width:100%;text-align:left;padding:14px 16px;margin:14px 0;border-radius:12px;border:1px solid var(--line);background:var(--panel);color:inherit;font-weight:600}
+/* Seven checks before an entry (Index Options) */
+.ec{min-height:0}.ec h3{margin-bottom:8px}
+.ec-pick{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.ec-pick button{display:grid;gap:6px;text-align:left;padding:10px 12px;border-radius:10px;border:1px solid var(--line);background:var(--panel2);color:inherit;line-height:1.7}
+.ec-pick button.on{border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.ec-sides{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,360px),1fr));gap:12px;margin:10px 0}
+.ec-side{border:1px solid var(--line);border-top:3px solid var(--green);border-radius:12px;padding:14px 16px;background:var(--panel2)}.ec-side.pe{border-top-color:var(--red)}
+.ec-side header{display:flex;flex-wrap:wrap;justify-content:space-between;gap:8px;align-items:center}.ec-side h4{margin:0;font-size:15px}
+.ec-side ol{list-style:none;margin:12px 0;padding:0;display:grid;gap:9px}.ec-side li{display:grid;grid-template-columns:22px 1fr;gap:8px;line-height:1.45}
+.ec-mark{display:grid;place-items:center;width:20px;height:20px;border-radius:50%;font-size:12px;font-weight:800;border:1px solid var(--line);color:var(--muted)}
+.ec-side .yes .ec-mark{color:var(--green);border-color:var(--green)}.ec-side .no .ec-mark{color:var(--red);border-color:var(--red)}.ec-side .wait .ec-mark{color:#dca24f;border-color:#dca24f}
+.ec-levels{display:grid;grid-template-columns:repeat(auto-fill,minmax(110px,1fr));gap:10px;margin:0 0 8px;border-top:1px solid var(--line);padding-top:10px}
+.ec-levels dt{font-size:11px;color:var(--muted)}.ec-levels dd{margin:2px 0 0;font-weight:700;font-size:15px;font-variant-numeric:tabular-nums}.ec-levels .up{color:var(--green)}.ec-levels .down{color:var(--red)}
+.ec-warn{border-left:3px solid #dca24f;padding:6px 10px;margin:8px 0;background:color-mix(in srgb,#dca24f 8%,transparent);border-radius:6px}.ec-warn ul{margin:4px 0 0;padding-left:18px}
+.strong-card .ec-sides{grid-template-columns:1fr}.strong-card .notice{margin:8px 0;padding:8px 12px}

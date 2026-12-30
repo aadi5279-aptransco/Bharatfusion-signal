@@ -197,6 +197,7 @@ class Footprints:
             rows.append(dict(symbol=r['symbol'], id=r['id'], price=q['last_price'], change=change_today(r.get('close'), q, r.get('split', 1.)), volume=q['volume'],
                              rvol=round(q['volume']/(r['volume20']*frac), 2), quote_vwap=q.get('average_price'),
                              high=q.get('day_high'), low=q.get('day_low'), open=q.get('day_open'), book=_book(q),
+                             upper=q.get('upper_circuit_limit'), lower=q.get('lower_circuit_limit'),
                              delivery=r.get('delivery'), delivery20=r.get('delivery20'), value20=r['value20']))
         if not rows:
             with self._lock:
@@ -230,7 +231,7 @@ class Footprints:
                                asof=u['asof'], rows=huge[:40], next=[x for x in rows if x['rvol'] < HUGE][:10])
             # Every quoted share, kept for the sector lists (insights/sector_flow.py); the screen still gets the rows above.
             self._all = dict(checked=now.isoformat(timespec='seconds'), day=str(now.date()), market=round(market, 2),
-                             rows=[{k: x.get(k) for k in ('symbol', 'id', 'price', 'change', 'volume', 'rvol', 'quote_vwap', 'high', 'low', 'open', 'rel')}
+                             rows=[{k: x.get(k) for k in ('symbol', 'id', 'price', 'change', 'volume', 'rvol', 'quote_vwap', 'high', 'low', 'open', 'rel', 'upper', 'lower')}
                                    for x in rows])
 
     def snapshot(self):

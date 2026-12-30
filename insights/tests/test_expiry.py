@@ -383,6 +383,25 @@ class EngineTests(unittest.TestCase):
             self.assertEqual([r['symbol'] for r in out['bearish']], ['STOCK2'])       # −5% price, +15% OI.
             self.assertEqual(out['bearish'][0]['label'], 'Short build-up')
 
+    def test_the_base_comes_from_five_minute_candles_and_an_impossible_one_is_read_again(self):
+        # 30 Dec 2026: Dhan's daily candles gave the January contracts December's last open interest after the monthly expiry.
+        class Expired(Broker):
+            def history(self, item, now, minutes, lookback_days, oi=False):
+                idx = session_times(now, 6, minutes)
+                return pd.DataFrame(dict(open=100., high=101., low=99., close=100., volume=1e4, oi=1e6), index=idx)
+
+            def daily(self, item, now, days, oi=False):
+                raise AssertionError('the daily candles must not be used for the base')
+        with tempfile.TemporaryDirectory() as root:
+            eng = ExpiryEngine(service(root, Expired()), clock=lambda: NOW)
+            eng.store.save_baseline('2026-12-16', [('S1', 90., 1e5)])                 # a wrong base: OI "up 1,100%"
+            out = eng.stock_radar(NOW)
+            self.assertEqual([r['symbol'] for r in out['bullish']], [])
+            self.assertIn('still without', out['status'])
+            out = eng.stock_radar(NOW)
+            self.assertEqual([(r['symbol'], r['oi_pct']) for r in out['bullish']], [('STOCK1', 20.)])
+            self.assertEqual(eng.futures_rows['STOCK2']['label'], 'Short build-up')
+
     def test_signals_are_reconciled_from_snapshots(self):
         with tempfile.TemporaryDirectory() as root:
             eng = ExpiryEngine(service(root), clock=lambda: NOW)

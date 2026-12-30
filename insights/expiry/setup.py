@@ -16,7 +16,7 @@ import math
 from datetime import datetime, time as dtime
 
 from insights.expiry import traps as TR
-from insights.expiry import diverge as DIV, futures as FU
+from insights.expiry import diverge as DIV, futures as FU, stops as ST
 from insights.technical.option_math import MIN_TICK, round_cost
 from insights.option_math import price as bs_price
 
@@ -27,18 +27,18 @@ NAMES = dict(htf='Higher-timeframe trend', structure='Market structure (BOS/CHoC
 MAX_SPREAD = dict(index=1.0, share=2.5, commodity=2.0)        # % of the premium
 HOLD_DAYS = .1                                                 # Intraday: a tenth of a day passes before stop or target.
 NOT_PROVEN = ('Watch-only. The score is a checklist total, not a win probability. Back-tested on NIFTY weekly ATM options, '
-              'price-action part only (Dhan keeps no history of futures OI or the full chain): Jan 2024 to Nov 2025, 621 trades, '
-              '16.7% won, -7.9% of the premium per trade after costs; Dec 2025 to Dec 2026 (read once), 341 trades, 18.5% won, '
-              '-6.6%. Since 18 Dec 2026 no option is bought on expiry day; on the same back-test (option candles saved now) '
-              'that took it from -7.1% to -5.0% per trade and from -5.8% to -3.4%, still a loss. Use the card as a checklist, '
-              'not as a signal to trade blindly; the live record under Performance follows every BUY card.')
-EXPIRY_DAY_NOTE = ('Expiry day: on past NIFTY expiry days these entries lost about 19% of the premium per trade (both test '
+              'price-action part only (Dhan keeps no history of futures OI or the full chain): Jan 2024 to Nov 2025, 562 trades, '
+              '25% won, -1.8% of the premium per trade after costs; Dec 2025 to Dec 2026, 322 trades, 20% won, -4.1%. Expiry days '
+              'were by far the worst (-6.6% and -14.7%), so no option is bought then; without them it was -1.0% and -2.3%, still '
+              'a loss. (Corrected on 30 Dec 2026: the option candles used before mixed two strikes and made it look worse.) Use the '
+              'card as a checklist, not as a signal to trade blindly; the live record under Performance follows every BUY card.')
+EXPIRY_DAY_NOTE = ('Expiry day: on past NIFTY expiry days these entries lost 6.6% and 14.7% of the premium per trade (the two test '
                    'periods) as time decay and gamma work against option buyers. The trap check removed about half of them '
-                   '(those averaged -22% and -19%); the rest still lost about 16% per trade, so no new option buy is made today.')
+                   '(those averaged -8.8% and -13.0%); the rest still lost 5.0% and 16.4%, so no new option buy is made today.')
 # Approved by the user on 18 Dec 2026 after the trap back-test (insights/expiry/trap_study.py): on the day an underlying
 # has an expiry, no new option buy at all, whichever expiry is picked.
 EXPIRY_DAY_GATE = ('Expiry day: no new option buys today, on any expiry. In the back-test, even with every trap filtered out, '
-                   'NIFTY options bought on expiry day lost about 16% of the premium per trade')
+                   'NIFTY options bought on expiry day lost 5.0% and 16.4% of the premium per trade in the two test periods')
 
 
 def clamp(x, lo=0., hi=1.):
@@ -307,8 +307,9 @@ def targets(P, ch, side, entry, stop):
     return out
 
 
-def premium_levels(leg, strike, opt, fwd, spot, years, entry_u, stop_u, tgts, lot, exchange):
-    """Option premium at the underlying entry, stop and targets (Black's formula at the strike's IV), with costs."""
+def premium_levels(leg, strike, opt, fwd, spot, years, entry_u, stop_u, tgts, lot, exchange, chart_stop=False):
+    """Option premium at the underlying entry, stop and targets (Black's formula at the strike's IV), with costs. The stop is then
+    made as small as stops.py allows; chart_stop=True keeps the setup's own (the back-test in study.py)."""
     prem, sigma = leg.get('mid'), leg.get('sigma')
     if not prem:
         return None
@@ -338,11 +339,12 @@ def premium_levels(leg, strike, opt, fwd, spot, years, entry_u, stop_u, tgts, lo
     spread = leg.get('spread') or .005*e
     cost = round_cost(e, lot, exchange, spread)
     risk_lot = risk*lot+cost
-    return dict(entry=round(e, 2), entry_low=round(max(MIN_TICK, e-spread/2), 2), entry_high=round(e+spread/2, 2),
+    lv = dict(entry=round(e, 2), entry_low=round(max(MIN_TICK, e-spread/2), 2), entry_high=round(e+spread/2, 2),
                 no_chase=round(e+.3*(ts[0]-e), 2) if ts else None, stop=round(st, 2), targets=[round(t, 2) for t in ts],
                 risk_per_lot=round(risk_lot, 0), reward_per_lot=[round((t-e)*lot-cost, 0) for t in ts],
                 rr=[round((t-e)/risk, 2) for t in ts], rr_net=[round(((t-e)*lot-cost)/risk_lot, 2) for t in ts],
-                cost_per_lot=cost, lot=lot, model=model)
+              cost_per_lot=cost, lot=lot, model=model)
+    return lv if chart_stop else ST.small(lv, leg.get('delta'))
 
 
 def decide(name, kind, P, fut, ch, radar, trap, div_rows, data, ctx):
@@ -379,11 +381,11 @@ def decide(name, kind, P, fut, ch, radar, trap, div_rows, data, ctx):
                 stop_u = entry_u-s*.8*a5
                 dist = .8*a5
             if dist > 4*a5:
-                sides[s]['gates'].append(f'The stop would be {dist/a5:.1f} ATR away (too wide to define the risk)')
+                sides[s]['gates'].append(f'The setup only fails {dist/a5:.1f} ATR from here: price has run too far from where the setup fails, so it is late to enter')
             tg = targets(P, ch, s, entry_u, stop_u)
             u_entry, u_stop = entry_u+ctx.get('basis', 0.), stop_u+ctx.get('basis', 0.)
             lv = premium_levels(leg, row['strike'], opt, tab['forward'] or ctx['spot'], ctx['opt_spot'], ctx['years'], u_entry, u_stop,
-                                [dict(t, price=t['price']+ctx.get('basis', 0.)) for t in tg], ctx['lot'] or 1, ctx['exchange']) if row else None
+                                [dict(t, price=t['price']+ctx.get('basis', 0.)) for t in tg], ctx['lot'] or 1, ctx['exchange'], ctx.get('chart_stop', False)) if row else None
             if lv:
                 lv.update(underlying_entry=round(entry_u, 2), underlying_stop=round(stop_u, 2), underlying_targets=tg, trigger=name_)
                 rr2 = lv['rr_net'][1] if len(lv['rr_net']) > 1 else 0

@@ -89,7 +89,7 @@ exit /b 1
 :built
 echo [6/6] Checking Technical Analysis, option cards, strike reading, the expiry tool and its traps, period levels, the Chart Reader link and drawings, paper trades, sector lists, order flow, fundamental report sources, versions, catalysts, conviction, economy and industry, the combined assessment, the Institutional Research desk, the Phase 11 QA checklist, Scanner and AI Dash board, a few seconds...
 set "PYTHON_DOTENV_DISABLED=1"
-set "CHECKS=insights.tests.test_technical insights.tests.test_strike_oi insights.tests.test_expiry insights.tests.test_job_lock insights.tests.test_orderflow insights.tests.test_sector_flow insights.tests.test_stock_scanner insights.tests.test_ai_dashboard insights.tests.test_phase4_tabs insights.tests.test_stop_running_app insights.tests.test_levels insights.tests.test_expiry_traps insights.tests.test_chart_link insights.tests.test_drawings insights.tests.test_drawing_patterns insights.tests.test_fundamentals insights.tests.test_fundamental_provenance insights.tests.test_fundamental_phase7 insights.tests.test_fundamental_phase8 insights.tests.test_combined insights.tests.test_research_desk insights.tests.test_qa_phase11 insights.tests.test_opening insights.tests.test_stretch insights.tests.test_stretch_swing insights.tests.test_splits insights.tests.test_actions insights.tests.test_job_lock insights.tests.test_positional insights.tests.test_market_news_filter insights.tests.test_chart_verdict insights.tests.test_preopen insights.tests.test_premarket_rebuild insights.tests.test_buildup"
+set "CHECKS=insights.tests.test_technical insights.tests.test_strike_oi insights.tests.test_expiry insights.tests.test_job_lock insights.tests.test_orderflow insights.tests.test_sector_flow insights.tests.test_stock_scanner insights.tests.test_ai_dashboard insights.tests.test_phase4_tabs insights.tests.test_stop_running_app insights.tests.test_levels insights.tests.test_expiry_traps insights.tests.test_chart_link insights.tests.test_drawings insights.tests.test_drawing_patterns insights.tests.test_fundamentals insights.tests.test_fundamental_provenance insights.tests.test_fundamental_phase7 insights.tests.test_fundamental_phase8 insights.tests.test_combined insights.tests.test_research_desk insights.tests.test_qa_phase11 insights.tests.test_opening insights.tests.test_stretch insights.tests.test_stretch_swing insights.tests.test_splits insights.tests.test_actions insights.tests.test_job_lock insights.tests.test_positional insights.tests.test_market_news_filter insights.tests.test_chart_verdict insights.tests.test_preopen insights.tests.test_premarket_rebuild insights.tests.test_buildup insights.tests.test_strong insights.tests.test_entry_check insights.tests.test_stops insights.tests.test_fno_movers"
 .venv\Scripts\python.exe -m unittest -q %CHECKS% >nul 2>&1
 if errorlevel 1 (
  echo The check found a problem. Details:
@@ -105,8 +105,8 @@ echo F^&O Stocks has the same Expiry tool with the futures build-up radar of eve
 echo The Expiry tool is watch-only: its back-test on NIFTY options lost after costs, so use the card as a checklist. No order is ever placed.
 echo On expiry day the card checks for traps: fake breaks of last week's, yesterday's and the opening range's high/low, stop hunts at the OI walls,
 echo a collapsing straddle, a whipsaw, a new high/low on weaker volume and a volume spike that was not followed. A trap on the card's side means NO TRADE.
-echo Back-test: the check removed about half of past expiry-day entries ^(they averaged -22%% and -19%%^), but the rest still lost about 16%% per trade.
-echo So the Expiry tool now makes no new option buy on expiry day, on any expiry: the back-test went from -7.1%% to -5.0%% per trade, still a loss.
+echo Back-test: the check removed about half of past expiry-day entries ^(they averaged -8.8%% and -13.0%%^), but the rest still lost 5.0%% and 16.4%% per trade.
+echo So the Expiry tool now makes no new option buy on expiry day, on any expiry: the back-test went from -1.8%% to -1.0%% per trade, still a loss.
 echo An unfollowed volume spike did not help in the back-test, so it is shown but never blocks.
 echo Last week's high/low on the Expiry tool now come from last week ^(before, from the week before^), and weeks with a holiday end on their last session.
 echo The AI Chart Reader on this PC can read candle dates and period levels from this app while it runs ^(read-only, this PC only^).
@@ -169,10 +169,22 @@ echo which way that leans, the support and resistance where the most puts and ca
 echo cut, and a guide: CE only, PE only, WAIT, or NO TRADE TODAY on expiry day, with entry, stop and target on the index.
 echo It was back-tested on NIFTY for three years: right on 57%% of days, then 49%% in the later year, and no way of trading it
 echo passed, so it is watch-only and says so ^(insights\expiry\buildup_study.py^). Crude Oil is now read before the F^&O stock scan.
-echo The strike reading below it is now back-tested too, and lost: 5.8%% then 5.4%% of the premium a trade after costs, with all
+echo The strike reading below it is now back-tested too, and lost: 3.1%% then 3.8%% of the premium a trade after costs, with all
 echo ten settings losing in both periods. Its verdict now says Leans CE or PE, watch-only, and
 echo No trade today on an expiry day, like the rest of the tab.
 echo The AI Chart Reader 0.10.0 shows the same reading on index and crude charts: run its SETUP_CHART_READER.bat too.
+echo New on 30 Dec 2026, Index Options: "Seven checks before an entry" at the top: trend, option chain, FII and PRO, price action,
+echo volume and futures, India VIX with IV and time decay, and the risk plan, for the call and the put side of six markets.
+echo Every entry, target and stop on that tab is now an option price in rupees, and the stop is the smallest that still works: at
+echo most 15%% of the option price ^(insights\expiry\stop_study.py^). Tighter stops of 8 to 10%% did worse in the test.
+echo Corrected: past option candles from Dhan mix two strikes when the index crosses between them. They are repaired now, and every
+echo option back-test was run again: the losses were much smaller than reported, but no option rule made money in both periods.
+echo New at the top of F^&O Stocks: "Big movers", the eight shares most likely to make a strong move, with CE or PE, the option price,
+echo stop and targets, build-up, footprints and traps. In the test they moved 1.4 to 1.55 times as much as the average F^&O share.
+echo Fixed: after a monthly expiry the F^&O build-up compared the new contract with the old one's open interest and was wrong all day.
+echo New at the top of Intraday, Swing Trades, Positional and Multibagger: one short list of strong shares, business and trend both
+echo checked, each share once. Everything that was there before is under "Show all other lists". All four were back-tested and did not beat
+echo the average share in the later year, so they are watch-only ^(insights\strong_study.py^).
 echo Paper trades are kept in %USERPROFILE%\.bharatsignal-insights\technical\paper_options.json and survive this setup.
 echo.
 echo SETUP COMPLETE.

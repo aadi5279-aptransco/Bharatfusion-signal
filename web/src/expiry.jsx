@@ -64,10 +64,10 @@ function Card({d,busy,paper}){
     </div>
     {lv?<><div className="ta-levels">
         <div><span>Entry zone</span><b>{money(lv.entry_low)}–{n2(lv.entry_high)}</b><small>do not chase above {money(lv.no_chase)}</small></div>
-        <div className="stop"><span>Stop-loss (premium)</span><b>{money(lv.stop)}</b><small>risk {rs(lv.risk_per_lot)}/lot · {d.name} {n2(lv.underlying_stop)}</small></div>
+        <div className="stop"><span>Stop-loss (premium)</span><b>{money(lv.stop)}</b><small>risk {rs(lv.risk_per_lot)}/lot{Number.isFinite(lv.stop_pct)?` · ${lv.stop_pct}% of the price`:''}</small></div>
         {lv.targets.map((t,i)=><div key={i} className="target"><span>T{i+1} (premium)</span><b>{money(t)}</b><small>{rs(lv.reward_per_lot[i])}/lot · RR {lv.rr_net?.[i]}</small></div>)}
       </div>
-      <p className="small muted">Trigger: <b>{lv.trigger}</b>. Premiums from {lv.model} at the underlying entry, stop and targets ({lv.underlying_targets.map(t=>n2(t.price)+' '+t.source).join(', ')}). RR is after about {rs(lv.cost_per_lot)}/lot of costs.</p>
+      <p className="small muted">Trigger: <b>{lv.trigger}</b>. The stop is the smallest that still works: at most 15% of the option price. Targets are the next index levels. The setup itself fails at {d.name} {n2(lv.underlying_stop)}. RR is after about {rs(lv.cost_per_lot)}/lot of costs.</p>
       {buy&&<div className="ta-paper-row"><button type="button" className="refresh-btn" disabled={busy||d.market!=='LIVE'||!o.lot} onClick={paper}>Paper trade 1 lot ({o.lot||'—'})</button>
         <span className="small muted">{d.market!=='LIVE'?'Paper trades start only while the market is open.':'Records a paper BUY at the live ask; live profit and loss shows below. No order is placed.'}</span></div>}</>
       :<p className="small muted">No premium levels: {buy?'the option has no usable price yet.':'there is no confirmed entry trigger, or the trade is gated.'}</p>}

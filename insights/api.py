@@ -784,6 +784,17 @@ def create_app(service=None):
     def expiry_summary():
         return jsonify(service.expiry.summary())
 
+    @app.get('/api/v1/market-insights/fno-movers')
+    def fno_movers():
+        # The F&O shares most likely to make a big move today, with CE or PE and option prices. Research only; nothing is ordered.
+        try:return jsonify(service.movers.board())
+        except Exception as exc:return jsonify(error=f'The big-movers list could not be made: {type(exc).__name__}'),503
+
+    @app.get('/api/v1/expiry/entry-check')
+    def expiry_entry_check():
+        # The seven checks before an option entry, call and put side of every index. Research only; nothing is ordered.
+        return jsonify(service.expiry.entry_board())
+
     @app.get('/api/v1/expiry/buildup')
     def expiry_buildup():
         # Call buildup against put buildup, the OI walls and the plan of every index. Watch-only; nothing is ordered.
@@ -862,6 +873,13 @@ def create_app(service=None):
     def opening_top5():
         try:return jsonify(service.opening_top5())
         except Exception:return jsonify(note='The 09:40 list is unavailable.'),503
+
+    @app.get('/api/v1/market-insights/strong/<name>')
+    def strong(name):
+        # The short list that leads Intraday, Swing Trades, Positional and Multibagger. Research only; nothing is ordered.
+        if name not in ('intraday','swing','positional','multibagger'):return jsonify(error='Unknown tab'),404
+        try:return jsonify(service.strong.intraday() if name=='intraday' else service.strong.tab(name))
+        except Exception as exc:return jsonify(error=f'The strong stocks list could not be made: {type(exc).__name__}'),503
 
     @app.get('/api/v1/market-insights/smart-money/<name>')
     def smart_money(name):

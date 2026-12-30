@@ -47,7 +47,8 @@ def summary(r, style_row=None):
 
 
 class Shortlists:
-    def __init__(self, fundamentals, daily, qglp=lambda: None, sleep=time.sleep, gap=GAP):
+    def __init__(self, fundamentals, daily, qglp=lambda: None, sleep=time.sleep, gap=GAP, turn=None):
+        self.turn = turn or threading.Lock()          # Shared with fundamentals/book.py: one page at a time from the source.
         self.fa, self.daily, self.qglp, self.sleep, self.gap = fundamentals, daily, qglp, sleep, gap
         self._lock = threading.Lock()
         self._worker = None
@@ -105,18 +106,19 @@ class Shortlists:
             now = datetime.now(IST)
             if self.cached(s, now):
                 continue
-            try:
-                r = self.fa.analyse(s, now, save=False, max_age=KEEP_DAYS)
-                self._file(s).write_text(json.dumps(summary(r), ensure_ascii=False, default=str), 'utf-8')
-                self.note = None
-            except PermissionError:
-                self.paused_until = now+PAUSE
-                self.note = 'The statements source asked us to slow down; reading paused for 6 hours.'
-                return
-            except Exception as exc:
-                self._file(s).write_text(json.dumps(dict(symbol=s, day=str(now.date()), error=f'{type(exc).__name__}: {str(exc)[:120]}')), 'utf-8')
-            if i < len(symbols)-1:
-                self.sleep(self.gap)
+            with self.turn:
+                try:
+                    r = self.fa.analyse(s, now, save=False, max_age=KEEP_DAYS)
+                    self._file(s).write_text(json.dumps(summary(r), ensure_ascii=False, default=str), 'utf-8')
+                    self.note = None
+                except PermissionError:
+                    self.paused_until = now+PAUSE
+                    self.note = 'The statements source asked us to slow down; reading paused for 6 hours.'
+                    return
+                except Exception as exc:
+                    self._file(s).write_text(json.dumps(dict(symbol=s, day=str(now.date()), error=f'{type(exc).__name__}: {str(exc)[:120]}')), 'utf-8')
+                if i < len(symbols)-1:
+                    self.sleep(self.gap)
 
     def _journal(self, style, rows, now):
         """One line per share per day, so the scorecard can be checked against later prices."""

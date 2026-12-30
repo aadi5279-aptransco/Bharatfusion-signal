@@ -22,6 +22,9 @@ RESULT (29 Dec 2026). EARLIER: all ten variants lost, from -3.32% (PF 0.80) to -
 live one, first in VARIANTS, -5.81% (-9.73 to -1.89), 362 trades, 20.2% won, PF 0.64. Choice: none; the live setting stays as
 it is, marked watch-only. LATER, read once for the record: all ten lost, the live one -5.40% (-10.94 to +0.14), 190 trades,
 18.9% won, PF 0.65.
+
+CORRECTED (30 Dec 2026) on repaired candles (see repair()): EARLIER all ten lost, from -1.09% to -3.99%; the live one -3.12% (-6.58 to
++0.34), 361 trades, 26% won, PF 0.78. LATER all ten lost, the live one -3.84% (-9.06 to +1.38), 189 trades, 22% won, PF 0.73.
 """
 from __future__ import annotations
 
@@ -117,8 +120,52 @@ def collect(credentials, until, rate=1., workers=3, progress=print):
     return count[0]
 
 
-def load():
-    """Per side: every five-minute candle of every strike, indexed by time, with the strike as a column."""
+def black(spot, strike, years, sigma, call):
+    """Black's price for arrays, no interest: only differences of it are used."""
+    from scipy.special import ndtr
+    sd = np.maximum(sigma*np.sqrt(years), 1e-6)
+    d1 = np.log(spot/strike)/sd+sd/2
+    d2 = d1-sd
+    c = spot*ndtr(d1)-strike*ndtr(d2)
+    return c if call else c-spot+strike
+
+
+def repair(f, index, expiry, call):
+    """Dhan names its past option candles by the distance from the money, so when the index crosses the middle between two strikes
+    inside a candle, the open, high and low belong partly to the neighbouring strike (found on 30 Dec 2026: 44% of the candles; in
+    those nearly half of the opens were more than 5% off the last close, in the others 0.1%). The strike, the close, the OI
+    and the IV are those of the candle's end and stay. The other three are worked out again: the close moved by what Black's
+    formula gives for the index's own open, high and low."""
+    i = index[['open', 'high', 'low', 'close']].reindex(f.index).to_numpy(float)
+    step = lambda x: np.round(x/50)
+    mixed = np.isfinite(i).all(1) & (step(i[:, 1]) != step(i[:, 2]))
+    ends = pd.Series({pd.Timestamp(d): pd.Timestamp(datetime.combine(e, time(15, 30))) for d, e in expiry.items()})
+    local = f.index.tz_localize(None)
+    end = pd.DatetimeIndex(ends.reindex(local.normalize()).to_numpy())
+    years = np.maximum((end-local).total_seconds().to_numpy(float)-300, 600)/(365*86400)
+    sigma = f.iv.to_numpy(float)/100
+    ok = mixed & np.isfinite(years) & (sigma > .01) & (sigma < 2)
+    k, close = f.strike.to_numpy(float), f.close.to_numpy(float)
+    at = lambda n: np.maximum(.05, close+black(i[:, n], k, years, sigma, call)-black(i[:, 3], k, years, sigma, call))
+    o, a, b = at(0), at(1), at(2)
+    # The same strike's last close, when the candle before exists, is closer to the true open than the formula.
+    order = np.lexsort((f.index.asi8, k))
+    kk, cc = k[order], close[order]
+    follows = np.r_[False, (kk[1:] == kk[:-1]) & (f.index[order][1:]-f.index[order][:-1] == pd.Timedelta(minutes=5))]
+    before = np.full(len(f), np.nan)
+    before[order] = np.where(follows, np.r_[np.nan, cc[:-1]], np.nan)
+    o = np.where(np.isfinite(before), before, o)
+    out = f.copy()
+    out['open'] = np.where(ok, o, f.open)
+    out['high'] = np.where(ok, np.maximum.reduce([o, a, b, close]), f.high)
+    out['low'] = np.where(ok, np.minimum.reduce([o, a, b, close]), f.low)
+    out['rebuilt'] = ok
+    return out
+
+
+def load(raw=False):
+    """Per side: every five-minute candle of every strike, indexed by time, with the strike as a column. Candles that mix two
+    strikes are rebuilt (repair()); raw=True gives them as Dhan sent them."""
     out = {}
     for kind in ('CALL', 'PUT'):
         parts = [pd.read_pickle(p) for p in HOME.glob(f'NIFTY_{kind}_*.pkl')]
@@ -127,7 +174,14 @@ def load():
         f = f.reset_index().rename(columns={'index': 'time'})
         f = f.drop_duplicates(['time', 'strike']).set_index('time').sort_index()
         out[kind] = f
-    return out
+    if raw:
+        return out
+    from insights import retest_study as RS
+    from insights.expiry.study import expiry_days
+    idx = RS.load(dict(id='13', instrument='INDEX'))
+    n = pd.Series(1, index=idx.index).groupby(idx.index.date).sum()
+    ends = expiry_days(sorted(d for d, c in n.items() if c >= 60))
+    return {kind: repair(f, idx, ends, kind == 'CALL') for kind, f in out.items()}
 
 
 # ------------------------------------------------------------------------------------------------------------- test
@@ -249,7 +303,7 @@ def run(period, only=None):
                     break
                 entry = float(f.open.iloc[0])
                 hist = hce if side == 'CE' else hpe
-                lv = SO.premium_levels(hist, entry, lot, 'NSE', None)
+                lv = SO.premium_levels(hist, entry, lot, 'NSE', None, chart_stop=True)
                 if not lv or entry <= 0:
                     break
                 out, why = walk(f, entry, lv)

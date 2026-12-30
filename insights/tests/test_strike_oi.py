@@ -76,7 +76,8 @@ class StrikeTests(unittest.TestCase):
             self.assertEqual(set(r['parts']), {'sheet', 'recent', 'charts', 'index'})
             lv = r['card']['levels']
             self.assertLess(lv['stop'], lv['entry'])
-            self.assertEqual(lv['targets'][0], round(lv['entry']+lv['risk_per_unit'], 2))
+            self.assertLessEqual(lv['risk_per_unit'], .15*lv['entry']+.05)                    # the smallest stop (expiry/stops.py)
+            self.assertGreaterEqual(lv['targets'][0]+.01, lv['entry']+lv['risk_per_unit'])
             self.assertEqual(r['table'][1]['reading'], 'CE')                # Each five-minute row of the sheet.
             self.assertEqual(len(r['record']), 1)
             with self.assertRaises(ValueError):
@@ -128,6 +129,22 @@ class StrikeTests(unittest.TestCase):
         self.assertEqual(SO.sheet_score(0, 0, 0, 0), 0.)
         self.assertGreater(SO.sheet_score(5e4, 1e4, 4., -3.), .6)
         self.assertLess(SO.sheet_score(1e4, 5e4, -4., 3.), -.6)
+
+
+class RepairTests(unittest.TestCase):
+    """Dhan's past option candles mix two strikes when the index crosses the middle between them (30 Dec 2026)."""
+    def test_a_mixed_candle_is_rebuilt_from_its_close_and_a_clean_one_stays(self):
+        import pandas as pd
+        from insights.technical import strike_oi_study as ST
+        t = pd.date_range('2026-12-16 10:00', periods=3, freq='5min', tz='Asia/Kolkata')
+        index = pd.DataFrame(dict(open=[25510., 25520., 25530.], high=[25522., 25531., 25535.], low=[25505., 25518., 25528.], close=[25520., 25530., 25532.]), index=t)
+        f = pd.DataFrame(dict(open=[150., 90., 160.], high=[156., 162., 164.], low=[147., 88., 158.], close=[155., 160., 161.], volume=1., oi=1., iv=12., strike=25500., spot=index.close), index=t)
+        got = ST.repair(f, index, {t[0].date(): t[0].date()+pd.Timedelta(days=6)}, True)
+        self.assertEqual(got.rebuilt.tolist(), [False, True, False])            # 25,525 lies between 25,518 and 25,531
+        pd.testing.assert_frame_equal(got[~got.rebuilt][['open', 'high', 'low', 'close']], f.iloc[[0, 2]][['open', 'high', 'low', 'close']])
+        bad = got.iloc[1]
+        self.assertEqual((bad.open, bad.close), (155., 160.))                   # the open is the strike's own last close
+        self.assertTrue(150 < bad.low <= 155 and 160 <= bad.high < 163, (bad.low, bad.high))
 
 
 if __name__ == '__main__':

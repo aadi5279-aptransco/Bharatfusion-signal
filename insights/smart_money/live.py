@@ -112,6 +112,7 @@ class SmartMoney:
         self.stretch = Stretch(self)
         from insights.preopen import PreOpen
         self.preopen = PreOpen(self)
+        self.jobs = []                      # Called with the time after each round, e.g. the Strong stocks picks (insights/strong.py).
 
     # ------------------------------------------------------------------ daily build
     def has_history(self):
@@ -280,6 +281,11 @@ class SmartMoney:
                     self.preopen.tick(now)
                 except Exception:
                     pass
+                for job in list(self.jobs):
+                    try:
+                        job(now)
+                    except Exception:
+                        pass
         self._thread = threading.Thread(target=run, name='smart-money', daemon=True)
         self._thread.start()
 

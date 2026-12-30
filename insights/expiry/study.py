@@ -145,7 +145,7 @@ def candidates(day):
         trap = RD.traps(P, fut, ch)
         data = dict(chain_fresh=True, candles_fresh=True, futures_oi=False, greeks=True)
         ctx = dict(now=t.to_pydatetime(), spot=spot, opt_spot=spot, basis=0., expiry=exp.isoformat(), years=years, lot=ST.lot_on(day),
-                   exchange='NSE', live=True, days_left=years*365, kind='index')
+                   exchange='NSE', live=True, days_left=years*365, kind='index', chart_stop=True)
         c = SU.decide('NIFTY', 'index', P, fut, ch, radar, trap, rows_d, data, ctx)
         if not c.get('components') or not c.get('levels'):
             continue

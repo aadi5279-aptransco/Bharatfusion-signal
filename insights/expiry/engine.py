@@ -21,6 +21,7 @@ import pandas as pd
 
 from insights.config import IST
 from insights.expiry import buildup as BU
+from insights.expiry import entry_check as EC, stops as ST
 from insights.expiry import traps as TR
 from insights.expiry import chain as CH, diverge as DIV, futures as FU, price as PR, radar as RD, setup as SU
 from insights.expiry.store import Store
@@ -30,6 +31,8 @@ from insights.technical.report import clean, resolve
 log = logging.getLogger(__name__)
 INDICES = ('NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'SENSEX')
 COMMODITIES = {'CRUDEOIL': 100, 'CRUDEOILM': 10}         # lot in barrels (Dhan's file says 1 for crude options)
+VIX = dict(id='21', segment='IDX_I', instrument='INDEX', kind='volatility', symbol='India VIX')
+MAX_OI_CHANGE = 60.                                       # % in a day: more means the two readings are of different contracts
 KEEP = 45                                                 # seconds an analysis is reused
 NOTE = ('Research from read-only Dhan market data, not investment advice. Institutional activity is inferred from public '
         'price, volume and open interest; it does not prove who traded. No order is placed by this app.')
@@ -73,6 +76,10 @@ class ExpiryEngine:
         self.store = Store(service.root)
         self.lock = threading.Lock()
         self.cache = {}
+        self._inputs, self._inputs_lock = {}, threading.Lock()
+        self._reading_missing, self._missing_at = False, -1e9
+        self.futures_rows = {}                           # every F&O future's build-up of the last read, by plain symbol
+        self._tables = {}                                # index -> its last option chain, to give index levels as option prices
         self.latest = {}
         self.nearest = {}                 # as latest, but never an expiry somebody picked by hand
         self._asked, self._why = {}, {}   # the AI Chart Reader's questions: when a read was started, why it failed
@@ -268,6 +275,8 @@ class ExpiryEngine:
                                  expiry_day=bool(exps) and exps[0] == day, live=live,
                                  # The stop and target limits were set on NIFTY (IV about 12): crude moves more, so they widen with its IV.
                                  scale=min(4., max(1., (atm.get('iv') or 30.)/12.)) if kind == 'commodity' else 1.)
+                for p in built.get('plans') or []:       # the same plan as option prices, at the strike nearest to its entry
+                    p['levels'] = self._option_levels(tab, p['option'], p['entry'], p['stop'], p['target'], opt_under, years, 1, exchange)
             except Exception:
                 log.exception('call/put buildup failed for %s', disp)
                 built = dict(available=False, reason='The buildup could not be worked out from this chain.')
@@ -307,6 +316,11 @@ class ExpiryEngine:
         if atm_row:
             leg = atm_row['ce']
             lot = self._lot(item, kind, leg.get('sid'), expiry, atm_row['strike'], 'CE', fixed_lot)
+        for p in built.get('plans') or []:
+            if p.get('levels') and lot:
+                p['levels'] = self._option_levels(ch['table'], p['option'], p['entry'], p['stop'], p['target'], opt_under, years, lot, exchange)
+        if ch['table'].get('rows') and opt_under and kind != 'share':
+            self._tables[disp] = dict(tab=ch['table'], spot=opt_under, expiry=expiry, years=years, lot=lot or 1, exchange=exchange, built=now)
         ctx = dict(now=now, spot=spot and round(spot, 2), opt_spot=opt_under, basis=basis, expiry=expiry, years=years, lot=lot,
                    exchange=exchange, live=live, days_left=years*365, kind=kind, expiry_traps=xtraps,
                    expiry_day=bool(exps) and exps[0] == now.date().isoformat())     # the underlying expires today
@@ -318,12 +332,26 @@ class ExpiryEngine:
             notes.append('The lot size could not be read yet; rupees per lot use 1 unit until the contract list loads.')
         if ctx['expiry_day']:
             notes.append(SU.EXPIRY_DAY_NOTE)
+        entry = dict(available=False, reason='Candles or option prices unavailable.')
+        if P.get('available') and ch['table'].get('rows'):
+            try:                                         # the seven checks before an entry (entry_check.py)
+                if kind == 'index':
+                    flow, vix = self.market_inputs(now)
+                elif kind == 'share':                    # the share's own volume footprint (fno_movers.py)
+                    movers = getattr(self.service, 'movers', None)
+                    flow, vix = movers.footprint(disp) if movers else None, None
+                else:
+                    flow, vix = dict(score=None, reason='NSE reports FII and PRO for its index contracts only'), None
+                entry = EC.check(P, ch, fut, div_rows, radar, built, flow, vix, ctx, trap)
+            except Exception:
+                log.exception('entry check failed for %s', disp)
+                entry = dict(available=False, reason='The entry check could not be worked out on this data.')
         out = dict(ok=True, name=disp, kind=kind, exchange=exchange, expiry=expiry, expiries=exps[:8], built=now.isoformat(timespec='seconds'),
                    market='LIVE' if live else 'CLOSED', spot=ctx['spot'], option_underlying=opt_under and round(opt_under, 2),
                    futures=fut, card=card, data=data, notes=notes, disclaimer=NOTE,
                    underlying_id=str(item.get('id') or ''), underlying_segment=item.get('segment'),
                    price=self._price_out(P), chain=self._chain_out(ch, flows, opt_under), radar=radar, traps=trap,
-                   divergences=div_rows, lot=lot, missing=why, buildup=built,
+                   divergences=div_rows, lot=lot, missing=why, buildup=built, entry_check=entry,
                    timing=dict(candles=round(t1-t0, 1), chain=round(t2-t1, 1), total=round(time.monotonic()-t0, 1)))
         out = clean(out)
         if card.get('signal', '').startswith('BUY') and live:
@@ -499,6 +527,93 @@ class ExpiryEngine:
                                               bullish=len(self.stocks['bullish']), bearish=len(self.stocks['bearish'])),
                     now=self.clock().isoformat(timespec='seconds'), disclaimer=NOTE, not_proven=SU.NOT_PROVEN)
 
+    def _read_missing(self, names):
+        """The tab was opened before the first round: read these one after the other in the background (all at once they only
+        wait for each other's turn at Dhan)."""
+        with self.lock:
+            if not names or self._reading_missing or time.monotonic()-self._missing_at < 120:
+                return
+            self._reading_missing, self._missing_at = True, time.monotonic()
+
+        def run():
+            try:
+                for name in names:
+                    if not self.nearest.get(name):
+                        try:
+                            self.analyse(name)
+                        except Exception as exc:
+                            log.info('Entry check %s skipped (%s)', name, type(exc).__name__)
+            finally:
+                self._reading_missing = False
+        threading.Thread(target=run, name='ExpiryAsk', daemon=True).start()
+
+    @staticmethod
+    def _option_levels(tab, opt, entry, stop, target, spot, years, lot, exchange):
+        """An index plan as option prices: the strike nearest to the index entry, the premium expected there, the small stop."""
+        rows = [r for r in tab.get('rows') or [] if (r[opt.lower()].get('mid') or 0) > 0]
+        if not rows or not all(isinstance(v, (int, float)) for v in (entry, stop, target)):
+            return None
+        row = min(rows, key=lambda r: abs(r['strike']-entry))
+        lv = SU.premium_levels(row[opt.lower()], row['strike'], opt, tab.get('forward') or spot, spot, years, entry, stop, [dict(price=target), dict(price=entry+1.6*(target-entry))], lot, exchange)
+        return dict(lv, strike=row['strike'], option=opt) if lv else None
+
+    def option_prices(self, items, now=None):
+        """Setups given as index levels (spot_entry, spot_sl, spot_t1 and a CE or PE side) with the same trade as option prices
+        added, from the last chain read of their index. Older than 15 minutes: left out, and the row keeps its index levels."""
+        now = now or self.clock()
+        out = []
+        for x in items or []:
+            name = {'NIFTY50': 'NIFTY', 'NIFTYBANK': 'BANKNIFTY', 'NIFTYFINSERVICE': 'FINNIFTY', 'NIFTYFINANCIALSERVICES': 'FINNIFTY', 'NIFTYMIDCAPSELECT': 'MIDCPNIFTY',
+                    'NIFTYMIDSELECT': 'MIDCPNIFTY', 'BSESENSEX': 'SENSEX'}.get(_norm(x.get('underlying')), _norm(x.get('underlying')))
+            t = self._tables.get(name)
+            if t and x.get('side') in ('CE', 'PE') and x.get('spot_entry') is not None and (now-t['built']).total_seconds() < 900:
+                try:
+                    x = dict(x, option_levels=self._option_levels(t['tab'], x['side'], x['spot_entry'], x['spot_sl'], x['spot_t1'], t['spot'], t['years'], t['lot'], t['exchange']))
+                except Exception:
+                    log.exception('option prices failed for %s', name)
+            out.append(x)
+        return out
+
+    def market_inputs(self, now):
+        """(FII and PRO since the last expiry, India VIX), read once for all indices: VIX every 4 minutes, its past year once a
+        day, the NSE report every 10 minutes from the app's own store."""
+        with self._inputs_lock:
+            kept, clock = self._inputs, time.monotonic()
+            if clock-kept.get('flow_at', -1e9) > 600:
+                try:
+                    kept['flow'] = EC.participant_flow(self.service.participant_trend(now))
+                except Exception as exc:
+                    kept['flow'] = dict(score=None, reason=f'NSE participant report unavailable ({type(exc).__name__})')
+                kept['flow_at'] = clock
+            if clock-kept.get('vix_at', -1e9) > 240:
+                try:
+                    today = now.date()
+                    if kept.get('vix_day') != today:
+                        d = self.service.broker.daily(VIX, now, days=400)
+                        kept['vix_closes'], kept['vix_day'] = [float(c) for c, t in zip(d.close, d.index) if t.date() < today], today
+                    live = None
+                    try:
+                        f = self.service.broker.history(VIX, now, minutes=5, lookback_days=4)
+                        live = float(f.close.iloc[-1]) if len(f) and f.index[-1].date() == today else None
+                    except Exception:
+                        pass                             # yesterday's close is used, and the text shows no change today
+                    kept['vix'] = EC.vix_view(kept['vix_closes'], live)
+                except Exception:
+                    kept['vix'] = None
+                kept['vix_at'] = clock
+            return kept['flow'], kept['vix']
+
+    def entry_board(self):
+        """The seven checks of every index and Crude Oil, from the last five-minute read."""
+        rows = []
+        for name in INDICES+('CRUDEOIL',):
+            r = self.nearest.get(name)
+            rows.append(dict(name=name, available=False, reason='Being read now; it shows in about a minute.') if not r else
+                        dict(r.get('entry_check') or dict(available=False, reason='Not read yet.'), name=name, spot=r.get('spot'), expiry=r['expiry'], built=r['built'],
+                             market=r['market'], lot=r.get('lot')))
+        self._read_missing([r['name'] for r in rows if not r['available'] and not self.nearest.get(r['name'])])
+        return dict(rows=rows, names=list(EC.NAMES), need=EC.NEED, tested=EC.TESTED, stop_rule=ST.TEXT, disclaimer=NOTE, now=self.clock().isoformat(timespec='seconds'))
+
     def buildup(self):
         """The call/put buildup, walls and plan of every index and Crude Oil, from the last five-minute read."""
         rows = []
@@ -506,7 +621,7 @@ class ExpiryEngine:
             r = self.nearest.get(name)
             rows.append(dict(name=name, available=False, reason='Not read yet: refreshed every 5 minutes in market hours.') if not r else
                         dict(r.get('buildup') or {}, name=name, expiry=r['expiry'], built=r['built'], market=r['market']))
-        return dict(rows=rows, tested=BU.TESTED, disclaimer=NOTE, now=self.clock().isoformat(timespec='seconds'))
+        return dict(rows=rows, tested=BU.TESTED, stop_rule=ST.TEXT, disclaimer=NOTE, now=self.clock().isoformat(timespec='seconds'))
 
     def recent(self, name, max_age=330):
         """For the AI Chart Reader: the last read when it is fresh (or the market is closed), else a new one is started in the
@@ -541,8 +656,12 @@ class ExpiryEngine:
         return [x for x in self.service.instruments() if x.get('kind') == 'stock' and x.get('future')]
 
     def fill_baseline(self, now, limit=260, pace=0.):
-        """The previous session's closing price and OI of stock futures that have none saved, from Dhan's daily candles
-        with OI. Run before 09:15 (or after the close); in market hours only a few, `pace` seconds apart."""
+        """The previous session's closing price and OI of stock futures that have none saved, from the last five-minute candle of
+        that session. Run before 09:15 (or after the close); in market hours only a few, `pace` seconds apart.
+
+        Not from the daily candles: around a monthly expiry Dhan's daily candles of the next contract carry the expiring one's
+        price and OI. On 30 Dec 2026 the January contracts were compared with December's last OI and nearly every share
+        showed a build-up of several hundred per cent."""
         prev_day = self._prev_session(now)
         if not prev_day:
             return prev_day, {}
@@ -551,9 +670,10 @@ class ExpiryEngine:
         got = []
         for x in missing[:limit]:
             try:
-                d = self.service.broker.daily(x['future'], now, days=12, oi=True)
-                d = d[d.index.date <= datetime.fromisoformat(prev_day).date()]
-                if len(d) and 'oi' in d and d.oi.iloc[-1] > 0:
+                d = self.service.broker.history(x['future'], now, minutes=5, lookback_days=6, oi=True)
+                d = d[d.index.date == datetime.fromisoformat(prev_day).date()]
+                d = d[d.oi > 0] if 'oi' in d else d[:0]
+                if len(d):
                     got.append((str(x['future']['id']), float(d.close.iloc[-1]), float(d.oi.iloc[-1])))
             except Exception:
                 continue
@@ -564,9 +684,10 @@ class ExpiryEngine:
             base.update({sid: (c, oi) for sid, c, oi in got})
         return prev_day, base
 
-    def stock_radar(self, now=None, fill=40):
+    def stock_radar(self, now=None, fill=120):
         """Stage 1: every F&O stock future in one batched quote read, classified by price and OI against the previous
-        session (saved closing values, else Dhan's daily candles with OI; in market hours at most `fill` of those)."""
+        session (saved closing values, else the last five-minute candle; in market hours at most `fill` of those). A saved base that
+        would mean an impossible change is thrown away and read again in the next round."""
         now = (now or self.clock()).astimezone(IST)
         items = self._stock_items()
         futs = [dict(x['future'], kind='future') for x in items]
@@ -574,8 +695,8 @@ class ExpiryEngine:
         for i in range(0, len(futs), 400):
             quotes.update(self.service.broker.market_quotes(futs[i:i+400], now) or {})
         live = DA.market_open(now, self.holidays(), dict(segment='IDX_I'))
-        prev_day, base = self.fill_baseline(now, limit=fill if live else 260, pace=.8 if live else 0.)
-        rows = []
+        prev_day, base = self.fill_baseline(now, limit=fill if live else 260, pace=.5 if live else 0.)
+        rows, wrong = [], []
         for x in items:
             q = quotes.get(str(x['future']['id']))
             b = base.get(str(x['future']['id']))
@@ -585,16 +706,26 @@ class ExpiryEngine:
             ltp = q.get('last_price')
             p_pct = 100*(ltp/pc-1) if pc and ltp else None
             o_pct = 100*(float(q['oi'])/po-1) if po else None
+            if o_pct is not None and abs(o_pct) > MAX_OI_CHANGE and self.store.once(f"base:{prev_day}:{x['future']['id']}", now.timestamp()):
+                wrong.append(str(x['future']['id']))     # Once a share and day: an expiring contract can really lose this much.
+                continue
             cls = FU.classify(p_pct, o_pct, *FU.FLAT['share'][:2])
+            named = str(x.get('ticker') or '').strip() or str(x['future'].get('symbol', '')).split('-')[0] or x['symbol']
+            if p_pct is not None and o_pct is not None:
+                for n in (named, str(x['future'].get('symbol', '')).split('-')[0]):
+                    self.futures_rows[_norm(n)] = dict(label=cls['label'], bias=cls['bias'], price_pct=cls['price_pct'], oi_pct=cls['oi_pct'], volume=q.get('volume'), at=now.isoformat(timespec='seconds'))
             if not cls['bias']:
                 continue
             strength = cls['bias']*(min(abs(p_pct), 5)/5*.5+min(abs(o_pct), 15)/15*.5)
             disp = str(x.get('ticker') or '').strip() or str(x['future'].get('symbol', '')).split('-')[0] or x['symbol']
             rows.append(dict(symbol=disp.upper(), label=cls['label'], price_pct=cls['price_pct'], oi_pct=cls['oi_pct'], strength=round(strength, 3),
                              ltp=ltp, volume=q.get('volume')))
+        if wrong:
+            self.store.drop_baseline(prev_day, wrong)
+            log.warning('%d saved futures OI values were not plausible and are read again', len(wrong))
         bull = sorted((r for r in rows if r['strength'] > 0), key=lambda r: -r['strength'])
         bear = sorted((r for r in rows if r['strength'] < 0), key=lambda r: r['strength'])
-        missing = sum(1 for x in items if str(x['future']['id']) not in base)
+        missing = sum(1 for x in items if str(x['future']['id']) not in base or str(x['future']['id']) in wrong)
         note = f' ({missing} still without a previous-session OI; filled before 09:15)' if missing else ''
         with self.lock:
             self.stocks.update(status=(f'{len(rows)} of {len(items)} F&O stock futures show a clear build-up against {prev_day}' if rows else
@@ -607,6 +738,12 @@ class ExpiryEngine:
         """Stage 2: the full engine on the strongest `n` bullish and `n` bearish stocks, ranked by score, then liquidity."""
         now = (now or self.clock()).astimezone(IST)
         picks = [r['symbol'] for r in self.stocks['bullish'][:n]]+[r['symbol'] for r in self.stocks['bearish'][:n]]
+        movers = getattr(self.service, 'movers', None)
+        if movers:                                       # The likely big movers first (fno_movers.py), then the strongest build-ups, eight in all.
+            try:
+                picks = list(dict.fromkeys(movers.wanted()+[s for pair in zip(self.stocks['bullish'], self.stocks['bearish']) for s in (pair[0]['symbol'], pair[1]['symbol'])]))[:2*n]
+            except Exception:
+                log.exception('big movers could not be ranked')
         cards = []
         for s in picks:
             try:

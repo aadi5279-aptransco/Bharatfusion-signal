@@ -36,14 +36,14 @@ RECENT_BARS = 6              # 30 minutes of five-minute candles.
 KEEP = 30                    # Seconds one analysis is reused.
 TA_EVERY = 300               # Seconds between background Technical Analysis runs of one index.
 TESTED = ('Watch-only: it lost in the back-test. Buying the first verdict of the day on NIFTY\'s weekly options, after costs, '
-          'lost 5.8% of the premium a trade from Jan 2024 to Nov 2025 (362 trades, 20% won, profit factor 0.64) and 5.4% from '
-          'Dec 2025 to Dec 2026 (190 trades, 19% won, 0.65). All ten settings tried lost in both periods. The index Technical '
+          'lost 3.1% of the premium a trade from Jan 2024 to Nov 2025 (361 trades, 26% won, profit factor 0.78) and 3.8% from '
+          'Dec 2025 to Dec 2026 (189 trades, 22% won, 0.73). All ten settings tried lost in both periods. The index Technical '
           'Analysis part was not in the test (insights/technical/strike_oi_study.py). Every verdict is saved and its live '
           'record is shown below.')
 
 
-EXPIRY_DAY = ('It is expiry day: no option is bought today, on any expiry. NIFTY options bought on expiry day lost about 16% of '
-              'the premium a trade in the Expiry tool\'s back-test. The reading stays on for information.')
+EXPIRY_DAY = ('It is expiry day: no option is bought today, on any expiry. NIFTY options bought on expiry day lost 6.6% and '
+              '14.7% of the premium a trade in the two periods of the Expiry tool\'s back-test. The reading stays on for information.')
 
 
 def _f(x):
@@ -140,8 +140,9 @@ def chart_strength(f, day=None):
     return sum(parts)/3, why
 
 
-def premium_levels(f, entry, lot, exchange, spread):
-    """Stop under the option's last five-minute swing low when it is 1 to 2.5 ATR away, else 1.5 ATR; targets 1R, 2R, 3R."""
+def premium_levels(f, entry, lot, exchange, spread, chart_stop=False):
+    """Stop under the option's last five-minute swing low when it is 1 to 2.5 ATR away, else 1.5 ATR, then made as small as
+    expiry/stops.py allows; chart_stop=True keeps the chart's stop with targets 1R, 2R, 3R (the back-test)."""
     tr = pd.concat([f.high-f.low, (f.high-f.close.shift()).abs(), (f.low-f.close.shift()).abs()], axis=1).max(axis=1)
     atr = float(tr.tail(14).mean())
     if not atr or not math.isfinite(atr) or not entry:
@@ -154,10 +155,14 @@ def premium_levels(f, entry, lot, exchange, spread):
         return None
     cost = OM.round_cost(entry, lot, exchange, spread)
     tg = [round(round((entry+k*risk)/OM.MIN_TICK)*OM.MIN_TICK, 2) for k in (1, 2, 3)]
-    return dict(entry=round(entry, 2), stop=stop, targets=tg, risk_per_unit=round(risk, 2),
+    lv = dict(entry=round(entry, 2), stop=stop, targets=tg, risk_per_unit=round(risk, 2),
                 risk_per_lot=round(risk*lot+cost, 0), reward_per_lot=[round((t-entry)*lot-cost, 0) for t in tg],
                 rr=[1., 2., 3.], lot=lot, cost_per_lot=round(cost, 0), atr=round(atr, 2),
                 model='stop under the last 5-minute swing low of the option (or 1.5 ATR); targets 1R, 2R and 3R')
+    if chart_stop:
+        return lv
+    from insights.expiry import stops as ST
+    return dict(ST.small(lv), model='smallest stop that still works: at most 15% of the premium; targets from the option\'s own chart')
 
 
 class StrikeOI:

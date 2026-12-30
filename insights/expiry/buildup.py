@@ -80,8 +80,8 @@ TESTED = dict(
     watch_only=True, study='insights/expiry/buildup_study.py',
     label='Watch-only. Tested on NIFTY\'s weekly options (nine strikes, five-minute OI, Jan 2024 to Nov 2025): the last-hour '
           'call/put buildup pointed the right way for the next hour on 57% of days, by only 0.03%. None of 27 ways to trade it '
-          'reached a profit factor of 1.1 (best 1.07). On Dec 2025 to Dec 2026, read once, it was right 49% of the time and '
-          'the best way broke even (1.00). The biggest put and call OI strikes held no better than other strikes (about 46% '
+          'reached a profit factor of 1.1 (best 0.98). On Dec 2025 to Dec 2026, read once, it was right 49% of the time and '
+          'the best way lost 1.1% a trade (0.92). The biggest put and call OI strikes held no better than other strikes (about 46% '
           'against 47%). Use it to see where option writers sit, not as a signal by itself.')
 NEAR = .0025                # within 0.25% of a wall counts as "at" it
 CUT, BUILT = -.08, .08      # a wall's OI change against yesterday that counts as being cut or built

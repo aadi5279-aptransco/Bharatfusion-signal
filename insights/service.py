@@ -109,7 +109,15 @@ class InsightsService:
         from insights.fundamentals.service import Fundamentals
         self.fundamentals=Fundamentals(self.root,self.broker)
         from insights.fundamentals.shortlist import Shortlists
-        self.shortlists=Shortlists(self.fundamentals,self.smart_money.daily,self._qglp_map)
+        from insights.fundamentals.book import Book
+        self.book=Book(self.fundamentals)               # Fundamentals of every share whose page was read, for the Strong stocks lists.
+        self.shortlists=Shortlists(self.fundamentals,self.smart_money.daily,self._qglp_map,turn=self.book.turn)
+        from insights.strong import Strong
+        self.strong=Strong(self.root/'smart_money',self.root,self.book,live=self._quote_round,extra=self._intraday_lists,fno=self.fno_symbols)
+        self.smart_money.jobs.append(self.strong.tick)
+        from insights.fno_movers import Movers
+        self.movers=Movers(self)                        # The likely big movers of the day, for the top of F&O Stocks.
+        self.smart_money.jobs.append(self.movers.tick)
         from insights.technical.tab import TechnicalTab
         self.technical=TechnicalTab(self,_holiday_set)
         from insights.expiry.engine import ExpiryEngine
@@ -215,6 +223,29 @@ class InsightsService:
         from insights.smart_money.stretch import annotate
         out['rows']=annotate(out.get('rows') or [],lambda s:_norm(str(s)) in fno)
         out['fno_known']=bool(fno)
+        return out
+
+    def _quote_round(self):
+        """The last quote round of the 300 most traded shares (insights/smart_money/footprints.py), or None."""
+        fp=getattr(self.smart_money,'footprints',None)
+        return fp.everything() if fp else None
+
+    def _intraday_lists(self):
+        """(symbol, side, list) of today's other intraday lists, so the Strong stocks row can name them instead of repeating them."""
+        out=[];today=datetime.now(IST).date().isoformat()
+        try:
+            top=self.smart_money.opening.snapshot()
+            for name,d in (('09:30 footprint',top.get('early') or {}),('09:40 footprint',top)):
+                if d.get('day')==today:out+=[(x['symbol'],x['side'],name) for x in d.get('picks') or [] if x.get('side')]
+        except Exception:pass
+        try:
+            for side in ('buy','sell'):
+                out+=[(x['symbol'],x['side'],'Leading sector' if side=='buy' else 'Falling sector') for x in self.sector_flow.snapshot().get(side) or [] if x.get('side')]
+        except Exception:pass
+        try:
+            live=self.smart_money.live()
+            if live.get('day')==today:out+=[(x['symbol'],x['side'],'11:15 strength signal') for x in live.get('signals') or []]
+        except Exception:pass
         return out
 
     def stretch_swing(self):
@@ -438,7 +469,12 @@ class InsightsService:
             return None
 
     def snapshot(self,name):
-        with self._lock:return dict(self._snapshots.get(name,{'status':'UNKNOWN TAB'}))
+        with self._lock:out=dict(self._snapshots.get(name,{'status':'UNKNOWN TAB'}))
+        if name=='index-options' and getattr(self,'expiry',None):
+            # Setups found on the index are shown as option prices (the user, 30 Dec 2026).
+            for key in ('opening_setups','fib_setups'):
+                if out.get(key):out[key]=self.expiry.option_prices(out[key])
+        return out
 
     def health(self):
         token=self.broker.token_state() if callable(getattr(self.broker,'token_state',None)) else {}

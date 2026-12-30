@@ -129,6 +129,10 @@ class Store:
     def save_baseline(self, day, rows):
         self._run('INSERT OR REPLACE INTO baseline VALUES(?,?,?,?)', [(day, sid, c, oi) for sid, c, oi in rows], many=True)
 
+    def drop_baseline(self, day, sids):
+        """Forget saved values that cannot be right, so they are read again."""
+        self._run('delete from baseline where day=? and sid=?', [(day, str(s)) for s in sids], many=True)
+
     def baseline(self, day):
         """{security id: (close, oi)} saved for `day` (the previous session)."""
         return {sid: (c, oi) for sid, c, oi in self._all('SELECT sid, close, oi FROM baseline WHERE day=?', (day,))}

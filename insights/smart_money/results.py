@@ -227,3 +227,33 @@ SWING_EDGE_TEXT = (
     'The app\'s own near-high and pullback lists traded the same way also lost in the first period. A 2-ATR stop did not help. '
     'So these are a watchlist, not a proven edge; every row is marked weak. The risk notes (extended, weak close, distribution, '
     'overhead supply, weak market) did not separate winners in the first period, so they are information only.')
+
+# strong_study.py, 30 December 2026: fundamentals and technicals together (the user's request of that day). Chosen on EARLIER, LATER read once.
+# Every list failed to beat its yardstick on the later period, so all four are watch-only. Today's F&O shares only: companies that
+# failed are missing, which flatters the average and the weak companies most (the weak ones that are still listed are those that recovered).
+STRONG_INTRADAY = dict(
+    rule=dict(BUY=dict(lead=1., rvol=1.5, strong=True), SELL=dict(lead=1., rvol=3., strong=False)), take=3, cost=.1,
+    EARLIER=dict(BUY=dict(n=502, mean=.080, low=-.033, high=.194, won=39, pf=1.18), SELL=dict(n=336, mean=.118, low=-.126, high=.362, won=39, pf=1.23)),
+    LATER=dict(BUY=dict(n=286, mean=-.196, low=-.343, high=-.049, won=26, pf=.63), SELL=dict(n=181, mean=-.083, low=-.284, high=.118, won=31, pf=.84)))
+STRONG = dict(
+    swing=dict(hold=20, EARLIER=dict(n=1315, excess=-.85, low=-1.86, high=.17, net=-.12), LATER=dict(n=1112, excess=-.01, low=-.76, high=.74, net=.63)),
+    positional=dict(hold=60, EARLIER=dict(n=1874, excess=-.85, low=-3.78, high=2.09, net=.11), LATER=dict(n=1325, excess=.41, low=-1.05, high=1.86, net=1.80)),
+    multibagger=dict(years=3, EARLIER=dict(n=59, cagr=17.1, all=23.5, doubled=37, lost=25), LATER=dict(n=67, cagr=24.8, all=32.6, doubled=40, lost=15)))
+STRONG_TEXT = dict(
+    intraday=dict(watch=True, rule='A share must be ahead of (or behind) the median share by at least one usual day\'s range and on the right side of VWAP. BUY: 1.5 times its usual volume '
+                  'and a strong business. SELL: 3 times its usual volume; its business is shown beside it. The best three a side are taken at 10:30, with a stop at the VWAP, and closed at 15:15.',
+                  result='Watch only. Tested on 120 F&O shares after costs: +0.08% a buy and +0.12% a sell from Jan 2024 to Nov 2025 (502 and 336 trades), but -0.20% and -0.08% in the year after '
+                         '(286 and 181 trades). The business check helped the buys a little in both periods; it did not make them profitable.'),
+    swing=dict(watch=True, rule='A strong business (8 checks on the published statements) in an up-trend: stage 2, relative strength 70 or more, at least 6 of 7 trend checks, RSI 40 to 65. '
+               'Stop 2 average daily ranges below the entry, sold after 20 sessions at the latest.',
+               result='Watch only. On past prices of today\'s F&O shares these did no better than the average share over 20 sessions: 0.9% behind it to Nov 2025 and level with it in the year after '
+                      '(1,315 and 1,112 cases, after costs). Smaller stops did not help either: 1 average range lost as much as 3.'),
+    positional=dict(watch=True, rule='A strong business (8 checks on the published statements) in a lasting up-trend: stage 2, relative strength 70 or more, at least 6 of 7 trend checks. '
+                    'Stop 3 average daily ranges below the entry, held up to 60 sessions.',
+                    result='Watch only. Over 60 sessions these were 0.9% behind the average F&O share to Nov 2025 and 0.4% ahead of it in the year after (1,874 and 1,325 cases, after costs); both '
+                           'ranges include zero. Up-trends of companies that are not strong did as well or better, so the business check lowers risk by judgement, not by proof.'),
+    multibagger=dict(watch=True, rule='ROCE of 20% or more over 3 years (lenders: return on equity 15%), sales growing 12% and profit 15% a year, little debt, profit that arrives as cash, PEG up to 2, '
+                     'and a price above its 200-day average.',
+                     result='No forecast: a list to research. Companies that met this rule on 1 July 2018 to 2023 went on to gain 17% a year (2018-2020) and 25% a year (2021-2023) over the next three years; '
+                            'about 4 in 10 doubled and 15 to 25% lost money. The average of today\'s F&O shares did better (24% and 33%), but that average leaves out the companies that failed. Their '
+                            'profit grew by about 16% a year (half of them between 4% and 27%), no more than other companies: the next 3 to 5 years could not be told from past figures.'))

@@ -29,14 +29,16 @@ function setup(r){
   return '—';
 }
 
-function ListCard({list,tab}){
+function ListCard({list,tab,seen}){
   const [open,setOpen]=useState(false);
   const heads=['Share','Close','Day','RS (21-day change)','Stage','Trend template','From 52-week high','Up / down volume','Delivery','AI score'];
   const based=['vcp','darvas','ema10','prebreak','prebase'].includes(list.key);
   if(based) heads.push(list.key.startsWith('pre')?'Resistance and stop':'Setup');
   if(tab==='multibagger') heads.push('QGLP fundamentals');
   heads.push('Checks');
-  const rows=list.rows.map(r=>{
+  // A share is one row on the tab: here only when no list above has shown it. The others are named below the table.
+  const above=list.rows.filter(r=>seen?.has(r.symbol)&&seen.get(r.symbol)!==list.key).map(r=>r.symbol);
+  const rows=list.rows.filter(r=>!above.includes(r.symbol)).map(r=>{
     const row=[<b key="s">{r.symbol}</b>,money(r.close),<span key="c" className={tone(r.change)}>{signed(r.change)}</span>,
       `${r.rs??'—'} (${signed(r.rs_change,'')})`,STAGES[r.stage]||'—',r.template!=null?`${r.template} / 8`:'—',signed(r.off_high),
       n2(r.updown),r.delivery!=null?r.delivery+'%':'—',r.ai!=null?r.ai:'—'];
@@ -49,7 +51,8 @@ function ListCard({list,tab}){
       <span className="sm-title">{list.title}</span><span className="sm-count">{list.count} {list.count===1?'share':'shares'}</span><span aria-hidden="true">{open?'▾':'▸'}</span></button>
     <p className="small muted">{list.rule}</p>
     <p className={list.lost?'notice warning small':'small'}>{list.tested}</p>
-    {open&&<Table label={list.title} heads={heads} rows={rows} empty="No share meets this today."/>}
+    {open&&<><Table label={list.title} heads={heads} rows={rows} empty={above.length?'Every share of this list is already shown above.':'No share meets this today.'}/>
+      {above.length>0&&<p className="small muted">Also on this list, shown once above: {above.join(', ')}</p>}</>}
   </article>;
 }
 
@@ -104,6 +107,7 @@ export default function SmartMoneyPanel({tab}){
   const title=TITLES[tab]||'Smart money';
   if(!data) return <section className="section" aria-label={title}><h3>{title}</h3><p className="muted">{error||'Loading…'}</p></section>;
   const eng=data.engine||{},m=data.market||{};
+  const seen=new Map();(data.lists||[]).forEach(l=>l.rows.forEach(r=>{if(!seen.has(r.symbol))seen.set(r.symbol,l.key);}));
   return <section className="section smart-money" aria-label={title}>
     <h3>{title}</h3>
     <p className="small muted">Relative strength (RS rating 1–99), Weinstein stages, the trend template, base patterns and institutional accumulation for every liquid NSE share, worked out each evening from the NSE bhavcopy by a separate low-priority process, so the app does not slow down. Methods follow getmarketstrength.com, Mark Minervini, William O'Neil, Nicolas Darvas and Stan Weinstein; every list shows what it did on past prices. Research, not advice.</p>
@@ -118,7 +122,7 @@ export default function SmartMoneyPanel({tab}){
     {tab==='multibagger'&&<p className="small muted">How multibagger research sites pick shares: small size, high and rising ROCE/ROE, earnings growth, low debt and pledge, promoter holding, fair price (Motilal Oswal's SQGLP); then price leadership, a Stage 2 trend and breakouts from multi-year bases. The price lists below cover the second half; the QGLP column shows the fundamentals check from your Screener import. {data.qglp}</p>}
     {data.footprints&&<Footprints fp={data.footprints} tab={tab}/>}
     {data.live&&<Live live={data.live} tab={tab}/>}
-    {(data.lists||[]).map(l=><ListCard key={l.key} list={l} tab={tab}/>)}
+    {(data.lists||[]).map(l=><ListCard key={l.key} list={l} tab={tab} seen={seen}/>)}
     <p className="small muted">Weak marks a row that failed a check; it is never hidden. Results are on today's NSE list, so companies that were delisted are missing and every number is a little flattering.</p>
   </section>;
 }

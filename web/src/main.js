@@ -6,6 +6,7 @@ import DataHealth from './data_health';
 import IndexPremium from './index_premium';
 import UniverseCoverage from './universe';
 import React, {useEffect,useMemo,useRef,useState} from 'react';
+import StrongStocks,{MoreLists} from './strong_stocks.jsx';
 import {createRoot} from 'react-dom/client';
 import {createChart, createSeriesMarkers, CandlestickSeries} from 'lightweight-charts';
 import './styles.css';
@@ -37,9 +38,13 @@ import {FnoPaper} from './paper_trades.jsx';
 import StrikeOI from './strike_oi.jsx';
 import Expiry from './expiry.jsx';
 import Buildup from './buildup.jsx';
+import EntryCheck from './entry_check.jsx';
+import FnoMovers from './fno_movers.jsx';
 import HelpButton from './help.jsx';
 import ScorecardShortlist from './scorecard.jsx';
 import ParticipantTrend from './participant_trend.jsx';
+// The short list of strong shares leads these tabs; everything else on them is folded below it (the user, 30 Dec 2026).
+const STRONG_TABS={'Intraday':'intraday','Swing Trades':'swing','Positional':'positional','Multibagger':'multibagger'};
 const SMART_TABS={'Intraday':'intraday','F&O Stocks':'fno','Swing Trades':'swing','Positional':'positional','Multibagger':'multibagger'};
 const AiDashboard=React.lazy(()=>import('./ai_dashboard.jsx'));
 const e=React.createElement;
@@ -683,14 +688,19 @@ function PremarketWatch({data={}}){
        group('Prior-day negative momentum ranks',data.losers||[])),
    e('p',{className:'small muted'},data.note||'Starts at 8:00 AM on an eligible session when app is running and broker history is accessible.'));
 }
+// The five option cells of a setup found on the index: strike, entry, stop and two targets in rupees (server: expiry option_prices).
+function optionCells(x){
+ const l=x.option_levels;
+ if(!l)return [x.spot_entry==null?'—':'index '+x.spot_entry,'—','—','—','—'];
+ return [l.strike+' '+l.option,...[l.entry,l.stop,l.targets[0],l.targets[1]].map(v=>e('b',null,price(v)))];
+}
 function OpeningOptionSetups({items=[]}){
  const [index,setIndex]=useState(0);
  const selected=items[Math.min(index,Math.max(0,items.length-1))]||null;
- const names=['Underlying','Strategy','State','Side','CE trigger','PE trigger','Spot entry','Spot SL','Spot T1','Spot T2','Option status','Why / latest closes'];
+ const names=['Underlying','Strategy','State','Side','CE trigger','PE trigger','Option','Entry ₹','Stop-loss ₹','Target 1 ₹','Target 2 ₹','Option status','Why / latest closes'];
  const rows=items.map((x,i)=>{
    const values=[x.underlying,x.strategy,x.state,x.side||'—',
-     x.trigger_ce??'—',x.trigger_pe??'—',x.spot_entry??'—',x.spot_sl??'—',
-     x.spot_t1??'—',x.spot_t2??'—',x.trade_status||'UNVERIFIED',e('div',null,x.reason||'Waiting for scan',e('small',null,' Last closes: ',(x.last_two_closes||[]).join(' / ')||'—'))];
+     x.trigger_ce??'—',x.trigger_pe??'—',...optionCells(x),x.trade_status||'UNVERIFIED',e('div',null,x.reason||'Waiting for scan',e('small',null,' Last closes: ',(x.last_two_closes||[]).join(' / ')||'—'))];
    return e('tr',{key:i},...values.map((v,j)=>e('td',{key:j},v)));
  });
  const table=e('table',{className:'research-table'},
@@ -719,12 +729,12 @@ function OpeningOptionSetups({items=[]}){
 function FibOptionSetups({items=[]}){
  const [active,setActive]=useState(0);
  const selected=items[Math.max(0,Math.min(active,items.length-1))]||null;
- const heads=['Spot symbol','Strategy','State','Side','0','0.44','0.50','1','Spot entry','Spot stop','Spot target','OI'];
+ const heads=['Spot symbol','Strategy','State','Side','0','0.44','0.50','1','Option','Entry ₹','Stop-loss ₹','Target 1 ₹','Target 2 ₹','OI'];
  const rows=items.map((x,i)=>{
    const fib=x.fib||{};
    const values=[x.underlying,x.strategy,x.trade_status||x.state||'WAITING',
       x.side||'—',fib['0']??'—',fib['0.44']??'—',fib['0.5']??'—',fib['1']??'—',
-      x.spot_entry??'—',x.spot_sl??'—',x.spot_t1??'—',
+      ...optionCells(x),
       (x.oi?.status||'UNAVAILABLE')+' / '+(x.futures_oi?.status||'UNAVAILABLE')];
    return e('tr',{key:i},...values.map((v,j)=>e('td',{key:j},v)));
  });
@@ -1093,15 +1103,19 @@ function App(){
      ['AI Dash board','Fundamental Analysis','Technical Analysis','Institutional Research'].includes(active)?null:e(PatternInspector,{tab:active}),e('p',{className:'utility-risk'},RISK)),
     exitError?e(Notice,{warning:true},exitError):null,data&&data.restored_note&&!['Analyse','AI Dash board','Scanner','Positional','Fundamental Analysis','Technical Analysis','Institutional Research'].includes(active)?e(Notice,null,data.restored_note):null,
     error?e(Notice,{warning:true},error):null,
+    STRONG_TABS[active]?e(StrongStocks,{key:'strong-'+active,tab:STRONG_TABS[active]}):null,
+    e(STRONG_TABS[active]?MoreLists:React.Fragment,STRONG_TABS[active]?{key:'more-'+active,tab:active}:{key:'all'},
     active==='Pre-Market 8 AM'?e(PreOpenImbalance,{tab:'pre-market'}):null,
     active==='Intraday'?e(PreOpenImbalance,{tab:'intraday'}):null,
     active==='Intraday'?e(Stretch0930):null,
     active==='Intraday'?e(OpeningTop5):null,
     active==='Intraday'?e(SectorFlow):null,
+    active==='F&O Stocks'?e(FnoMovers):null,
     active==='F&O Stocks'?e(PreOpenImbalance,{tab:'fno'}):null,
     active==='F&O Stocks'?e(Stretch0930,{tab:'fno'}):null,
     active==='F&O Stocks'?e(OpeningTop5,{tab:'fno'}):null,
     active==='F&O Stocks'?e(FnoPaper):null,
+    active==='Index Options'?e(EntryCheck):null,
     active==='Index Options'?e(Buildup):null,
     active==='Index Options'?e(StrikeOI):null,
     ['Index Options','F&O Stocks'].includes(active)?e(Expiry,{key:'expiry-'+active,tab:active==='Index Options'?'index':'stocks'}):null,
@@ -1164,7 +1178,7 @@ function App(){
        e(Section,{title:active==='F&O Stocks'?'Top 8 qualifying F&O stock options':'Existing rule-based research candidates'},
           active==='F&O Stocks'?e('div',null,...(data.signals||[]).map(p=>e('p',{key:p.underlying,className:'small'},`#${p.selection_rank??'—'} ${p.underlying} · Rule quality ${p.selection_score??'—'}/100 · Spread ${p.option_spread_pct??'—'}% · `,(p.selection_reasons||[]).join(' · ')))):null,
           active==='Index Options'?null:e(Signals,{items:data.signals||[],empty:data.status||'No qualifying signals. Missing inputs are never filled with invented values.'})))) :null,
-    SMART_TABS[active]?e(SmartMoneyPanel,{key:'smart-'+active,tab:SMART_TABS[active]}):null,
+    SMART_TABS[active]?e(SmartMoneyPanel,{key:'smart-'+active,tab:SMART_TABS[active]}):null),
     active==='Track Record'?e(TrackRecord,{data}):null,
     e('div',{className:'footer'},'Powered by local Python Flask API · Dhan-sourced analytics only · No broker orders · Data and backtests may be incomplete'))));
 }

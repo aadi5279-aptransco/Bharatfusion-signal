@@ -68,7 +68,7 @@ function Card({r,show}) {
   return <article className={'retest-card '+(up?'up':'down')} aria-label={'Signal '+called(r)}>
     <header><b>BUY {called(r)}</b><span className={'retest-state '+(r.state==='NEW'?'new':'')}>{state(r)}</span></header>
     {o.t2?<dl>
-      <div><dt>Buy near</dt><dd>{rupees(o.buy)}</dd></div><div><dt>Stop loss</dt><dd className="negative-text">{rupees(o.stop)}</dd></div>
+      <div><dt>Buy near</dt><dd>{rupees(o.buy)}</dd></div><div><dt>Stop loss</dt><dd className="negative-text">{rupees(o.stop)}</dd></div>{Number.isFinite(o.buy)&&o.buy*.85>o.stop&&<div><dt>Smallest stop (15%)</dt><dd className="negative-text">{rupees(Math.round(o.buy*.85*20)/20)}</dd></div>}
       <div><dt>Target 1</dt><dd className="positive-text">{rupees(o.t1)}</dd></div><div><dt>Target 2</dt><dd className="positive-text">{rupees(o.t2)}</dd></div>
       <div><dt>Price now</dt><dd>{rupees(live)} <small className={tone(change)}>{Number.isFinite(change)?signed(change):''}</small></dd></div></dl>
       :<p className="notice warning">{o.error||'Option price unavailable'}. Use the {r.symbol} levels below.</p>}

@@ -47,6 +47,10 @@ RESULT (29 Dec 2026; LATER read once, after the choice). Nothing passed; the pan
   Walls, held of the decided touches: support EARLIER 44.3% against 48.1% for other strikes, LATER 48.4% against 46.0%;
   resistance EARLIER 46.2% against 44.1%, LATER 47.5% against 50.0%. The big OI strikes hold like any other strike.
 
+CORRECTED (30 Dec 2026) on repaired option candles (strike_oi_study.repair): the direction and the walls are the same. Trades, EARLIER:
+now PF 0.85, bounce 0.96, break 0.88; best of the 27 again bounce one strike in the money, -0.33% (-4.42 to +3.76), PF 0.98; LATER the
+same variant -1.12% (-6.01 to +3.76), PF 0.92. Still nothing passed.
+
   python -m insights.expiry.buildup_study earlier|later
 """
 from __future__ import annotations
