@@ -202,7 +202,7 @@ echo two lines to run it on Chartink yourself are on the list. In the test only 
 echo trades; the other setups lost in the last year, so the list is watch-only ^(insights\growth_swing_study.py^).
 echo Every tab now shows only what is needed: one main list, or two, with entry, stop-loss and targets, and one line that says how it
 echo did in testing. Every other list is a button under it and opens one at a time, so nothing was removed. Alerts are under the bell
-echo at the top. "Scan status" says what was scanned when a list is empty. The tabs are 2 to 10 times shorter than before.
+echo at the top. "Scan status" says what was scanned when a list is empty. Most tabs now fit on one or two screens.
 echo Paper trades are kept in %USERPROFILE%\.bharatsignal-insights\technical\paper_options.json and survive this setup.
 echo.
 echo SETUP COMPLETE.
