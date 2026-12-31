@@ -87,7 +87,7 @@ function Card({d,busy,paper}){
     </div>
     <section><h5>REASON</h5><ul className="small xp-list">{(c.reasons||[]).map((x,i)=><li key={i}>{x}</li>)}</ul></section>
     <details><summary className="small">How the {c.score??'—'} points were given</summary>
-      <div className="table-wrap"><table className="ta-table"><thead><tr><th>Part</th><th>Points</th><th>Why</th></tr></thead>
+      <div className="tablewrap"><table className="ta-table"><thead><tr><th>Part</th><th>Points</th><th>Why</th></tr></thead>
         <tbody>{(c.components||[]).map(x=><tr key={x.key}><td>{x.name}</td><td>{x.points} / {x.max}</td><td className="small">{x.why.join('; ')}</td></tr>)}</tbody></table></div>
       {c.other_side&&<p className="small muted">Other side {c.other_side.side}: {c.other_side.score}/100{c.other_side.gates?.length?' · '+c.other_side.gates.join('; '):''}</p>}</details>
   </article>;
@@ -114,7 +114,7 @@ function Chain({ch}){
       <KV k="Theta of the straddle" v={`${money(ch.atm_view?.theta_day)}/day (${ch.atm_view?.theta_pct??'—'}%)`}/>
       <KV k="IV since first read today" v={Number.isFinite(ch.iv_change)?sg(ch.iv_change,1)+'%':'—'}/>
     </div>
-    <div className="table-wrap"><table className="ta-table xp-chain"><thead><tr><th>CE OI</th><th>CE OI chg</th><th>CE LTP</th><th>CE IV</th><th>CE reading</th><th className="xp-k">Strike</th><th>PE OI</th><th>PE OI chg</th><th>PE LTP</th><th>PE IV</th><th>PE reading</th></tr></thead>
+    <div className="tablewrap"><table className="ta-table xp-chain"><thead><tr><th>CE OI</th><th>CE OI chg</th><th>CE LTP</th><th>CE IV</th><th>CE reading</th><th className="xp-k">Strike</th><th>PE OI</th><th>PE OI chg</th><th>PE LTP</th><th>PE IV</th><th>PE reading</th></tr></thead>
       <tbody>{rows.map(r=><tr key={r.strike} className={r.strike===ch.atm?'xp-atm':''}>{leg(r.ce,'ce')}<td className="xp-k"><b>{n0(r.strike)}</b></td>{leg(r.pe,'pe')}</tr>)}</tbody></table></div>
     <p className="small muted">OI change is since yesterday{ch.flows_since?'; in brackets, since the previous five-minute snapshot':''}. Readings come from the premium and OI change together (price up and OI up on a call = long calls; price down and OI up = call writing).</p>
   </>;
@@ -149,7 +149,7 @@ function OI({d}){
       <KV k="Pinning" v={ch.pinning?.text||(ch.pinning?.pinning?'Yes':'Not on expiry day / no pin')}/>
       <p className="small muted">{g.note}</p></section>
     {ch.unusual?.length>0&&<section className="xp-wide"><h5>UNUSUAL OI AND VOLUME</h5>
-      <div className="table-wrap"><table className="ta-table"><thead><tr><th>Strike</th><th>Side</th><th>Why</th><th>Reading</th></tr></thead>
+      <div className="tablewrap"><table className="ta-table"><thead><tr><th>Strike</th><th>Side</th><th>Why</th><th>Reading</th></tr></thead>
         <tbody>{ch.unusual.map((x,i)=><tr key={i}><td>{n0(x.strike)}</td><td><Chip t={x.side==='CE'?'up':'down'}>{x.side}</Chip></td><td className="small">{x.why.join('; ')}</td><td className="small">{x.position}</td></tr>)}</tbody></table></div></section>}
   </div>;
 }
@@ -159,7 +159,7 @@ function SMC({p}){
   const s5=p.smc5||{},s15=p.smc15||{};
   const zones=(xs,lab)=>(xs||[]).map((z,i)=><tr key={lab+i}><td>{lab}</td><td>{z.type}</td><td><Chip t={sideTone(z.side)}>{z.side}</Chip></td><td>{n2(z.low)} – {n2(z.high)}</td><td className="small">{z.state}</td><td className="small muted">{z.when}</td></tr>);
   return <>
-    <div className="table-wrap"><table className="ta-table"><thead><tr><th>Timeframe</th><th>Regime</th><th>Score</th><th>ADX</th><th>RSI 14 / 7</th><th>Supertrend</th><th>RVOL</th><th>BB squeeze</th></tr></thead>
+    <div className="tablewrap"><table className="ta-table"><thead><tr><th>Timeframe</th><th>Regime</th><th>Score</th><th>ADX</th><th>RSI 14 / 7</th><th>Supertrend</th><th>RVOL</th><th>BB squeeze</th></tr></thead>
       <tbody>{TFS.filter(t=>p.regimes?.[t]).map(t=>[t,p.regimes[t]]).map(([t,r])=><tr key={t}><td>{t}</td><td className={tone(r.score)}>{r.label}</td><td>{sg(r.score,0)}</td><td>{r.adx??'—'}</td><td>{r.rsi14??'—'} / {r.rsi7??'—'}</td><td className={r.supertrend==='up'?'up':r.supertrend==='down'?'down':''}>{r.supertrend||'—'}</td><td>{r.rvol??'—'}</td><td>{r.bb_squeeze_pct!=null?r.bb_squeeze_pct+'%':'—'}</td></tr>)}</tbody></table></div>
     <p className="small">Bias 15m/60m <b className={tone(p.htf)}>{p.htf_word} ({sg(p.htf,0)})</b> · execution 3m/5m <b className={tone(p.exec)}>{p.exec_word} ({sg(p.exec,0)})</b>{p.conflict?' · the two disagree':''}</p>
     <div className="xp-grid">
@@ -175,7 +175,7 @@ function SMC({p}){
         <h5>BREAKOUTS</h5>
         {(p.breakouts||[]).map((b,i)=><p key={i} className="small"><Chip t={b.verdict>0?'up':b.verdict<0?'down':'warn'}>{b.direction==='up'?'↑':'↓'} {b.name}</Chip> {n2(b.level)} · {b.state}</p>)}</section>
     </div>
-    <div className="table-wrap"><table className="ta-table"><thead><tr><th/><th>Type</th><th>Side</th><th>Zone</th><th>State</th><th>Made</th></tr></thead>
+    <div className="tablewrap"><table className="ta-table"><thead><tr><th/><th>Type</th><th>Side</th><th>Zone</th><th>State</th><th>Made</th></tr></thead>
       <tbody>{zones(s5.fvgs,'FVG 5m')}{zones(s5.blocks,'Block 5m')}{zones(s15.fvgs,'FVG 15m')}{zones(s15.blocks,'Block 15m')}</tbody></table></div>
   </>;
 }
@@ -204,7 +204,7 @@ function Traps({t}){
     :<p className="small muted">No trap detected now.</p>;
 }
 
-const Div=({rows})=>rows?.length?<div className="table-wrap"><table className="ta-table"><thead><tr><th>Indicator</th><th>TF</th><th>Price</th><th>Volume / indicator</th><th>Type</th><th>Confirmation</th><th>Implication</th></tr></thead>
+const Div=({rows})=>rows?.length?<div className="tablewrap"><table className="ta-table"><thead><tr><th>Indicator</th><th>TF</th><th>Price</th><th>Volume / indicator</th><th>Type</th><th>Confirmation</th><th>Implication</th></tr></thead>
   <tbody>{rows.map((r,i)=><tr key={i}><td>{r.indicator}</td><td>{r.timeframe}</td><td className="small">{r.price}</td><td className="small">{r.volume}</td><td className={tone(r.bias)}>{r.type}</td><td className="small">{r.status}</td><td className="small">{r.implication}</td></tr>)}</tbody></table></div>
   :<p className="small muted">No divergence on the checked timeframes.</p>;
 
@@ -217,7 +217,7 @@ function TrapStudy({t}){
       NIFTY: the ATM option's change in % of the premium (all moments {sg(b.EARLIER?.nifty_all)}% earlier, {sg(b.LATER?.nifty_all)}% later). F&amp;O shares
       on monthly expiry days: price move in the side's direction, basis points (all {sg(b.EARLIER?.shares_all)} / {sg(b.LATER?.shares_all)}).
       Cells: blocked moments · difference from all. Below zero = the rule kept you out of worse moments. A two-sided rule blocks both directions, so a share column reads 0 by construction; the NIFTY option columns judge it.</p>
-    <div className="table-wrap"><table className="ta-table"><thead><tr><th>Rule</th><th>NIFTY earlier</th><th>NIFTY later</th><th>Shares earlier</th><th>Shares later</th></tr></thead>
+    <div className="tablewrap"><table className="ta-table"><thead><tr><th>Rule</th><th>NIFTY earlier</th><th>NIFTY later</th><th>Shares earlier</th><th>Shares later</th></tr></thead>
       <tbody>{t.rows.map(r=><tr key={r.rule}><td>{r.rule}</td>{['nifty_earlier','nifty_later','shares_earlier','shares_later'].map(k=>
         <td key={k} className={r[k]?.n>=30?tone(-(r[k].diff||0)):'muted'} title={r[k]?.verdict||''}>{tcell(r[k])}</td>)}</tr>)}</tbody></table></div>
     {['EARLIER','LATER'].map(k=>rp[k]?.without&&<p key={k} className="small">Study variant on {k==='EARLIER'?'the earlier period':'the later year (read once before)'}: expiry days {rp[k].expiry_days_without.trades} trades, {sg(rp[k].expiry_days_without.expectancy)}% per trade without the trap gate; {rp[k].expiry_days_with.trades} trades, {sg(rp[k].expiry_days_with.expectancy)}% with it. The {rp[k].removed.n} trades it removed averaged {sg(rp[k].removed.mean_pct)}%.
@@ -238,7 +238,7 @@ function Perf(){
       <div className="xp-grid xp-mini"><KV k="Trades" v={bt.trades}/><KV k="Win rate" v={bt.win_rate+'%'}/><KV k="Profit factor" v={bt.profit_factor}/><KV k="Expectancy" v={sg(bt.expectancy)+'% per trade'}/>
         <KV k="Max drawdown (1 lot)" v={rs(bt.max_dd)}/><KV k="Net on 1 lot" v={rs(bt.net_rupees_1lot)} t={tone(bt.net_rupees_1lot)}/>
         <KV k="Avg win / loss" v={`${sg(bt.avg_win)}% / ${sg(bt.avg_loss)}%`}/></div>
-      {bt.by&&<div className="table-wrap"><table className="ta-table"><thead><tr><th>Group</th><th>Trades</th><th>Win</th><th>Avg</th></tr></thead>
+      {bt.by&&<div className="tablewrap"><table className="ta-table"><thead><tr><th>Group</th><th>Trades</th><th>Win</th><th>Avg</th></tr></thead>
         <tbody>{Object.entries(bt.by).map(([k,v])=><tr key={k}><td>{k}</td><td>{v.n}</td><td>{v.win}%</td><td className={tone(v.avg)}>{sg(v.avg)}%</td></tr>)}</tbody></table></div>}
       {p.backtest_later&&<p className="small">Later year {p.backtest_later.period} (read once, after the choice): {p.backtest_later.trades} trades, win {p.backtest_later.win_rate}%, PF {p.backtest_later.profit_factor}, expectancy {sg(p.backtest_later.expectancy)}% per trade, {rs(p.backtest_later.net_rupees_1lot)} on 1 lot.</p>}
       <p className="small ta-tested-warn">{bt.note}</p></>
@@ -246,7 +246,7 @@ function Perf(){
     {p.traps&&<TrapStudy t={p.traps}/>}
     <h5>LIVE RECORD OF THIS TOOL'S BUY SIGNALS</h5>
     <div className="xp-grid xp-mini"><KV k="Issued" v={p.issued}/><KV k="Closed" v={p.closed}/><KV k="Win rate" v={p.win_rate!=null?p.win_rate+'%':'—'}/><KV k="Profit factor" v={p.profit_factor??'—'}/><KV k="Expectancy" v={p.expectancy!=null?sg(p.expectancy)+'%':'—'}/></div>
-    {p.rows?.length>0&&<div className="table-wrap"><table className="ta-table"><thead><tr><th>Day</th><th>Underlying</th><th>Option</th><th>Score</th><th>Entry</th><th>Stop</th><th>Result</th></tr></thead>
+    {p.rows?.length>0&&<div className="tablewrap"><table className="ta-table"><thead><tr><th>Day</th><th>Underlying</th><th>Option</th><th>Score</th><th>Entry</th><th>Stop</th><th>Result</th></tr></thead>
       <tbody>{p.rows.map(r=><tr key={r.id}><td>{r.day}</td><td>{r.underlying}</td><td>{r.card.strike} {r.card.side}</td><td>{r.card.score}</td><td>{money(r.card.entry)}</td><td>{money(r.card.stop)}</td>
         <td className={tone(r.outcome?.pct)}>{r.outcome?`${sg(r.outcome.pct)}% (${r.outcome.why})`:'open'}</td></tr>)}</tbody></table></div>}
     <p className="small muted">Live results use five-minute chain snapshots, so a touch between snapshots can be missed; percentages are on the premium and before costs.</p>
@@ -261,7 +261,7 @@ function StockRadar({pick}){
     <b>{r.symbol}</b><span className={t}>{r.label}</span><small>price {sg(r.price_pct)}% · OI {sg(r.oi_pct)}%</small></button>);
   return <div className="xp-stocks">
     <p className="small muted">{s.status}{s.updated_at?` · read ${time(s.updated_at)}`:''}. Every F&O stock future is read in one batch every 10 minutes; the strongest four each way get the full expiry analysis every 15 minutes.</p>
-    {s.deep?.length>0&&<div className="table-wrap"><table className="ta-table"><thead><tr><th>Rank</th><th>Stock</th><th>Signal</th><th>Score</th><th>Option</th><th>Spread</th><th>Futures</th><th>Trend</th></tr></thead>
+    {s.deep?.length>0&&<div className="tablewrap"><table className="ta-table"><thead><tr><th>Rank</th><th>Stock</th><th>Signal</th><th>Score</th><th>Option</th><th>Spread</th><th>Futures</th><th>Trend</th></tr></thead>
       <tbody>{s.deep.map((r,i)=><tr key={r.name} onClick={()=>pick(r.name)} className="xp-click"><td>{i+1}</td><td><b>{r.name}</b></td>
         <td>{r.error?<span className="small muted">{r.error}</span>:<Chip t={String(r.signal).startsWith('BUY')?sideTone(r.direction):'flat'}>{r.signal}</Chip>}</td>
         <td>{r.score??'—'}</td><td>{r.symbol||'—'} {r.premium?money(r.premium):''}</td><td>{r.spread_pct!=null?r.spread_pct+'%':'—'}</td><td className="small">{r.futures}</td><td className="small">{r.trend}</td></tr>)}</tbody></table></div>}

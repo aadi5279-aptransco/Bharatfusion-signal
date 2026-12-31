@@ -1,5 +1,6 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {CandlestickSeries, LineSeries, createChart, createSeriesMarkers} from 'lightweight-charts';
+import {Tested} from './compact.jsx';
 import {drawZones, zoneText, ZONE_NOTE} from './zones.js';
 import {FakeNote} from './analyse_chart.jsx';
 import './ai_dashboard.css';
@@ -272,7 +273,7 @@ function Research({ticker,setTicker}) {
     {tf==='1d'&&<label className="ai-check"><input type="checkbox" checked={past} onChange={e=>setPast(e.target.checked)}/>Historical fills</label>}</div>
     <State source={feed}/>{d && <><h3>{d.symbol} · {d.timeframe}</h3><CandleChart data={d} layers={layers} showTrades={past} traps={traps} zones={zones} calls={calls}/><Source data={d}/>
       {zones&&(d.zones?.length?<ul className="zone-list" aria-label="Buy and sell zones">{d.zones.map(z=><li key={z.side+z.low} className={z.side==='BUY'?'ai-up':'ai-down'}>{zoneText(z)}</li>)}</ul>:<p className="muted">No open buy or sell zone near the price on this timeframe.</p>)}
-      {zones&&d.zones?.length>0&&<p className="muted">Green bands are buy zones, red bands sell zones. {ZONE_NOTE}</p>}
+      {zones&&d.zones?.length>0&&<Tested line="zones held no more often than any other price (46% against 48%). Use them to place stops, not as a reason to trade."><p>Green bands are buy zones, red bands sell zones. {ZONE_NOTE}</p></Tested>}
       {calls&&<Calls data={d} daily={tf==='1d'} points={nifty.includes(ticker)}/>}
       <TrapsAndLevels data={d} daily={tf==='1d'} points={nifty.includes(ticker)}/>
       {rd && <><p>Structure <b>{rd.bias}</b> · Latest break {rd.structure?.last?.type||'—'} · ATR {num(rd.atr)} · VWAP {num(rd.vwap)}</p>

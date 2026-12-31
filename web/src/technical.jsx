@@ -294,11 +294,11 @@ export default function TechnicalAnalysis(){
   const d=r?.decision,o=r?.overview;
   const plans=useMemo(()=>{const rank={Confirmed:0,Developing:1,Watchlist:2,'No trade':3};return [...(r?.plans||[])].sort((a,b)=>(rank[a.status]-rank[b.status])||((b.confidence||0)-(a.confidence||0)));},[r]);
   const mon=r?.monitor||[];
+  // Each share once, with its newest analysis.
+  const latest=(saved?.rows||[]).filter((x,i,all)=>all.findIndex(y=>y.symbol===x.symbol)===i&&!QUICK.some(([,q])=>q===x.symbol)).slice(0,8);
   return <section className="ta" aria-label="Technical Analysis">
     <form className="ta-search" onSubmit={ev=>{ev.preventDefault();run();}}>
-      <div><h3>Technical Analysis · intraday, swing and positional decision for any NSE share, index or Crude Oil</h3>
-        <p className="small muted">Ten timeframes (1 minute to monthly) from completed Dhan candles: market structure, Smart Money Concepts, volume, VSA, delivery,
-          divergences, indicators, Wyckoff phase, zones and breakout checks, then a trade plan for each style or a reason to wait.</p></div>
+      <h3>Trade plan for any NSE share, index or Crude Oil</h3>
       <div className="ta-search-row">
         <input value={symbol} onChange={ev=>setSymbol(ev.target.value)} placeholder="RELIANCE, NIFTY, BANKNIFTY or CRUDEOIL" maxLength={40} required aria-label="Share, index or Crude Oil"/>
         <button type="submit" className="refresh-btn" disabled={busy}>{busy?'Reading 10 timeframes… (10 to 40 s)':'Analyse'}</button>
@@ -307,12 +307,12 @@ export default function TechnicalAnalysis(){
         {r&&<label className="small ta-auto"><input type="checkbox" checked={auto} onChange={ev=>setAuto(ev.target.checked)}/> update every minute while the market is open</label>}
       </div>
       <div className="ta-recent"><span className="small muted">Indices and crude:</span>{QUICK.map(([l,s_])=><button type="button" key={s_} className="shortlist-chip" disabled={busy} onClick={()=>{setSymbol(s_);run(s_);}}>{l}</button>)}</div>
-      {saved?.rows?.length>0&&<div className="ta-recent">{saved.rows.slice(0,12).map(x=><button type="button" key={x.symbol+x.day} className="shortlist-chip" onClick={()=>run(x.symbol)} title={'Analysed '+when(x.built)}>
+      {latest.length>0&&<div className="ta-recent"><span className="small muted">Lately:</span>{latest.map(x=><button type="button" key={x.symbol+x.day} className="shortlist-chip" onClick={()=>run(x.symbol)} title={'Analysed '+when(x.built)}>
         {x.symbol} <span className={sideTone(x.decision)}>{x.decision}</span></button>)}</div>}
     </form>
-    <PaperTrades book={book} onClose={closePaper} busy={paperBusy}/>
+    {book?.open?.length>0&&<PaperTrades book={{...book,closed:[]}} onClose={closePaper} busy={paperBusy}/>}
     {error&&<p className="notice warning" role="alert">{error}</p>}
-    {!r&&!busy&&<div className="empty">Enter a share, an index or CRUDEOIL to see its full technical analysis. Analyses are saved with their date and price; the recent ones appear above.</div>}
+    {!r&&book?.closed?.length>0&&<details className="section fold"><summary><span className="fold-title">Closed paper trades</span><span className="fold-hint">{book.closed.length}</span></summary><PaperTrades book={{...book,open:[]}} bare/></details>}
     {r&&<>
       <section className="ta-hero">
         <div className="ta-hero-left">
@@ -341,22 +341,19 @@ export default function TechnicalAnalysis(){
           <div className="ta-tabs">{Object.keys(r.charts||{}).map(t=><button key={t} type="button" className={'direction-tab '+(t===chartTf?'is-active':'')} onClick={()=>setChartTf(t)}>{t}</button>)}</div></div>
         <Candles c={r.charts?.[chartTf]||r.charts?.daily}/>
       </section>
-      <div className="ta-grid2">
-        <section className="section"><h3>Final decision table</h3>
-          <div className="tablewrap"><table><thead><tr><th>Category</th><th>Decision</th><th>Entry</th><th>Stop</th><th>Targets</th><th>Score</th></tr></thead>
-            <tbody>{(d?.table||[]).map(x=><tr key={x.category}><td><b>{x.category}</b></td><td className={sideTone(x.decision)}>{x.decision}{x.range?' · '+money(x.range[0])+' – '+money(x.range[1]):''}
-              {x.reason&&<div className="small muted">{x.reason}</div>}</td><td>{money(x.entry)}</td><td>{money(x.stop)}</td><td>{(x.targets||[]).map(money).join(' / ')||'—'}</td><td>{x.confidence??'—'}</td></tr>)}</tbody></table></div></section>
-        <section className="section"><h3>Most important levels</h3>
+      <section className="section"><h3>Most important levels</h3>
           <div className="ta-keys">{[['Immediate support','immediate_support'],['Major support','major_support'],['Immediate resistance','immediate_resistance'],['Major resistance','major_resistance'],
             ['Bullish breakout level','breakout_level'],['Bearish breakdown level','breakdown_level'],['Liquidity target above','liquidity_above'],['Liquidity target below','liquidity_below']].map(([l,k])=>
             <div key={k}><span>{l}</span><b>{money(d?.key_levels?.[k])}</b></div>)}
             <div className="wide up"><span>Institutional demand zone</span><b>{d?.key_levels?.demand_zone?money(d.key_levels.demand_zone[0])+' – '+money(d.key_levels.demand_zone[1]):'—'}</b></div>
             <div className="wide down"><span>Institutional supply zone</span><b>{d?.key_levels?.supply_zone?money(d.key_levels.supply_zone[0])+' – '+money(d.key_levels.supply_zone[1]):'—'}</b></div></div></section>
-      </div>
-      <section className="section"><h3>Final verdict</h3>
-        <dl className="ta-verdict">{(d?.verdict||[]).map((x,i)=><div key={i}><dt>{i+1}. {x.q}</dt><dd>{x.a}</dd></div>)}</dl></section>
-      <Step n="1" title="Stock overview and market condition" hint={o?.direction} open><Overview o={o}/></Step>
-      <Step n="2" title="Multi-timeframe analysis" hint={r.timeframes?.length+' timeframes'+(Object.keys(r.missing||{}).length?' · '+Object.keys(r.missing).length+' unavailable':'')} open>
+      <Step n="✓" title="Decision table and verdict" hint={d?.primary}>
+          <div className="tablewrap"><table><thead><tr><th>Category</th><th>Decision</th><th>Entry</th><th>Stop</th><th>Targets</th><th>Score</th></tr></thead>
+            <tbody>{(d?.table||[]).map(x=><tr key={x.category}><td><b>{x.category}</b></td><td className={sideTone(x.decision)}>{x.decision}{x.range?' · '+money(x.range[0])+' – '+money(x.range[1]):''}
+              {x.reason&&<div className="small muted">{x.reason}</div>}</td><td>{money(x.entry)}</td><td>{money(x.stop)}</td><td>{(x.targets||[]).map(money).join(' / ')||'—'}</td><td>{x.confidence??'—'}</td></tr>)}</tbody></table></div>
+        <dl className="ta-verdict">{(d?.verdict||[]).map((x,i)=><div key={i}><dt>{i+1}. {x.q}</dt><dd>{x.a}</dd></div>)}</dl></Step>
+      <Step n="1" title="Stock overview and market condition" hint={o?.direction}><Overview o={o}/></Step>
+      <Step n="2" title="Multi-timeframe analysis" hint={r.timeframes?.length+' timeframes'+(Object.keys(r.missing||{}).length?' · '+Object.keys(r.missing).length+' unavailable':'')}>
         {(r.notes||[]).map((x,i)=><p key={i} className="notice">{x}</p>)}
         <MTF rows={r.timeframes||[]} conflicts={r.conflicts}/>
         {Object.keys(r.missing||{}).length>0&&<p className="small muted">Unavailable: {Object.entries(r.missing).map(([k,v])=>k+' ('+v+')').join('; ')}.</p>}
@@ -371,14 +368,14 @@ export default function TechnicalAnalysis(){
         {Object.entries(r.momentum_notes||{}).map(([tf,xs])=>xs.length?<p key={tf} className="small"><b>{tf} volume and price:</b> {xs.join('; ')}.</p>:null)}
       </Step>
       <Step n="6" title="Trend and momentum indicators" hint="EMA · SMA · RSI · MACD · ADX · VWAP · ATR · Supertrend · OBV"><Indicators ind={r.indicators}/></Step>
-      <Step n="7" title="Market phase (accumulation, distribution, markup, markdown)" hint={r.phase?.phase} open>
+      <Step n="7" title="Market phase (accumulation, distribution, markup, markdown)" hint={r.phase?.phase}>
         {r.phase?<div className="ta-phase"><div><div className="kicker">DAILY PHASE</div><p className="ta-big"><span className={r.phase.bullish?'up':'down'}>{r.phase.phase}</span></p>
           <p className="small">Range {money(r.phase.range?.[0])} – {money(r.phase.range?.[1])}</p>{r.phase_weekly&&<p className="small muted">Weekly: {r.phase_weekly.phase}</p>}</div>
           <div><ul className="ta-list">{r.phase.evidence.map((x,i)=><li key={i}>{x}</li>)}</ul>
             <p className="small"><b>Confirmation:</b> {r.phase.confirm}</p><p className="small"><b>Invalidation:</b> close beyond {money(r.phase.invalidation)}</p><p className="small"><b>Expected next:</b> {r.phase.next}</p></div></div>
           :<p className="empty">Not enough daily candles.</p>}
       </Step>
-      <Step n="8" title="Buy, sell and pullback zones" hint={Object.keys(r.zones||{}).length+' zones'} open>
+      <Step n="8" title="Buy, sell and pullback zones" hint={Object.keys(r.zones||{}).length+' zones'}>
         <div className="ta-zones">{Object.values(r.zones||{}).map(z=><ZoneCard key={z.name} z={z}/>)}</div>
         {!Object.keys(r.zones||{}).length&&<p className="empty">No valid zone near the price on the daily chart.</p>}
       </Step>
@@ -389,7 +386,7 @@ export default function TechnicalAnalysis(){
             {b.note&&<p className="small">{b.note}</p>}{b.warnings?.length>0&&<p className="small ta-tested-warn">Fake-breakout warnings: {b.warnings.join('; ')}{b.avoid?' — AVOID':''}</p>}</>
             :<p className="small muted">No close through the 20-candle high or low in the last 10 candles.</p>}</article>)}</div>
       </Step>
-      <Step n="13" title="What to watch: live update conditions" hint={mon.filter(m=>m.state==='Confirmed').length+' confirmed · '+mon.filter(m=>m.state==='Developing').length+' developing'} open>
+      <Step n="13" title="What to watch: live update conditions" hint={mon.filter(m=>m.state==='Confirmed').length+' confirmed · '+mon.filter(m=>m.state==='Developing').length+' developing'}>
         <div className="ta-monitor">{['Confirmed','Developing','Watchlist'].map(s=><div key={s}><h4><Chip t={s==='Confirmed'?'up':s==='Developing'?'warn':'info'}>{s}</Chip></h4>
           <ul className="ta-list">{mon.filter(m=>m.state===s).map((m,i)=><li key={i}>{m.text}</li>)}</ul>{!mon.some(m=>m.state===s)&&<p className="small muted">None.</p>}</div>)}</div>
       </Step>

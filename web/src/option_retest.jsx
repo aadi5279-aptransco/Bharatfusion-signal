@@ -1,3 +1,4 @@
+import {Tested,firstSentence} from './compact.jsx';
 import React,{useEffect,useRef,useState} from 'react';
 import {CandlestickSeries,createChart,createSeriesMarkers} from 'lightweight-charts';
 
@@ -99,10 +100,11 @@ export default function OptionRetest({tab}) {
   const level=r=>number(r.level)+' · '+r.names.join(', ');
   return <section className="section option-retest" aria-label="Breakout and retest signals">
     <h3>{title}</h3>
-    <p className="small muted">Price closes beyond support or resistance, comes back to it, holds, and turns. Only then a signal names the at-the-money CE or PE. If the breakout fails first, it is marked as a trap and the other side is watched.</p>
     <p role="status">{data.status}</p>
     {error&&<p className="notice warning">{error}</p>}
-    {data.tested.summary&&<p className="notice warning">{data.tested.summary}</p>}
+    <Tested line={firstSentence(data.tested.summary)}><p>Price closes beyond support or resistance, comes back to it, holds, and turns. Only then a signal names the at-the-money CE or PE. If the breakout fails first, it is marked as a trap and the other side is watched.</p><p>{data.tested.summary}</p>{data.tested.rows.length>0&&<>
+      <Table label="Retest test results" heads={['Signals','Period','Number','Made money','Average result','Likely range']} rows={data.tested.rows.map(r=>[r.name,r.period,r.trades.toLocaleString('en-IN'),r.won+'%',<span key="n" className={tone(r.value)}>{r.text}</span>,r.range])}/>
+      {data.tested.notes.map((n,i)=><p key={i} className="small muted">{n}</p>)}</>}</Tested>
     <div className="triple-filters"><label className="field">Show <select value={side} onChange={x=>setSide(x.target.value)}><option value="All">CE and PE</option><option value="CE">CE only</option><option value="PE">PE only</option></select></label></div>
     {chart&&<Chart row={chart} close={()=>setChart(null)}/>}
     <h4>Signals{open.length?` (${open.length})`:''}</h4>
@@ -124,9 +126,6 @@ export default function OptionRetest({tab}) {
       <Table label="Finished signals" heads={['Option','Setup','Signal at','Bought at','Sold at','Result','How it ended']} rows={closed.map(r=>[name({...r,symbol:called(r)}),r.title,day(r.at)+' '+clock(r.at),rupees(r.option?.buy),r.sold.length?r.sold.map(rupees).join(', '):'—',
         r.result?<span key="r" className={tone(r.result.pct)}>{signed(r.result.pct)} · {whole(r.result.rupees)} a lot</span>:r.live?'No option price':'Found too late',r.note||reasons[r.why]||r.why])}/></details>}
     <p>{live.signals?`Live record: ${live.signals} signal${live.signals===1?'':'s'} given in time. `+(live.closed?`${live.closed} finished with option prices: ${live.won} made money, average ${signed(live.average)} of the price paid, before brokerage and taxes.`:'None has finished with option prices yet.'):'Live record: no signal given in time yet.'}</p>
-    {data.tested.rows.length>0&&<details><summary>How it did on past data</summary>
-      <Table label="Retest test results" heads={['Signals','Period','Number','Made money','Average result','Likely range']} rows={data.tested.rows.map(r=>[r.name,r.period,r.trades.toLocaleString('en-IN'),r.won+'%',<span key="n" className={tone(r.value)}>{r.text}</span>,r.range])}/>
-      {data.tested.notes.map((n,i)=><p key={i} className="small muted">{n}</p>)}</details>}
     <details><summary>Exact rules</summary><ul>
       <li>Levels: the previous day’s high and low, the five-day high and low, the first 30 minutes’ high and low{tab==='index'?' (Crude Oil: from 9:00)':''}, and prices where the market turned three times or more in about a month.</li>
       <li>Signals use completed 15-minute candles. Breakout: a close beyond the level. Retest: price comes back to the level without closing back through it. Signal: the next candle that closes in the breakout’s direction.</li>

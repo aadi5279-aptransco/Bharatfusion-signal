@@ -89,7 +89,7 @@ exit /b 1
 :built
 echo [6/6] Checking Technical Analysis, option cards, strike reading, the expiry tool and its traps, period levels, the Chart Reader link and drawings, paper trades, sector lists, order flow, fundamental report sources, versions, catalysts, conviction, economy and industry, the combined assessment, the Institutional Research desk, the Phase 11 QA checklist, Scanner and AI Dash board, a few seconds...
 set "PYTHON_DOTENV_DISABLED=1"
-set "CHECKS=insights.tests.test_growth_swing insights.tests.test_holidays insights.tests.test_index_desk insights.tests.test_technical insights.tests.test_strike_oi insights.tests.test_expiry insights.tests.test_job_lock insights.tests.test_orderflow insights.tests.test_sector_flow insights.tests.test_stock_scanner insights.tests.test_ai_dashboard insights.tests.test_phase4_tabs insights.tests.test_stop_running_app insights.tests.test_levels insights.tests.test_expiry_traps insights.tests.test_chart_link insights.tests.test_drawings insights.tests.test_drawing_patterns insights.tests.test_fundamentals insights.tests.test_fundamental_provenance insights.tests.test_fundamental_phase7 insights.tests.test_fundamental_phase8 insights.tests.test_combined insights.tests.test_research_desk insights.tests.test_qa_phase11 insights.tests.test_opening insights.tests.test_stretch insights.tests.test_stretch_swing insights.tests.test_splits insights.tests.test_actions insights.tests.test_job_lock insights.tests.test_positional insights.tests.test_market_news_filter insights.tests.test_chart_verdict insights.tests.test_preopen insights.tests.test_premarket_rebuild insights.tests.test_buildup insights.tests.test_strong insights.tests.test_entry_check insights.tests.test_stops insights.tests.test_fno_movers"
+set "CHECKS=insights.tests.test_screens insights.tests.test_growth_swing insights.tests.test_holidays insights.tests.test_index_desk insights.tests.test_technical insights.tests.test_strike_oi insights.tests.test_expiry insights.tests.test_job_lock insights.tests.test_orderflow insights.tests.test_sector_flow insights.tests.test_stock_scanner insights.tests.test_ai_dashboard insights.tests.test_phase4_tabs insights.tests.test_stop_running_app insights.tests.test_levels insights.tests.test_expiry_traps insights.tests.test_chart_link insights.tests.test_drawings insights.tests.test_drawing_patterns insights.tests.test_fundamentals insights.tests.test_fundamental_provenance insights.tests.test_fundamental_phase7 insights.tests.test_fundamental_phase8 insights.tests.test_combined insights.tests.test_research_desk insights.tests.test_qa_phase11 insights.tests.test_opening insights.tests.test_stretch insights.tests.test_stretch_swing insights.tests.test_splits insights.tests.test_actions insights.tests.test_job_lock insights.tests.test_positional insights.tests.test_market_news_filter insights.tests.test_chart_verdict insights.tests.test_preopen insights.tests.test_premarket_rebuild insights.tests.test_buildup insights.tests.test_strong insights.tests.test_entry_check insights.tests.test_stops insights.tests.test_fno_movers"
 .venv\Scripts\python.exe -m unittest -q %CHECKS% >nul 2>&1
 if errorlevel 1 (
  echo The check found a problem. Details:
@@ -183,7 +183,7 @@ echo New at the top of F^&O Stocks: "Big movers", the eight shares most likely t
 echo stop and targets, build-up, footprints and traps. In the test they moved 1.4 to 1.55 times as much as the average F^&O share.
 echo Fixed: after a monthly expiry the F^&O build-up compared the new contract with the old one's open interest and was wrong all day.
 echo New at the top of Intraday, Swing Trades, Positional and Multibagger: one short list of strong shares, business and trend both
-echo checked, each share once. Everything that was there before is under "Show all other lists". All four were back-tested and did not beat
+echo checked, each share once. Everything that was there before is a button under it. All four were back-tested and did not beat
 echo the average share in the later year, so they are watch-only ^(insights\strong_study.py^).
 echo Entry, stop-loss and targets 1 to 3 are now on every new card ^(the first version of 30 Dec showed two targets, and none on
 echo Intraday^). When NSE is closed, Index Options opens on Crude Oil while MCX is open.
@@ -200,6 +200,9 @@ echo New in Swing Trades, "Growing faster": companies with TTM sales growth abov
 echo our swing setups now, each once, with entry, stop-loss and targets 1 to 3. The app works the query out from its own company pages;
 echo two lines to run it on Chartink yourself are on the list. In the test only Near breakout made money in both periods, on few
 echo trades; the other setups lost in the last year, so the list is watch-only ^(insights\growth_swing_study.py^).
+echo Every tab now shows only what is needed: one main list, or two, with entry, stop-loss and targets, and one line that says how it
+echo did in testing. Every other list is a button under it and opens one at a time, so nothing was removed. Alerts are under the bell
+echo at the top. "Scan status" says what was scanned when a list is empty. The tabs are 2 to 10 times shorter than before.
 echo Paper trades are kept in %USERPROFILE%\.bharatsignal-insights\technical\paper_options.json and survive this setup.
 echo.
 echo SETUP COMPLETE.

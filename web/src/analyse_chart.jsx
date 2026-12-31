@@ -1,5 +1,6 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {CandlestickSeries,createChart,createSeriesMarkers} from 'lightweight-charts';
+import {Tested} from './compact.jsx';
 import {drawZones,zoneText,ZONE_NOTE} from './zones.js';
 
 const ROOT='/api/v1/market-insights/analyse/chart?';
@@ -103,9 +104,8 @@ export default function AnalyseChart({symbol,chartEvidence=null,plan=null}){
     {state.error&&<p role="alert" className="notice warning">{state.error}{d?' · showing the last update':''}</p>}
     {!d&&state.loading&&<p className="muted">Loading candles…</p>}
     <div ref={ref} className="renko-canvas" style={{display:d?undefined:'none'}} role="img" aria-label={'Price chart of '+symbol+', '+tf}/>
-    {d&&<>{d.zones?.length?<ul className="zone-list" aria-label="Buy and sell zones">{d.zones.map(z=><li key={z.side+z.low} className={z.side==='BUY'?'positive-text':'negative-text'}>{zoneText(z)}</li>)}</ul>
+    {d&&<><Signals d={d}/>{d.zones?.length?<ul className="zone-list" aria-label="Buy and sell zones">{d.zones.map(z=><li key={z.side+z.low} className={z.side==='BUY'?'positive-text':'negative-text'}>{zoneText(z)}</li>)}</ul>
         :<p className="small muted">No open buy or sell zone near the price on this timeframe.</p>}
-      <p className="small muted">Shaded bands are buy zones (green: the quiet base before a strong move up) and sell zones (red: the base before a strong move down). They stay until a candle closes through them and are dropped after three returns. {ZONE_NOTE}{d.forming?' The grey candle is still forming and is not used by any signal.':''}</p>
-      <Signals d={d}/></>}
+      <Tested line="zones held no more often than any other price (46% against 48%). Use them to place stops, not as a reason to trade."><p>Shaded bands are buy zones (green: the quiet base before a strong move up) and sell zones (red: the base before a strong move down). They stay until a candle closes through them and are dropped after three returns. {ZONE_NOTE}{d.forming?' The grey candle is still forming and is not used by any signal.':''}</p></Tested></>}
   </div>;
 }

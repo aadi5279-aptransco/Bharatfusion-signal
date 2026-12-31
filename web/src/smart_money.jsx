@@ -1,4 +1,5 @@
 import React,{useEffect,useState} from 'react';
+import {Tested,firstSentence,lastSentence} from './compact.jsx';
 import Guide from './trade_guide.jsx';
 
 const ROOT='/api/v1/market-insights/smart-money/';
@@ -49,9 +50,8 @@ function ListCard({list,tab,seen}){
   return <article className={'sm-list'+(list.lost?' sm-lost':'')}>
     <button type="button" className="sm-head" aria-expanded={open} onClick={()=>setOpen(!open)}>
       <span className="sm-title">{list.title}</span><span className="sm-count">{list.count} {list.count===1?'share':'shares'}</span><span aria-hidden="true">{open?'▾':'▸'}</span></button>
-    <p className="small muted">{list.rule}</p>
-    <p className={list.lost?'notice warning small':'small'}>{list.tested}</p>
-    {open&&<><Table label={list.title} heads={heads} rows={rows} empty={above.length?'Every share of this list is already shown above.':'No share meets this today.'}/>
+    <p className={'small '+(list.lost?'negative-text':'muted')}>{list.lost?lastSentence(list.tested):firstSentence(list.tested)}</p>
+    {open&&<><p className="small muted">{list.rule}</p><p className="small muted">{list.tested}</p><Table label={list.title} heads={heads} rows={rows} empty={above.length?'Every share of this list is already shown above.':'No share meets this today.'}/>
       {above.length>0&&<p className="small muted">Also on this list, shown once above: {above.join(', ')}</p>}</>}
   </article>;
 }
@@ -63,11 +63,10 @@ function Footprints({fp,tab}){
   const rows=fp.rows||[];
   return <div className="sm-live footprints" role="region" aria-label="Institutional footprints">
     <h4>Institutional footprints · huge volume today {tab==='fno'?'(F&O stocks)':''}</h4>
-    <p className="small muted">Every 2 minutes during the session one quote request checks the 300 most traded NSE shares. A share is listed when it has traded at least
+    <Tested line={firstSentence(fp.tested)}><p>Every 2 minutes during the session one quote request checks the 300 most traded NSE shares. A share is listed when it has traded at least
       twice its usual volume for this time of day. Every 5 minutes the one-minute candles of the 20 busiest are read for the traces large orders leave: steady volume bar
       after bar (how VWAP and TWAP algorithms split a big order), the price holding one side of VWAP, buyers or sellers closing each minute, and heavy volume that hardly
-      moved the price (a large order absorbing the other side). The heavy-volume price is where most of the large volume traded.</p>
-    <p className="notice warning small">{fp.tested}</p>
+      moved the price (a large order absorbing the other side). The heavy-volume price is where most of the large volume traded.</p><p>{fp.tested}</p><p>Order book and delivery are shown for context only and were not part of the test. A lean needs three of the four traces to agree, twice the usual volume and steady volume.</p></Tested>
     <p role="status" className="small">Footprint check: {fp.status}{fp.checked?' · '+when(fp.checked):''}{Number.isFinite(fp.market)?' · average of '+(fp.universe||'the')+' shares '+signed(fp.market):''}</p>
     <Table label="Shares with institutional footprints" heads={['Share','Volume vs usual','Footprint','Lean','Day','Against average','Price','VWAP','Heavy-volume price','Order book buy/sell','Delivery yesterday']}
       empty={fp.status==='LIVE'?'No share is trading twice its usual volume yet.':'Waiting for the first check of the session (from 09:20 on trading days).'}
@@ -77,7 +76,6 @@ function Footprints({fp,tab}){
           <span key="c" className={tone(x.change)}>{signed(x.change)}</span>,signed(x.rel,' pt'),money(x.price),money(x.vwap??x.quote_vwap),money(x.node),
           Number.isFinite(x.book)?times(x.book):'—',
           Number.isFinite(x.delivery)?`${x.delivery}%${Number.isFinite(x.delivery20)?' (20-day '+x.delivery20+'%)':''}`:'—'];})}/>
-    <p className="small muted">Order book and delivery are shown for context only and were not part of the test. A lean needs three of the four traces to agree, twice the usual volume and steady volume.</p>
   </div>;
 }
 
@@ -85,8 +83,7 @@ function Live({live,tab}){
   const sig=live.signals||[];
   return <div className="sm-live">
     <h4>Today's BUY / SELL signals {tab==='fno'?'(F&O stocks)':''}</h4>
-    <p className="small muted">Checked once every five minutes from one quote request for the watched shares. Signals are taken at the first check from 11:15 to 11:45: BUY when a share with RS 70 or more trades above VWAP, 0.5 point ahead of the average watched share, on twice its usual volume for the time; SELL is the mirror for RS 30 or less in Stage 4. Stop at the day's low (high for SELL); exit at 15:15.</p>
-    <p className="notice warning small">{live.tested}</p>
+    <Tested line={firstSentence(live.tested)}><p>Checked once every five minutes from one quote request for the watched shares. Signals are taken at the first check from 11:15 to 11:45: BUY when a share with RS 70 or more trades above VWAP, 0.5 point ahead of the average watched share, on twice its usual volume for the time; SELL is the mirror for RS 30 or less in Stage 4. Stop at the day's low (high for SELL); exit at 15:15.</p><p>{live.tested}</p></Tested>
     <p role="status" className="small">Live check: {live.status}{live.checked?' · '+when(live.checked):''}{Number.isFinite(live.market)?' · average watched share '+signed(live.market):''}</p>
     <Table label="Intraday smart money signals" heads={['Share','Signal','At','Price','Stop','Now','Result','State','Checks']} empty="No signal yet today. They can appear between 11:15 and 11:45 during market hours."
       rows={sig.map(s=>[<b key="s">{s.symbol}</b>,<Side key="d" side={s.side}/>,when(s.at),money(s.price),money(s.stop),money(s.now??s.price),<span key="r" className={tone(s.result)}>{signed(s.result)}</span>,
@@ -110,19 +107,13 @@ export default function SmartMoneyPanel({tab}){
   const seen=new Map();(data.lists||[]).forEach(l=>l.rows.forEach(r=>{if(!seen.has(r.symbol))seen.set(r.symbol,l.key);}));
   return <section className="section smart-money" aria-label={title}>
     <h3>{title}</h3>
-    <p className="small muted">Relative strength (RS rating 1–99), Weinstein stages, the trend template, base patterns and institutional accumulation for every liquid NSE share, worked out each evening from the NSE bhavcopy by a separate low-priority process, so the app does not slow down. Methods follow getmarketstrength.com, Mark Minervini, William O'Neil, Nicolas Darvas and Stan Weinstein; every list shows what it did on past prices. Research, not advice.</p>
     {error&&<p className="notice warning">{error}</p>}
-    <div className="tile-grid">
-      <div className="tile"><div className="kicker">LISTS AS OF</div><div className="tile-value">{data.asof||'—'}</div><div className="small muted">{eng.building?'Updating now…':'Built '+when(data.built)}</div></div>
-      <div className="tile"><div className="kicker">MARKET</div><div className={'tile-value '+(m.up?'positive-text':'negative-text')}>{m.up===undefined?'—':m.up?'Above 50-day average':'Below 50-day average'}</div><div className="small muted">Shares above their 50-day average {m.breadth50??'—'}% · 200-day {m.breadth200??'—'}%</div></div>
-      <div className="tile"><div className="kicker">AI RANKING MODEL</div><div className="tile-value">{data.model?.trained_to?'Under test':'Not trained yet'}</div><div className="small muted">{data.model?.trained_to?`Retrained to ${data.model.trained_to} · not approved`:'Trains at the first build'}</div></div>
-    </div>
+    <p className="small muted" role="status">Lists to {data.asof||'—'}{eng.building?' · updating now':''}{m.up===undefined?'':m.up?' · average share above its 50-day average':` · weak market, only ${m.breadth50??'—'}% of shares above their 50-day average`}</p>
     {data.status!=='OK'&&<p className="notice warning">{data.status}{data.message?' — '+data.message:''}</p>}
     {data.fno_note&&<p className="notice warning small">{data.fno_note}</p>}
-    {tab==='multibagger'&&<p className="small muted">How multibagger research sites pick shares: small size, high and rising ROCE/ROE, earnings growth, low debt and pledge, promoter holding, fair price (Motilal Oswal's SQGLP); then price leadership, a Stage 2 trend and breakouts from multi-year bases. The price lists below cover the second half; the QGLP column shows the fundamentals check from your Screener import. {data.qglp}</p>}
     {data.footprints&&<Footprints fp={data.footprints} tab={tab}/>}
     {data.live&&<Live live={data.live} tab={tab}/>}
     {(data.lists||[]).map(l=><ListCard key={l.key} list={l} tab={tab} seen={seen}/>)}
-    <p className="small muted">Weak marks a row that failed a check; it is never hidden. Results are on today's NSE list, so companies that were delisted are missing and every number is a little flattering.</p>
+    <details className="small muted"><summary>How these lists are made</summary><p>Relative strength (RS rating 1–99), Weinstein stages, the trend template, base patterns and institutional accumulation for every liquid NSE share, worked out each evening from the NSE bhavcopy by a separate low-priority process, so the app does not slow down. Methods follow getmarketstrength.com, Mark Minervini, William O'Neil, Nicolas Darvas and Stan Weinstein; every list shows what it did on past prices. Research, not advice.</p>{tab==='multibagger'&&<p className="small muted">How multibagger research sites pick shares: small size, high and rising ROCE/ROE, earnings growth, low debt and pledge, promoter holding, fair price (Motilal Oswal's SQGLP); then price leadership, a Stage 2 trend and breakouts from multi-year bases. The price lists below cover the second half; the QGLP column shows the fundamentals check from your Screener import. {data.qglp}</p>}<p>Weak marks a row that failed a check; it is never hidden. Results are on today's NSE list, so companies that were delisted are missing and every number is a little flattering.</p></details>
   </section>;
 }

@@ -55,11 +55,11 @@ export default function StrikeOI(){
           <div className="so-bar"><i style={{left:'50%',width:Math.abs(d.score)/2+'%',transform:d.score<0?'translateX(-100%)':'none'}} className={tone(d.score)}/></div></div>
       </div>
       {d.gate&&<p className="small ta-tested-warn">{d.gate}</p>}
-      <div className="table-wrap"><table className="ta-table so-parts"><thead><tr><th>Evidence</th><th>Weight</th><th>Points to</th><th>Why</th></tr></thead>
+      <div className="tablewrap"><table className="ta-table so-parts"><thead><tr><th>Evidence</th><th>Weight</th><th>Points to</th><th>Why</th></tr></thead>
         <tbody>{Object.keys(NAMES).map(key=>{const v=d.parts?.[key];return <tr key={key}><td>{NAMES[key]}</td><td>{d.weights?.[key]}</td>
           <td className={tone(v)}>{v===undefined?'—':v>0?'CE '+sg(v):v<0?'PE '+sg(v):'neither'}</td><td className="small">{d.why?.[key]||'—'}</td></tr>;})}</tbody></table></div>
       <h4 className="so-h">As in your sheet · {d.index} {k}</h4>
-      <div className="table-wrap"><table className="ta-table so-sheet"><thead><tr><th>{d.index} {k}</th><th>{k}CE actual price</th><th>Put OI change</th><th>{k}PE actual price</th><th>Call OI change</th><th>Reading</th><th>CE / PE build-up</th></tr></thead>
+      <div className="tablewrap"><table className="ta-table so-sheet"><thead><tr><th>{d.index} {k}</th><th>{k}CE actual price</th><th>Put OI change</th><th>{k}PE actual price</th><th>Call OI change</th><th>Reading</th><th>CE / PE build-up</th></tr></thead>
         <tbody>
           <tr className="so-day"><td>Since yesterday<br/><span className="small muted">{d.index} {money(d.spot)}</span></td>
             <td>{money(d.day.ce_price)} <span className={tone(d.day.ce_change)}>{sg(d.day.ce_change)} ({sg(d.day.ce_change_pct,1)}%)</span></td>
@@ -87,7 +87,7 @@ export default function StrikeOI(){
         :<p className="ta-reason">The stop could not be worked out from the option's chart yet.</p>}
       </article>}
       {d.record?.length>0&&<><h4 className="so-h">Today's readings of this strike and how the premium moved since</h4>
-        <div className="table-wrap"><table className="ta-table"><thead><tr><th>Time</th><th>Reading</th><th>Score</th><th>{d.index}</th><th>Premium then</th><th>Now</th><th>Move</th></tr></thead>
+        <div className="tablewrap"><table className="ta-table"><thead><tr><th>Time</th><th>Reading</th><th>Score</th><th>{d.index}</th><th>Premium then</th><th>Now</th><th>Move</th></tr></thead>
           <tbody>{d.record.slice().reverse().map((x,i)=><tr key={i}><td>{x.at}</td><td><Reading v={x.side}/></td><td>{sg(x.score,0)}</td><td>{n2(x.spot)}</td>
             <td>{money(x.premium)}</td><td>{money(x.now)}</td><td className={tone(x.move_pct)}>{Number.isFinite(x.move_pct)?sg(x.move_pct,1)+'%':'—'}</td></tr>)}</tbody></table></div></>}
       <p className="small muted">{d.method}</p>

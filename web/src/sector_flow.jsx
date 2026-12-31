@@ -43,7 +43,7 @@ export default function SectorFlow(){
     <div className="ta-paper-head"><h3>Sector strength · buy in sectors moving up, sell in sectors falling</h3>
       <span className="small muted">{d.status} · quotes {when(d.checked)} · {d.universe||0} shares · market (middle share) {sg(d.market)}</span></div>
     {d.message&&<p className="small muted">{d.message}</p>}
-    {d.sectors?.length>0&&<div className="table-wrap"><table className="ta-table sf-table"><thead><tr><th>Sector</th><th>State</th><th>Median change</th><th>Against the market</th><th/><th>Shares up / down</th><th>Volume vs usual</th></tr></thead>
+    {d.sectors?.length>0&&<div className="tablewrap"><table className="ta-table sf-table"><thead><tr><th>Sector</th><th>State</th><th>Median change</th><th>Against the market</th><th/><th>Shares up / down</th><th>Volume vs usual</th></tr></thead>
       <tbody>{d.sectors.map(s=><tr key={s.sector} className={s.state==='Moving up'?'sf-up':s.state==='Falling'?'sf-down':''}>
         <td>{s.sector}</td><td><span className={'ta-chip '+(s.state==='Moving up'?'up':s.state==='Falling'?'down':'flat')}>{s.state}</span></td>
         <td className={tone(s.change)}>{sg(s.change)}</td><td className={tone(s.vs_market)}>{sg(s.vs_market)}</td><td><Bar v={s.vs_market} max={max}/></td>
@@ -57,7 +57,7 @@ export default function SectorFlow(){
         {(d.sell||[]).map(p=><Pick key={p.symbol} p={p}/>)}{!d.sell?.length&&<p className="small muted">No share passes the sell rule now.</p>}</div>
     </div>
     {d.ten?.length>0&&<><h4>The 10:00 list (the tested moment), followed live</h4>
-      <div className="table-wrap"><table className="ta-table"><thead><tr><th>Share</th><th>Side</th><th>Entry</th><th>Stop</th><th>Now</th><th>Move</th><th>State</th></tr></thead>
+      <div className="tablewrap"><table className="ta-table"><thead><tr><th>Share</th><th>Side</th><th>Entry</th><th>Stop</th><th>Now</th><th>Move</th><th>State</th></tr></thead>
         <tbody>{d.ten.map(p=><tr key={p.symbol+p.side}><td>{p.symbol} <small className="muted">{p.sector}</small></td><td className={p.side==='BUY'?'up':'down'}>{p.side}</td>
           <td>{money(p.entry)}</td><td>{money(p.stop)}</td><td>{money(p.exit||p.last)}</td><td className={tone(p.move)}>{sg(p.move)}</td><td>{p.state}</td></tr>)}</tbody></table></div></>}
     <p className="small muted">{R.note} Rule: a sector at least {n2(100*(d.rule?.margin||0))}% ahead of (behind) the market with {Math.round(100*(d.rule?.breadth||0))}% of its shares up (down); shares leading it, above (below) VWAP with {d.rule?.rvol}x usual volume. Research only; no orders are placed.</p>

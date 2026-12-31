@@ -288,17 +288,13 @@ export default function InstitutionalResearch(){
   const status=[['chart','chart'],['drawings','drawings'],['levels','levels'],['tech','technical'],['fund','fundamental'],['combined','combined']];
   return <section className={'ir'+(printing?' ir-printing':'')} aria-label="Institutional Research">
     <form className="ir-search" onSubmit={ev=>{ev.preventDefault();open();}}>
-      <div><h3>INSTITUTIONAL RESEARCH · one company, ten views</h3>
-        <p className="small muted">Pick any NSE share (indices and crude oil show their technical tabs only). The app reads Dhan candles for the chart, drawings and period
-          levels, runs the Technical Analysis (10 to 40 seconds the first time), opens the saved fundamental report or makes one (one company page), then combines them.
-          Every number shows where it comes from; nothing is ordered.</p></div>
+      <h3>One company, ten views</h3>
       <div className="ta-search-row"><input value={input} onChange={ev=>setInput(ev.target.value)} placeholder="e.g. HDFCBANK" maxLength={30} required aria-label="NSE symbol"/>
         <button type="submit" className="refresh-btn">Open</button>
         {sym&&<button type="button" className="theme-btn" onClick={()=>setPrinting(true)}>Export PDF (all ten tabs)</button>}</div>
       {recent.length>0&&<div className="ta-recent"><span className="small muted">Researched lately:</span>{recent.slice(0,12).map(r=><button type="button" key={r.symbol} className="shortlist-chip" onClick={()=>open(r.symbol)} title={'last '+r.last}>{r.symbol}</button>)}</div>}
     </form>
-    {!sym&&<div className="empty">Enter a symbol to open its ten research tabs: live chart, trendlines, support and resistance, previous week OHLC, Fibonacci and harmonics, SMC,
-      volume and divergence, the fundamental report, the valuation dashboard and the combined investment assessment.</div>}
+    {!sym&&<div className="empty">Enter an NSE share to open its chart, levels, fundamentals and combined assessment. The first reading takes 10 to 40 seconds.</div>}
     {sym&&<>
       <div className="ir-head"><h2>{data.fund?.name||data.tech?.name||sym} <span className="small muted">({sym})</span></h2>
         <div className="ir-status">{status.map(([k,l])=><span key={k} className={'ir-dot '+ready(k)} title={err[k]||''}>{l}</span>)}</div></div>

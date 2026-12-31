@@ -131,12 +131,12 @@ export function Report({r,onAi,aiBusy,onOpen,noCombined}){
     </div>
     {!noCombined&&<Combined symbol={r.symbol}/>}
     <Scorecard sc={r.scorecard}/>
-    {(r.figures||[]).length>0&&<p className="small muted">Every figure has a small number: hover it for its source, period and type, or click it for its row in "Figures and Sources" at the end.</p>}
-    {(r.sections||[]).map(s=><section key={s.title} className="section"><h2>{s.title}</h2>{s.blocks.map((b,i)=><Block key={i} b={b} figs={figs} appendix={s.title==='Figures and Sources'}/>)}</section>)}
+    {(r.figures||[]).length>0&&<p className="small muted">Open a part below. The small number beside a figure shows its source.</p>}
+    {(r.sections||[]).map((s,k)=><details key={s.title} className="section fold" open={k===0}><summary><span className="fold-title">{s.title}</span></summary>{s.blocks.map((b,i)=><Block key={i} b={b} figs={figs} appendix={s.title==='Figures and Sources'}/>)}</details>)}
     <Versions r={r} onOpen={onOpen}/>
     {(r.notes||[]).length>0&&<p className="small muted">Notes: {r.notes.join(' ')}</p>}
-    <section className="section" aria-label="AI analyst write-up">
-      <h2>AI analyst write-up (economy, sector, management, analyst ratings)</h2>
+    <details className="section fold" aria-label="AI analyst write-up" open={!!ai||st.state==='RUNNING'||st.state==='FAILED'}>
+      <summary><span className="fold-title">AI analyst write-up</span><span className="fold-hint">optional, billed by Anthropic</span></summary>
       <p className="small muted">Optional. Claude searches the web for current economic data, policy, sector and company news and analyst ratings, writes the full report in
         this format and keeps every figure and rating above. It uses your own Anthropic Console account (sign in once with <code>ant auth login</code>, or put
         ANTHROPIC_API_KEY in .env) and is billed there: usually well under one US dollar a report; the actual cost is shown after each run.</p>
@@ -147,7 +147,7 @@ export function Report({r,onAi,aiBusy,onOpen,noCombined}){
         <Markdown text={ai.text}/>
         {ai.sources?.length>0&&<><h3>Sources</h3><ol>{ai.sources.map(s=><li key={s.url}><a href={s.url} target="_blank" rel="noreferrer">{s.title}</a></li>)}</ol></>}
       </>}
-    </section>
+    </details>
     <p className="small muted">Research from published figures and stated rules, not personal advice. The ratings are rules written on 16 December 2026 and not back-tested
       (past statements as they were known at the time are not available); every report is saved with its date, price and rating so it can be checked later.</p>
   </article>;
@@ -166,30 +166,27 @@ export default function FundamentalAnalysis(){
     try{setR(await get(ROOT+'/'+encodeURIComponent(s)+'?'+q));list();}catch(x){setError(x.message);}finally{setBusy(false);}};
   const onAi=async()=>{setAiBusy(true);try{await get(ROOT+'/'+r.symbol+'/ai',{method:'POST'});setR(await get(ROOT+'/'+r.symbol));}catch(x){setError(x.message);}finally{setAiBusy(false);}};
   return <section className="section" aria-label="Fundamental Analysis">
-    <h3>Fundamental Analysis · buy-side report for any NSE company</h3>
-    <p className="small muted">Enter an NSE symbol. The app reads the company's published statements (10+ years of profit and loss, balance sheet, cash flow, ratios,
-      quarterly results, shareholding and listed peers) and Dhan prices, then works out returns against the industry and the NIFTY 50, a quality score
-      (ROCE, ROE, growth, debt, cash conversion, Piotroski), fair value by a two-stage free-cash-flow DCF at a CAPM cost of capital (justified price-to-book for banks),
-      PEG and peer P/E, a reverse DCF, the risks, and a Buy / Hold / Sell rating with the reasons.</p>
+    <h3>Buy, hold or sell report for any NSE company</h3>
     <form className="fa-form" onSubmit={ev=>{ev.preventDefault();make();}}>
       <label>NSE symbol<input value={symbol} onChange={ev=>setSymbol(ev.target.value)} placeholder="e.g. TCS" maxLength={20} required aria-label="NSE symbol"/></label>
-      <label>Growth, 5 years % (auto)<input type="number" step="0.5" min="-20" max="40" value={a.growth} onChange={ev=>setA({...a,growth:ev.target.value})} placeholder="auto"/></label>
-      <label>Terminal growth % (5)<input type="number" step="0.5" min="0" max="8" value={a.terminal} onChange={ev=>setA({...a,terminal:ev.target.value})} placeholder="5"/></label>
-      <label>Discount rate % (auto)<input type="number" step="0.5" min="6" max="25" value={a.discount} onChange={ev=>setA({...a,discount:ev.target.value})} placeholder="auto"/></label>
       <button type="submit" className="refresh-btn" disabled={busy}>{busy?'Analysing… (about 10 seconds)':'Analyse'}</button>
       {r&&<button type="button" className="theme-btn" disabled={busy} onClick={()=>make(r.symbol,true)}>Refresh statements</button>}
       {r&&<button type="button" className="theme-btn" onClick={()=>window.print()}>Print / save as PDF</button>}
       {r&&<button type="button" className="theme-btn" onClick={()=>window.dispatchEvent(new CustomEvent('open-tab',{detail:{tab:'Technical Analysis',symbol:r.symbol}}))}>Technical analysis of {r.symbol} →</button>}
       {r&&<button type="button" className="theme-btn" onClick={()=>window.dispatchEvent(new CustomEvent('open-tab',{detail:{tab:'Institutional Research',symbol:r.symbol}}))}>Institutional research of {r.symbol} →</button>}
+      <details className="fa-assume"><summary className="small">Change the assumptions</summary><div className="fa-form">
+      <label>Growth, 5 years % (auto)<input type="number" step="0.5" min="-20" max="40" value={a.growth} onChange={ev=>setA({...a,growth:ev.target.value})} placeholder="auto"/></label>
+      <label>Terminal growth % (5)<input type="number" step="0.5" min="0" max="8" value={a.terminal} onChange={ev=>setA({...a,terminal:ev.target.value})} placeholder="5"/></label>
+      <label>Discount rate % (auto)<input type="number" step="0.5" min="6" max="25" value={a.discount} onChange={ev=>setA({...a,discount:ev.target.value})} placeholder="auto"/></label>
+      </div></details>
     </form>
     {error&&<p className="notice warning" role="alert">{error}</p>}
     {r&&<Report r={r} onAi={onAi} aiBusy={aiBusy} onOpen={async id=>{try{setR(await get(`${ROOT}/${r.symbol}/versions/${id}`));}catch(x){setError(x.message);}}}/>}
     {saved?.rows?.length>0&&<section className="section" aria-label="Saved reports">
-      <h3>Saved reports · rating against what the price did</h3>
-      <div className="tablewrap"><table><thead><tr>{['Company','Report date','Price then','Rating','Conviction','Industry','Quality','Fair value','Model return','Price since'].map(h=><th key={h}>{h}</th>)}</tr></thead>
-        <tbody>{saved.rows.map((x,i)=><tr key={i}><td><button type="button" className="triple-more" onClick={()=>{setSymbol(x.symbol);make(x.symbol,false,false);}}>{x.name||x.symbol}</button></td>
-          <td>{x.day}</td><td>{money(x.price)}</td><td><span className={'fa-rating '+x.rating}>{WORD[x.rating]}</span></td><td>{x.conviction||'—'}</td><td>{WORD[x.industry]}</td><td>{x.quality??'—'}</td>
-          <td>{money(x.intrinsic)}</td><td>{pct(x.expected)}</td><td className={x.since>0?'positive-text':x.since<0?'negative-text':''}>{pct(x.since)}{x.close?' (₹'+x.close.toLocaleString('en-IN')+')':''}</td></tr>)}</tbody></table></div>
+      <h3>Saved reports</h3>
+      <div className="tablewrap"><table><thead><tr>{['Company','Report date','Rating','Price then','Fair value','Price since'].map(h=><th key={h}>{h}</th>)}</tr></thead>
+        <tbody>{saved.rows.filter((x,i,all)=>all.findIndex(y=>y.symbol===x.symbol)===i).map((x,i)=><tr key={i}><td><button type="button" className="triple-more" onClick={()=>{setSymbol(x.symbol);make(x.symbol,false,false);}}>{x.name||x.symbol}</button></td>
+          <td>{x.day}</td><td><span className={'fa-rating '+x.rating}>{WORD[x.rating]}</span></td><td>{money(x.price)}</td><td>{money(x.intrinsic)}</td><td className={x.since>0?'positive-text':x.since<0?'negative-text':''}>{pct(x.since)}{x.close?' (₹'+x.close.toLocaleString('en-IN')+')':''}</td></tr>)}</tbody></table></div>
       <p className="small muted">"Price since" uses the evening price table{saved.asof?' of '+saved.asof:''}.</p>
     </section>}
   </section>;

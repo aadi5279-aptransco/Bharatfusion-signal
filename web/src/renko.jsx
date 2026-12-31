@@ -1,5 +1,6 @@
 import React,{useEffect,useRef,useState} from 'react';
 import {CandlestickSeries,createChart,createSeriesMarkers} from 'lightweight-charts';
+import {Tested} from './compact.jsx';
 import {drawZones,zoneText,ZONE_NOTE} from './zones.js';
 import {FakeNote} from './analyse_chart.jsx';
 
@@ -83,7 +84,7 @@ export default function Renko({symbol,expiry}) {
     {state.error&&<p role="alert" className="notice warning">{state.error}</p>}{!d&&state.loading&&<p className="muted">Loading one-minute candles…</p>}
     <div ref={ref} className="renko-canvas" style={{display:d?undefined:'none'}} role="img" aria-label={'One-minute Renko chart of '+symbol}/>
     {d&&<>{d.zones?.length>0&&<ul className="zone-list" aria-label="Renko buy and sell zones">{d.zones.map(z=><li key={z.side+z.low} className={z.side==='BUY'?'positive-text':'negative-text'}>{zoneText(z)} (5-minute candles)</li>)}</ul>}
-      {d.zones?.length>0&&<p className="small muted">{ZONE_NOTE}</p>}
+      {d.zones?.length>0&&<Tested line="zones held no more often than any other price (46% against 48%). Use them to place stops, not as a reason to trade."><p>{ZONE_NOTE}</p></Tested>}
       <Signals d={d} onBox={v=>setBox(Number(v)===d.usual?'':v)}/><h4>Support and resistance</h4><div className="tablewrap"><table aria-label="Renko support and resistance"><thead><tr>{['Level','Price','Distance','Times bricks turned here','Strength'].map(h=><th key={h}>{h}</th>)}</tr></thead>
       <tbody>{d.levels.map(v=><tr key={v.side+v.price}><td>{v.side==='resistance'?'Resistance':'Support'}</td><td><b>{number(v.price)}</b></td><td>{(v.distance_pct>0?'+':'')+v.distance_pct+'%'}</td><td>{v.touches} ({v.tops} from above, {v.bottoms} from below)</td><td>{v.grade}</td></tr>)}</tbody></table></div>
       <p className="small muted">Built from finished one-minute candles of the last {d.sessions} trading days. Each brick is {number(d.box)} points, and turning round needs two bricks. The size is chosen so that a usual day has about 30 bricks. A level is a price where the bricks turned more than once, or the nearest single turn where there is no such price. Any level can break.</p></>}

@@ -15,3 +15,14 @@ export function grouped(value,missing='—'){
  const n=value==null||value===''?NaN:Number(value);
  return Number.isFinite(n)?n.toLocaleString('en-IN',{maximumFractionDigits:2}):missing;
 }
+
+// The first sentence of a longer text. A full stop inside a number (0.9%) does not end it.
+export function firstSentence(text){
+  const m=/^[\s\S]*?[.!?](?=\s|$)/.exec(text||'');
+  return m?m[0]:text||'not yet.';
+}
+
+// A list that lost as a trade says so last, after figures that can look good: its line is the last sentence.
+export function lastSentence(text){
+  return (text||'').trim().split(/(?<=[.!?])\s+/).pop()||'not yet.';
+}

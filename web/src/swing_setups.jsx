@@ -1,4 +1,5 @@
 import React,{useEffect,useState} from 'react';
+import {Tested} from './compact.jsx';
 import Guide from './trade_guide.jsx';
 
 const n2=v=>Number.isFinite(v)?v.toLocaleString('en-IN',{maximumFractionDigits:2}):'—';
@@ -24,16 +25,12 @@ export default function SwingSetups(){
   const shown=rows.filter(test);
   return <section className="section swing-setups" aria-label="Swing setups with a trade guide">
     <h3>Swing setups · coil, reclaim, RS acceleration, money flow, convergence <span className="sm-weak">watch only</span></h3>
-    <p className="small muted">Our own versions of the scans described on swingedge.info's public pages, added on top of the lists above and below (nothing
-      was replaced). Each setup has a trigger, a stop and an exit, and the app follows it every session and, while the market is open, every minute:
-      <b> the guide on each row says what the plan asks for now</b>.</p>
     {error&&<p className="notice warning">{error}</p>}
     {data?.note&&<p className="notice small">{data.note}</p>}
-    {data?.tested&&<p className="notice warning small">{data.tested}</p>}
-    {data?.setups?.length>0&&<details className="small"><summary>The five setups and what each made in testing</summary>
-      <div className="tablewrap"><table aria-label="Swing setup test results"><thead><tr><th>Setup</th><th>Rule</th><th>Exit</th><th>Jul 2024 – Nov 2025</th><th>Dec 2025 – Dec 2026 (read once)</th></tr></thead>
-        <tbody>{data.setups.map(s=><tr key={s.key}><td><b>{s.title}</b></td><td>{s.rule}</td><td>{s.exit}</td><td className={tone(s.earlier?.mean)}>{res(s.earlier)}</td><td className={tone(s.later?.mean)}>{res(s.later)}</td></tr>)}</tbody></table></div></details>}
-    {data?.asof&&<p className="small" role="status">Setups to {data.asof} · built {when(data.built)}{data.live?' · live prices applied':''}{data.splits_checked?` · splits and bonuses checked with NSE on ${data.splits_checked}`:' · splits and bonuses not checked with NSE yet'}</p>}
+    <Tested line="every setup lost money to Nov 2025, and none made a clear profit in the year after. Watch only.">{data?.tested&&<p>{data.tested}</p>}<p>Our own versions of the scans described on swingedge.info's public pages. Each has a trigger, a stop and an exit, and the app follows it every session.</p>
+      {data?.setups?.length>0&&<div className="tablewrap"><table aria-label="Swing setup test results"><thead><tr><th>Setup</th><th>Rule</th><th>Exit</th><th>Jul 2024 – Nov 2025</th><th>Dec 2025 – Dec 2026 (read once)</th></tr></thead>
+        <tbody>{data.setups.map(s=><tr key={s.key}><td><b>{s.title}</b></td><td>{s.rule}</td><td>{s.exit}</td><td className={tone(s.earlier?.mean)}>{res(s.earlier)}</td><td className={tone(s.later?.mean)}>{res(s.later)}</td></tr>)}</tbody></table></div>}</Tested>
+    {data?.asof&&<p className="small muted" role="status">Setups to {data.asof}{data.live?' · live prices':''}{data.splits_checked?'':' · splits and bonuses not checked with NSE yet'}</p>}
     <div className="chip-row" role="tablist" aria-label="Trade state">
       {GROUPS.map(([k,label,f])=><button key={k} type="button" role="tab" aria-selected={group===k} className={'chip'+(group===k?' selected':'')} onClick={()=>{setGroup(k);setAll(false);}}>{label} ({rows.filter(f).length})</button>)}
       <select aria-label="Setup" value={setup} onChange={e=>setSetup(e.target.value)}><option value="">All setups</option>{(data?.setups||[]).map(s=><option key={s.key} value={s.key}>{s.title}</option>)}</select>
@@ -49,6 +46,5 @@ export default function SwingSetups(){
         <td className="small">{(r.risk_notes||[]).length?r.risk_notes.join('; '):'—'}</td>
         <td className="guide-cell"><Guide g={r.guide}/></td></tr>)}</tbody></table></div>}
     {shown.length>FEW&&<button type="button" className="triple-more" onClick={()=>setAll(!all)}>{all?'Show fewer':'Show all '+shown.length}</button>}
-    <p className="small muted">Research from measured history, not personal advice. No order is ever placed by the app. Size each trade so that the stop is a loss you accept.</p>
   </section>;
 }

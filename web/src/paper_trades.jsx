@@ -21,7 +21,7 @@ export function PaperTrades({book,onClose,busy,bare}){
     <div className="ta-paper-head"><h3>Paper trades · live profit and loss</h3>
       <span className="small">Open <b className={tone(T.open_net)}>{rs(T.open_net)}</b> · closed today <b className={tone(T.today_net)}>{rs(T.today_net)}</b> · all closed <b className={tone(T.closed_net)}>{rs(T.closed_net)}</b> ({T.won||0} of {T.closed||0} won)</span></div>
     {book.error&&<p className="small ta-tested-warn">{book.error}</p>}
-    <div className="table-wrap"><table className="ta-table ta-paper-table"><thead><tr><th>Contract</th><th>Style</th><th>Bought</th><th>Now / sold</th><th>Stop</th><th>Targets</th><th>{'P&L (after costs)'}</th><th>Status</th><th/></tr></thead>
+    <div className="tablewrap"><table className="ta-table ta-paper-table"><thead><tr><th>Contract</th><th>Style</th><th>Bought</th><th>Now / sold</th><th>Stop</th><th>Targets</th><th>{'P&L (after costs)'}</th><th>Status</th><th/></tr></thead>
       <tbody>{[...(book.open||[]),...(book.closed||[]).slice(0,15)].map(t=>{const open=t.status==='open';return <tr key={t.id} className={open?'ta-paper-open':''}>
         <td><b>{t.contract}</b><br/><small className="muted">{t.lot} units · opened {when(t.opened)}</small></td>
         <td>{t.style}</td>
@@ -46,6 +46,15 @@ export function usePaperBook(){
   return [book,setBook,load];
 }
 
+/** Open paper trades stay on the tab while its paper trading form is closed; nothing is shown without one. */
+export function OpenPaper(){
+  const [book,setBook,reload]=usePaperBook(),[busy,setBusy]=useState(false),[msg,setMsg]=useState('');
+  useEffect(()=>{window.addEventListener('paper-changed',reload);return()=>window.removeEventListener('paper-changed',reload);},[]);
+  const close=async id=>{setBusy(true);setMsg('');try{setBook(await call(ROOT+'/'+id+'/close',{}));}catch(x){setMsg(x.message);}finally{setBusy(false);}};
+  if(!book?.open?.length)return null;
+  return <section className="section ta-paper ta" aria-label="Open paper trades">{msg&&<p className="small ta-tested-warn" role="alert">{msg}</p>}<PaperTrades book={{...book,closed:[]}} onClose={close} busy={busy} bare/></section>;
+}
+
 export function FnoPaper(){
   const [book,setBook]=usePaperBook();
   const [list,setList]=useState(null),[symbol,setSymbol]=useState(''),[side,setSide]=useState('CE');
@@ -53,7 +62,7 @@ export function FnoPaper(){
   useEffect(()=>{call(ROOT+'/fno-stocks').then(setList).catch(()=>{});},[]);
   const price=async(sym,sd)=>{const s=(sym||symbol).trim().toUpperCase();if(!s)return;setSymbol(s);setSide(sd);setBusy(true);setMsg('');setTicket(null);
     try{setTicket(await call(ROOT+'/stock?symbol='+encodeURIComponent(s)+'&side='+sd));}catch(x){setMsg(x.message);}finally{setBusy(false);}};
-  const open=async()=>{setBusy(true);setMsg('');try{setBook(await call(ROOT+'/stock',{symbol:ticket.symbol,side:ticket.card.side}));setTicket(null);}
+  const open=async()=>{setBusy(true);setMsg('');try{setBook(await call(ROOT+'/stock',{symbol:ticket.symbol,side:ticket.card.side}));setTicket(null);window.dispatchEvent(new Event('paper-changed'));}
     catch(x){setMsg(x.message);}finally{setBusy(false);}};
   const close=async id=>{setBusy(true);try{setBook(await call(ROOT+'/'+id+'/close',{}));}catch(x){setMsg(x.message);}finally{setBusy(false);}};
   const c=ticket?.card,lv=c?.levels;
@@ -88,6 +97,6 @@ export function FnoPaper(){
       {c.note&&<p className="small muted">{c.note}</p>}
       <p className="small ta-tested-warn">{c.tested}</p>
     </article>}
-    <PaperTrades book={book} onClose={close} busy={busy} bare/>
+    <PaperTrades book={book?{...book,open:[]}:book} onClose={close} busy={busy} bare/>
   </section>;
 }

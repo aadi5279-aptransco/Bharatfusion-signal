@@ -1,7 +1,9 @@
 import React,{useEffect,useState} from 'react';
 import {testedText} from './patterns.js';
+import {Few,Tools} from './compact.jsx';
 
 const e=React.createElement;
+const short=(n,d)=>Number.isFinite(n)?(n<0?'−':'')+Math.abs(n).toLocaleString('en-IN',{maximumFractionDigits:d}):'—';
 const value=n=>Number.isFinite(n)?n.toLocaleString('en-IN',{maximumFractionDigits:3}):'—';
 const price=n=>Number.isFinite(n)?'₹'+value(n):'—';
 const stamp=s=>s&&Number.isFinite(Date.parse(s))?new Date(s).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'})+' IST':'—';
@@ -14,7 +16,7 @@ function Facts({data}){
  return e('dl',{className:'tab-facts'},...Object.entries(data).map(([k,v])=>e('div',{key:k},e('dt',null,k),e('dd',null,v))));
 }
 
-function ContextInput(){
+export function ContextInput(){
  const [message,setMessage]=useState('');
  async function upload(ev){
   const file=ev.target.files[0];if(!file)return;
@@ -26,7 +28,7 @@ function ContextInput(){
    setMessage(d.saved+' dated fields saved. The next tab refresh uses eligible observations.');
   }catch(error){setMessage(error.message);}
  }
- return e('details',null,e('summary',null,'Add dated market or risk evidence'),e('p',null,'Use the JSON format in the Phase 4 guide. Each record requires its source and publication time.'),
+ return e('section',{className:'section'},e('h3',null,'Add dated market or risk evidence'),e('p',null,'Use the JSON format in the Phase 4 guide. Each record requires its source and publication time.'),
   e('label',null,'Evidence file ',e('input',{type:'file',accept:'.json,application/json',onChange:upload})),e('p',{'aria-live':'polite'},message));
 }
 
@@ -63,14 +65,44 @@ export function EvidenceCard({r}){
    r.outcome&&e('p',null,r.outcome.status||r.review||'Awaiting outcome',r.outcome.net_r!=null?' · '+value(r.outcome.net_r)+' R after costs':''));
 }
 
-function GroupTable({groups}){
- return groups?.length?e('div',{className:'tablewrap'},e('table',null,e('thead',null,e('tr',null,...['Group','Name','Issued','Net outcomes','Win % after costs','Average / expected R','Max drawdown (R)'].map(k=>e('th',{key:k},k)))),
-  e('tbody',null,...groups.map(x=>e('tr',{key:x.category+x.name},...[x.category,x.name,x.issued,x.net_resolved,value(x.win_rate_pct),value(x.expectancy_r),value(x.max_drawdown_r)].map((v,i)=>e('td',{key:i},v))))))):null;
-}
-const titles={dashboard:'Market context and top opportunities','pre-market':'08:00 watchlist evidence','pre-market-live':'Post-open breakout evidence',
- 'fii-stock-deals':'Disclosed trades and chart evidence','track-record':'Signal outcomes after costs',positional:'Positional setup evidence',
+const titles={dashboard:'Top opportunities','pre-market':'08:00 watchlist evidence','pre-market-live':'Post-open breakout evidence',
+ 'fii-stock-deals':'Disclosed trades and chart evidence',positional:'Positional setup evidence',
  'index-options':'Index option setup evidence','fo-stocks':'Stock option setup evidence','swing-trades':'Swing setup evidence',btst:'Overnight setup evidence',
  'btst-closing':'Closing-strength evidence',multibagger:'Base and fundamental evidence',intraday:'Intraday setup evidence',analyse:'Chart and model evidence'};
+
+// How many setups of a tab are worth opening: shown on its button. None: the button is not there.
+export function evidenceCount(info){
+ if(!info)return 0;
+ const now=Date.now();
+ return [...(info.opportunities||[]),...(info.items||[]),...(info.rows||[])].filter(r=>!r.expires||Date.parse(r.expires)>now).length;
+}
+
+/** Dashboard: only the market figures that were received; a missing one is left out, not shown as an empty tile. */
+export function MarketFigures({info}){
+ const o=info?.observations||{},b=info?.breadth,facts={};
+ for(const k of ['fii_net_cr','dii_net_cr','gift_nifty','india_vix'])if(o[k])facts[names[k]]=e('span',{className:k.endsWith('_cr')?(o[k].value>0?'positive-text':'negative-text'):undefined},typeof o[k].value==='number'?value(o[k].value):o[k].value,e('small',null,stamp(o[k].asof)));
+ if(b)facts['NIFTY 500 shares up · down']=e('span',null,b.advances+' · '+b.declines,e('small',null,stamp(b.asof)));
+ return Object.keys(facts).length?e(Facts,{data:facts}):null;
+}
+
+const tabNames={'index-options':'Index Options','pre-market-live':'Pre-Market, live from 09:30','fo-stocks':'F&O Stocks',intraday:'Intraday',btst:'BTST','btst-closing':'BTST closing strength','swing-trades':'Swing Trades',positional:'Positional',multibagger:'Multibagger',analyse:'Analyse'};
+
+/** Track Record: four figures and one line a tab; patterns and the single trades open on demand. */
+export function TrackSummary({info}){
+ const groups=info?.groups||[],all=groups.find(g=>g.category==='model'),tabs=groups.filter(g=>g.category==='tab'),patterns=groups.filter(g=>g.category==='pattern'&&g.net_resolved);
+ const carried=tabs.reduce((a,g)=>a+(g.fees_carried_forward||0),0),rows=info?.rows||[];
+ if(!info)return e('p',{className:'muted'},'Loading…');
+ const table=(label,list,name)=>e('div',{className:'tablewrap'},e('table',{'aria-label':label},e('thead',null,e('tr',null,...[label,'Signals','Settled','Won','Average result','Worst fall'].map(k=>e('th',{key:k},k)))),
+  e('tbody',null,...list.map(x=>e('tr',{key:x.name},...[name(x),x.issued,x.net_resolved,x.net_resolved?short(x.win_rate_pct,0)+'%':'—',x.net_resolved?e('span',{className:x.expectancy_r>0?'positive-text':'negative-text'},short(x.expectancy_r,2)+' R'):'—',x.net_resolved?short(x.max_drawdown_r,1)+' R':'—'].map((v,i)=>e('td',{key:i},v)))))));
+ return e(React.Fragment,null,e('section',{className:'section','aria-label':'Signal outcomes after costs'},e('h3',null,'What the signals made after costs'),
+   e(Facts,{data:{'Signals given':info.total||0,'Settled':all?.net_resolved??0,'Won':all?.net_resolved?short(all.win_rate_pct,0)+'%':'—',
+    'Average result':all?.net_resolved?e('span',{className:all.expectancy_r>0?'positive-text':'negative-text'},short(all.expectancy_r,2)+' R'):'—'}}),
+   tabs.length?table('Tab',tabs,x=>tabNames[x.name]||x.name):e('p',{className:'empty'},'Completed observations appear here as signals settle.'),
+   e('p',{className:'small muted'},'Paper results after fees and slippage. R is the amount risked between entry and stop. Open signals are not counted.',carried?` ${carried} results use the fee schedule reviewed to 1 Dec 2026.`:'')),
+  e(Tools,{label:'Look closer:',tools:[patterns.length?['By pattern',()=>e('section',{className:'section'},table('Pattern',patterns.slice().sort((a,b)=>b.expectancy_r-a.expectancy_r),x=>x.name)),patterns.length]:null,
+   info.paper_groups?.length?['Forward-model paper outcomes',()=>e('section',{className:'section'},table('Model',info.paper_groups,x=>x.name)),info.paper_groups.length]:null,
+   rows.length?['Single signals',()=>e(Few,{rows,first:6},few=>e('div',{className:'tab-evidence-grid'},...few.map((r,i)=>e(EvidenceCard,{key:[r.symbol,r.strategy,r.known_at,i].join('/'),r})))),rows.length]:null]}));
+}
 
 export default function TabEvidence({info}){
  const [limit,setLimit]=useState(8),[clock,setClock]=useState(Date.now);
@@ -83,7 +115,7 @@ export default function TabEvidence({info}){
  const b=info.breadth;
  const title=titles[info.tab]||'Setup evidence';
  // Nothing to show: one line that can still be opened for the model status, instead of a whole empty panel.
- const quiet=!rows.length&&!info.observations&&!b&&!['dashboard','track-record'].includes(info.tab)&&!info.square_off_review&&!info.oi_regimes?.length;
+ const quiet=!rows.length&&!info.observations&&!b;
  return e(quiet?'details':'section',{className:'section tab-evidence'+(quiet?' fold':''),'aria-label':title},
   quiet?e('summary',null,e('span',{className:'fold-title'},title),e('span',{className:'fold-hint'},'nothing qualifying right now')):e('h3',null,title),
   (info.model_status||info.status)&&e('p',{className:'small muted'},'Model status · ',String(info.model_status||info.status).replaceAll('_',' ')),
@@ -93,14 +125,7 @@ export default function TabEvidence({info}){
   info.observations&&e(Facts,{data:Object.fromEntries(Object.entries(info.observations).filter(([k,v])=>v||k!=='global_cue').map(([k,v])=>[names[k]||k,v?e('span',{className:typeof v.value==='string'&&v.value.length>36?'fact-long':undefined},typeof v.value==='number'?value(v.value):v.value,e('small',null,stamp(v.asof),' · ',src(v.source))):'Unavailable']))}),
   info.sources&&Object.keys(info.sources).length>0&&e('details',null,e('summary',null,'Market data source status'),...Object.entries(info.sources).map(([s,v])=>e('p',{key:s},s+' · '+v))),
   b&&e('p',null,b.scope,' · ',b.advances,' advances · ',b.declines,' declines · ',b.unchanged,' unchanged · ',stamp(b.asof)),
-  info.tab==='dashboard'&&e(ContextInput),
-  info.square_off_review&&e('p',{className:'notice warning'},'15:00 IST cash square-off review. Check any open positions.'),
-  info.oi_regimes?.length>0&&e('details',null,e('summary',null,'Futures open-interest changes'),...info.oi_regimes.map(r=>e('p',{key:r.symbol},r.symbol,' · ',r.regime,' · ',stamp(r.asof)))),
-  info.tab==='track-record'&&e(React.Fragment,null,e('p',null,(info.total||0)+' recorded rule issues. Returns and drawdowns use settled paper fills with dated fees and slippage.'),
-    (()=>{const n=(info.groups||[]).filter(g=>g.category==='tab').reduce((a,g)=>a+(g.fees_carried_forward||0),0);
-      return n?e('p',{className:'notice small'},n+' settled result'+(n>1?'s use':' uses')+' the fee schedule reviewed to 1 Dec 2026, carried forward because no newer schedule has been reviewed.'):null;})(),
-    e(GroupTable,{groups:info.groups}),info.paper_groups?.length>0&&e('h4',null,'Forward-model paper outcomes'),e(GroupTable,{groups:info.paper_groups})),
   rows.length?e('div',{className:'tab-evidence-grid'},...rows.slice(0,limit).map((r,i)=>e(EvidenceCard,{key:[r.symbol,r.strategy,r.known_at,i].join('/'),r}))):
-   e('p',{className:'small muted'},info.tab==='track-record'?'Completed observations appear here as signals settle.':'No qualifying evidence in this view yet.'),
+   e('p',{className:'small muted'},'No qualifying evidence in this view yet.'),
   rows.length>limit&&e('button',{onClick:()=>setLimit(limit+20)},'Show more evidence'));
 }

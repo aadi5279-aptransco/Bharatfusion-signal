@@ -1,3 +1,4 @@
+import {Tested,firstSentence} from './compact.jsx';
 import React,{useEffect,useRef,useState} from 'react';
 import {CandlestickSeries,LineSeries,createChart,createSeriesMarkers} from 'lightweight-charts';
 
@@ -80,10 +81,11 @@ export default function TripleEma() {
   const live=data.live,ended=live.options.A.closed;
   return <section className="section triple-ema" aria-label="Triple EMA strategy">
     <h3>Triple EMA swing strategy (30 / 50 / 100)</h3>
-    <p className="small muted">The three EMAs squeeze or cross, the 30 EMA moves outside the other two, price moves away and comes back to touch an EMA, and then two candles in a row close beyond the last swing. The stop goes just past the far end of the pullback.</p>
     <p role="status">{data.status}</p>
     {error&&<p className="notice warning">{error}</p>}
-    {data.tested.summary&&<p className="notice warning">{data.tested.summary}</p>}
+    <Tested line={firstSentence(data.tested.summary)}><p>The three EMAs squeeze or cross, the 30 EMA moves outside the other two, price moves away and comes back to touch an EMA, and then two candles in a row close beyond the last swing. The stop goes just past the far end of the pullback.</p><p>{data.tested.summary}</p>{data.tested.rows.length>0&&<>
+      <Table label="Triple EMA test results" heads={['Trades','Period','Exit','Number','Won','Average a trade','Likely range','Other shares, same moment']} rows={data.tested.rows.map(r=>[r.name,r.period,r.exit,r.trades.toLocaleString('en-IN'),r.won+'%',<span key="n" className={tone(r.net_r)}>{signed(r.net_r)}</span>,signed(r.low_r)+' to '+signed(r.high_r),r.chance_r==null?'—':signed(r.chance_r)])}/>
+      {(data.tested.notes||[]).map((n,i)=><p key={i} className="small muted">{n}</p>)}</>}</Tested>
     <div className="triple-filters"><label className="field">Chart <select value={frame} onChange={x=>setFrame(x.target.value)}><option>All</option><option value="1H">1 hour</option><option value="1D">Daily</option></select></label>
       <label className="field">Direction <select value={side} onChange={x=>setSide(x.target.value)}><option>All</option><option value="BUY">Buy</option><option value="SELL">Sell</option></select></label></div>
     {open&&<Chart row={open} close={()=>setOpen(null)}/>}
@@ -102,9 +104,6 @@ export default function TripleEma() {
       <Table label="Triple EMA finished" heads={['Share','Chart','Direction','Signal at','Entered at','Option A','Option B','Option C','Seen live']} rows={closed.map(r=>[name(r),frames[r.frame],<Side key="s" r={r}/>,stamp(r),money(r.fill,r),
         ...(r.note?[r.note,'—','—']:['A','B','C'].map(k=><Option key={k} r={r} name={k}/>)),r.live?'Yes':'No, from old candles'])}/></details>}
     <p>{live.signals?`Live record: ${live.signals} signals since the scan began. `+(ended?`Option A finished ${ended}: ${live.options.A.won} won, average ${signed(live.options.A.average)} before costs.`:'None has finished yet.'):'Live record: no signal yet. Signals found in older candles are not counted.'}</p>
-    {data.tested.rows.length>0&&<details><summary>How it did on past data</summary>
-      <Table label="Triple EMA test results" heads={['Trades','Period','Exit','Number','Won','Average a trade','Likely range','Other shares, same moment']} rows={data.tested.rows.map(r=>[r.name,r.period,r.exit,r.trades.toLocaleString('en-IN'),r.won+'%',<span key="n" className={tone(r.net_r)}>{signed(r.net_r)}</span>,signed(r.low_r)+' to '+signed(r.high_r),r.chance_r==null?'—':signed(r.chance_r)])}/>
-      {(data.tested.notes||[]).map((n,i)=><p key={i} className="small muted">{n}</p>)}</details>}
     <details><summary>Coverage and exact rules</summary>
       {Object.entries(data.frames).map(([k,f])=><p key={k} className="small">{frames[k]}: {f.checked} of {f.listed} checked up to {k==='1D'?day(f.asof):when(f.asof)}. {f.moving} have crossed and are waiting for a pullback. {f.waiting_count>f.waiting.length&&f.waiting_count+' are waiting for a breakout; the '+f.waiting.length+' nearest are listed. '}{f.too_new>0&&f.too_new+' have too little history. '}{f.missing.length>0&&'No current candle for '+f.missing.slice(0,12).join(', ')+'.'}</p>)}
       <ul><li>Squeeze: the three EMAs within 1 ATR of each other, or all three pairs crossing, in the 20 candles before the 30 EMA moves outside.</li>

@@ -1,4 +1,5 @@
 import React,{useEffect,useState} from 'react';
+import {Tested} from './compact.jsx';
 
 const n2=v=>Number.isFinite(v)?v.toLocaleString('en-IN',{maximumFractionDigits:2}):'—';
 const money=v=>Number.isFinite(v)?'₹'+n2(v):'—';
@@ -19,14 +20,13 @@ export default function StretchSwing(){
   const m=data?.measured,open=data?.open||[],closed=data?.closed||[],preview=data?.preview||[];
   return <section className="section stretch-swing" aria-label="Stretched 25% from the 20-day average, held for a week">
     <h3>Stretched 25% from the 20-day average · held for a week <span className="sm-weak">watch only</span></h3>
-    <p className="small muted">The same rule as the 09:30 list in Intraday, held for up to {data?.sessions||5} sessions: <b>25% or more below the 20-day average: BUY; 25% or more above it: SELL</b>.
+    <Tested line="lost money after costs in the last year. Watch only."><p>The same rule as the 09:30 list in Intraday, held for up to {data?.sessions||5} sessions: <b>25% or more below the 20-day average: BUY; 25% or more above it: SELL</b>.
       In at the 09:30 price, stop {data?.stop||8}% away, profit at the 20-day average, otherwise out at the close of the fifth session. A SELL cannot be held overnight in an ordinary share, so
-      only F&amp;O shares (futures or a PE) are listed as SELL.</p>
+      only F&amp;O shares (futures or a PE) are listed as SELL.</p>{data?.tested&&<p>{data.tested}</p>}
+    {m&&<div className="tablewrap"><table aria-label="One-week back-test"><thead><tr><th>Back-test after costs</th><th>Jan 2024 – Nov 2025</th><th>Dec 2025 – Dec 2026 (read once)</th></tr></thead>
+      <tbody>{['BUY','SELL'].map(s=><tr key={s}><td>{side(s)}{s==='SELL'?' (F&O shares)':''}</td><td className={tone(m[s]?.EARLIER?.mean)}>{cell(m[s]?.EARLIER)}</td><td className={tone(m[s]?.LATER?.mean)}>{cell(m[s]?.LATER)}</td></tr>)}</tbody></table></div>}</Tested>
     {error&&<p className="notice warning">{error}</p>}
     {data?.note&&<p className="notice small">{data.note}</p>}
-    {data?.tested&&<p className="notice warning small">{data.tested}</p>}
-    {m&&<div className="tablewrap"><table aria-label="One-week back-test"><thead><tr><th>Back-test after costs</th><th>Jan 2024 – Nov 2025</th><th>Dec 2025 – Dec 2026 (read once)</th></tr></thead>
-      <tbody>{['BUY','SELL'].map(s=><tr key={s}><td>{side(s)}{s==='SELL'?' (F&O shares)':''}</td><td className={tone(m[s]?.EARLIER?.mean)}>{cell(m[s]?.EARLIER)}</td><td className={tone(m[s]?.LATER?.mean)}>{cell(m[s]?.LATER)}</td></tr>)}</tbody></table></div>}
     {data&&!data.fno_known&&<p className="notice warning small">The F&amp;O list could not be read from Dhan just now, so no SELL is shown.</p>}
     {data?.live&&<p className="small" role="status">Live record: {data.live.n?`${data.live.n} closed, ${data.live.won} won, ${signed(data.live.mean)} a trade after costs`:'no trade has closed yet'}. New shares are added at 09:30 on each trading day.</p>}
     {open.length>0&&<><h4>Being followed</h4><div className="tablewrap"><table aria-label="One-week trades being followed"><thead><tr><th>Share</th><th>Signal</th><th>Listed</th><th>Entry</th><th>Stop</th><th>20-day average (target)</th><th>Last</th><th>Session</th><th>Result after costs</th></tr></thead>
@@ -39,6 +39,5 @@ export default function StretchSwing(){
         <tbody>{preview.map(r=><tr key={r.symbol}><td><b>{r.symbol}</b></td><td>{side(r.side)}</td><td>{money(r.close)}</td><td>{money(r.ma20)}</td><td className={tone(r.stretch)}>{signed(r.stretch)}</td></tr>)}</tbody></table></div>
         :<p className="empty">None that can be held for a week.</p>}
       {data.preview_not_allowed>0&&<p className="small muted">{data.preview_not_allowed} more {data.preview_not_allowed===1?'share is':'shares are'} 25% above the average but not in F&amp;O: a SELL there cannot be held overnight. See Intraday for the same-day list.</p>}</>}
-    <p className="small muted">Research from measured history, not personal advice. No order is ever placed by the app.</p>
   </section>;
 }

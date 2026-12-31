@@ -33,14 +33,14 @@ export function NotificationCenter({onOpen}){
  };
  const enable=async()=>{if(desktop){setDesktop(false);write('bharat-desktop-alerts','off');return}if(!('Notification' in window)){setError('Browser does not support desktop notifications');return}try{const p=await Notification.requestPermission();setDesktop(p==='granted');write('bharat-desktop-alerts',p==='granted'?'on':'off');if(p!=='granted')setError('Desktop permission not granted; in-app notifications still work')}catch{setError('Could not enable desktop notifications')}};
  return e('section',{className:'notif'+(open||toasts.length?' is-open':''),'aria-label':'Notifications'},e('div',{className:'notif-row'},
-  e('button',{type:'button',className:'chip-btn'+(data.unread?' has-unread':''),'aria-expanded':open,onClick:()=>setOpen(!open)},'🔔 ',data.unread?e('b',null,data.unread):'0',' unread'),
-  e('button',{type:'button',className:'chip-btn subtle',onClick:enable},desktop?'Desktop alerts on':'Desktop alerts off')),
+  e('button',{type:'button',className:'chip-btn'+(data.unread?' has-unread':''),'aria-expanded':open,'aria-label':(data.unread||0)+' unread alerts',title:error||undefined,onClick:()=>setOpen(!open)},'🔔 ',data.unread?e('b',null,data.unread):'0',error?' !':'')),
+ toasts.length||open?e('div',{className:'notif-panel'},
  error?e('p',{role:'alert'},error):null,
  toasts.length?e('div',{'aria-live':'polite'},...toasts.map(a=>e('div',{key:a.id,className:'notice'},e('strong',null,a.title),e('p',null,a.body),e('button',{onClick:()=>onOpen(tab(a))},'Open ',tab(a)),e('button',{disabled:marking,onClick:()=>markRead({id:a.id})},'Mark as read')))):null,
- open?e('div',null,e('p',{className:'small muted'},'Unread research alerts only. Marked-read alerts stay hidden after refresh and restart. Check the originating tab before using historical levels.'),
- e('button',{disabled:marking||!data.unread,onClick:()=>markRead({through:data.latest_id??data.alerts[0]?.id??0})},marking?'Saving…':'Mark all read'),
+ open?e('div',null,e('p',{className:'small muted'},'Check the tab an alert came from before you use its levels.'),
+ e('button',{type:'button',className:'chip-btn',onClick:enable},desktop?'Desktop alerts on':'Desktop alerts off'),' ',e('button',{disabled:marking||!data.unread,onClick:()=>markRead({through:data.latest_id??data.alerts[0]?.id??0})},marking?'Saving…':'Mark all read'),
  !data.alerts.length?e('p',{role:'status'},'No unread notifications.'):null,
- ...data.alerts.map(a=>e('details',{key:a.id},e('summary',null,'● ',a.title,' · ',stamp(a.created),' IST'),e('p',null,a.body),a.url?e('a',{href:a.url,target:'_blank',rel:'noopener noreferrer'},'Original source'):null,e('button',{onClick:()=>onOpen(tab(a))},'Open ',tab(a)),e('button',{disabled:marking,onClick:()=>markRead({id:a.id})},'Mark as read')))):null);
+ ...data.alerts.map(a=>e('details',{key:a.id},e('summary',null,'● ',a.title,' · ',stamp(a.created),' IST'),e('p',null,a.body),a.url?e('a',{href:a.url,target:'_blank',rel:'noopener noreferrer'},'Original source'):null,e('button',{onClick:()=>onOpen(tab(a))},'Open ',tab(a)),e('button',{disabled:marking,onClick:()=>markRead({id:a.id})},'Mark as read')))):null):null);
 }
 export function EventCalendar({data,onRefresh}){
  const [error,setError]=useState(''),[busy,setBusy]=useState(false),[filter,setFilter]=useState(''),[date,setDate]=useState('');

@@ -1,5 +1,6 @@
 import React,{useEffect,useState} from 'react';
 import {Side} from './entry_check.jsx';
+import {Few,Tested} from './compact.jsx';
 
 // The F&O shares most likely to make a big move today (server: insights/fno_movers.py), at the top of F&O Stocks.
 const ok=Number.isFinite;
@@ -40,14 +41,12 @@ export default function FnoMovers(){
   useEffect(()=>{let on=true;const go=()=>fetch('/api/v1/market-insights/fno-movers',{cache:'no-store'}).then(async r=>{const x=await r.json();if(!r.ok)throw Error(x.error);return x;}).then(x=>{if(on){setD(x);setMsg('');}}).catch(x=>on&&setMsg(x.message||'The app did not answer.'));
     go();const id=setInterval(go,30000);return()=>{on=false;clearInterval(id);};},[]);
   return <section className="section strong" aria-label="Big movers">
-    <h3>Big movers · F&O shares likely to make a strong move today <span className="badge positive">move size passed its test</span> <span className="badge warning">CE or PE: a lean</span></h3>
-    <p className="small muted">Every F&O share is ranked every 2 minutes by its usual day's range and by how much more it is trading than usual. CE or PE follows futures build-up, VWAP, strength against the market, the institutional footprint and the daily trend.</p>
+    <h3>Big movers · F&O shares likely to make a strong move today</h3>
+    <Tested line="these shares did move about 1.4 to 1.5 times as much as others, but CE or PE was right only about half the time."><p>Every F&O share is ranked every 2 minutes by its usual day's range and by how much more it is trading than usual. CE or PE follows futures build-up, VWAP, strength against the market, the institutional footprint and the daily trend. Institutional activity is inferred from public figures; it does not prove who traded.</p><p>{d?.tested?.text}</p></Tested>
     {msg&&<p className="notice warning small" role="alert">{msg}</p>}
-    {d&&<p role="status" className="small">{d.status==='LIVE'?`Live · ${time(d.checked)}`:'Waiting for the first quote round (from 09:20 on trading days)'} · futures: {d.futures||'not read yet'}{d.futures_at?` (${time(d.futures_at)})`:''}</p>}
-    {d?.rows?.length>0&&<div className="strong-cards">{d.rows.map((x,i)=><Card key={x.symbol} x={x} i={i}/>)}</div>}
+    {d&&<p role="status" className="small muted">{d.status==='LIVE'?`Live · ${time(d.checked)}${d.futures_at?` · futures ${time(d.futures_at)}`:''}`:'Starts at 09:20 on trading days'}</p>}
+    {d?.rows?.length>0&&<Few rows={d.rows} first={4}>{few=><div className="strong-cards">{few.map((x,i)=><Card key={x.symbol} x={x} i={i}/>)}</div>}</Few>}
     {d?.picks?.length>0&&<details className="strong-record" open={d.day!==d.today}><summary>{d.day===d.today?"Today's":'The '+d.day} lists: how far each share moved after it was listed</summary>
       <div className="tablewrap"><table><thead><tr><th>Share</th><th>Listed</th><th>Leaned</th><th>Price then</th><th>Moved, high to low</th><th>Now</th></tr></thead><tbody>{d.picks.map(p=><tr key={p.symbol}><td><b>{p.symbol}</b></td><td>{time(p.at)}</td><td>{p.side||'—'}</td><td>{rs(p.entry)}</td><td>{pc(p.moved)}</td><td className={tone(p.result)}>{pc(p.result,2)}</td></tr>)}</tbody></table></div></details>}
-    <p className="small notice warning">{d?.tested?.text}</p>
-    <p className="small muted">Research from public prices, volume and open interest, not advice. Institutional activity is inferred, it does not prove who traded. No order is ever placed by the app.</p>
   </section>;
 }
