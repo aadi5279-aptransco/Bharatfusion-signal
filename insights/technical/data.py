@@ -11,13 +11,14 @@ import csv
 import io
 import json
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 from zoneinfo import ZoneInfo
 
 import numpy as np
 import pandas as pd
 
+from insights import holidays as holidays_
 from insights.config import IST
 
 OPEN, CLOSE = 9*60+15, 15*60+30
@@ -36,7 +37,10 @@ _PANEL = {}
 
 
 def mcx_close(day):
-    """MCX energy contracts close at 23:30 while the USA is on summer time (March to November) and at 23:55 otherwise."""
+    """MCX energy contracts close at 23:30 while the USA is on summer time (March to November) and at 23:55 otherwise; at 17:00 on a day
+    whose evening session is closed, such as 1 January."""
+    if holidays_.mcx_sessions(day if type(day) is date else day.date()) == (True, False):
+        return holidays_.EVENING
     noon = datetime(day.year, day.month, day.day, 12, tzinfo=NEW_YORK)
     return 23*60+30 if noon.dst() else 23*60+55
 
@@ -83,14 +87,15 @@ def periods(daily, how, now, close=CLOSE, holidays=None, commodity=False):
 
 def market_open(now, holidays=None, item=None):
     """Is the regular session running? MCX trades into the evening and on some NSE holidays, so crude oil is open on any
-    weekday in its hours (as on the Analyse tab)."""
+    weekday in its hours, but for the sessions its own holiday list closes (insights/holidays.py)."""
     from insights.exchange_calendar import session_kind
     t = now.astimezone(IST)
     a, b = hours(item, t.date())
     if t.weekday() > 4 or not a <= t.hour*60+t.minute < b:
         return False
     if (item or {}).get('kind') == 'commodity':
-        return True
+        morning, evening = holidays_.mcx_sessions(t.date())
+        return evening if t.hour*60+t.minute >= holidays_.EVENING else morning
     try:
         return session_kind(t.date(), holidays or ()) in ('REGULAR', 'FULL')
     except Exception:

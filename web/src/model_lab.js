@@ -99,7 +99,7 @@ export default function ModelLab({request,selected}){
         report.status==='READY_FOR_FORWARD'&&h('button',{disabled:busy,onClick:()=>change('freeze')},'Freeze for forward observation'),
         report.receipt_id===active?.receipt&&f?.eligible&&h('button',{disabled:busy,onClick:()=>change('promote')},'Promote evaluated model'),
         report.receipt_id===catalog?.champion&&h('button',{disabled:busy,onClick:()=>change('rollback')},'Roll back model')),
-      catalog?.calendar_available===false&&(catalog.program||active)&&h('p',{role:'status'},'The research scheduler is waiting for the current exchange holiday file. Check INSIGHTS_HOLIDAY_FILE in your application settings.'),
+      catalog?.calendar_available===false&&(catalog.program||active)&&h('p',{role:'status'},'The research scheduler is waiting for NSE’s holiday list of this year. The app asks NSE again every hour.'),
       (catalog?.recent_research||[]).map(r=>h('p',{key:r.id},r.day+' · '+(r.kind==='INGEST'?words(r.body.chunks?.status||'Dhan history archived'):r.kind==='DELAYED'?r.body.stage+' delayed · '+r.body.reason:words(r.body.status)))),
       h('h4',null,'Forward observation'),
       h('p',null,active?'Holdout starts '+active.holdout_start+' · Paper starts '+active.paper_start+' · Paper ends '+active.paper_end:'No frozen candidate. Live tabs use the deterministic strategies.'),

@@ -22,6 +22,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
+from insights import holidays as HOL
 from insights.config import IST
 from insights.expiry import chain as CH, setup as SU, stops as ST, sweep as SW
 from insights.technical import data as DA, options as OPT
@@ -240,10 +241,10 @@ class Desk:
 
     def _decide(self, name, now):
         item, kind, exchange, fut, lot = self._item(name, now)
-        market = SW.MCX if kind == 'commodity' else SW.NSE
-        if kind == 'commodity':
-            end = DA.mcx_close(now.date())
-            market = SW.Market(market.opens, end, end-70, end-15, market.split)
+        market = usual = SW.MCX if kind == 'commodity' else SW.NSE
+        if kind == 'commodity':                               # a holiday can close the morning or the evening session
+            end, opens = DA.mcx_close(now.date()), usual.opens if HOL.mcx_sessions(now.date())[0] else HOL.EVENING
+            market = SW.Market(opens, end, end-70, end-15, usual.split)
         last = slot(now)-FIVE
         first = now.replace(hour=market.opens//60, minute=market.opens % 60, second=0, microsecond=0)
         if last < pd.Timestamp(first):
@@ -265,7 +266,7 @@ class Desk:
             return
         g = self._merged(name+'|F', last)[0] if fut and kind != 'commodity' else None
         m = f.index.hour*60+f.index.minute
-        f = f[(m >= market.opens) & (m < market.closes)]
+        f = f[(m >= usual.opens) & (m < usual.closes)]
         if not len(f) or f.index[-1].date() != now.date():
             self.notes[name] = "Waiting for today's first candles."
             return
@@ -530,7 +531,7 @@ class Desk:
                                  at=q['at'].isoformat(timespec='seconds') if q else near.get('built'), stale=bool(live and (age is None or age > STALE)), word=active['side'] if active else 'WAIT' if live else 'CLOSED',
                                  call=active, calls=[c for c in calls if c['status'] != 'SKIPPED'], skipped=[c for c in calls if c['status'] == 'SKIPPED'], sides=(st or {}).get('sides'), candle=(st or {}).get('candle'),
                                  built=(st or {}).get('built') or 0, earlier=[x for x in (st or {}).get('earlier') or [] if not any(c['side'] == x['side'] and pd.Timestamp(c['bar'])+FIVE == pd.Timestamp(x['at']) for c in self._today(n, now))],
-                                 note=self.notes.get(n), tested=TESTED.get(n),
+                                 note=self.notes.get(n), tested=TESTED.get(n), holiday=HOL.name(now.date(), 'MCX' if n == 'CRUDEOIL' else 'NSE') if not live else None,
                                  now=dict(trend=(near.get('price') or {}).get('htf_word'), vwap=((st or {}).get('levels') or {}).get('vwap'), chain=ch and dict(ch, at=ch['at'].isoformat(timespec='seconds')),
                                           futures=(((near.get('futures') or {}).get('day') or {}).get('label')) if near.get('futures') else None)))
         open_ = [r for r in rows if r['market'] == 'LIVE']

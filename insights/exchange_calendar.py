@@ -51,7 +51,9 @@ def _configured(path, stamp):
 
 def special_sessions():
     """Built-in reviewed sessions plus any the user reviewed in the holiday file."""
-    known = {**dict.fromkeys(FULL_SPECIAL, 'FULL'), **dict.fromkeys(SHORT_SPECIAL, 'SHORT')}
+    from insights import holidays
+    later = {d for d in holidays.muhurat() if d > KNOWN_TO.isoformat()}            # Diwali evenings of the years NSE's own list names
+    known = {**dict.fromkeys(FULL_SPECIAL, 'FULL'), **dict.fromkeys(SHORT_SPECIAL | later, 'SHORT')}
     path = Path(os.getenv('INSIGHTS_HOLIDAY_FILE') or '')
     if path.is_file():
         try:

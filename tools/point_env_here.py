@@ -70,6 +70,8 @@ def point_here(folder, home=None):
         elif name and (folder/name).is_file():
             lines[i] = f'{key}={folder/name}'
             notes.append(f'{key} now points to {folder/name}')
+        elif key == 'INSIGHTS_HOLIDAY_FILE':                             # optional: the app reads NSE's own list (insights/holidays.py)
+            notes.append(f'{key} is not needed: the app reads the trading holidays from NSE by itself.')
         elif value:
             notes.append(f'{key} NOT FOUND: copy {name} into {folder}')
         elif key in DEFAULTS:                                            # A download from GitHub has no calendar files.

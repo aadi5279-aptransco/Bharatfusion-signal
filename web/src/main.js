@@ -639,7 +639,7 @@ function ReadinessPanel(){
   e('div',null,
    e('div',{className:'scan-diagnostics'},
     e('div',null,'Exchange session now: ',e('b',null,state.market_session_now?'OPEN':'CLOSED / HOLIDAY')),
-    e('div',null,'Holiday calendar: ',e('b',null,state.calendar_configured?'Configured':'Missing')),
+    e('div',null,'Holiday calendar: ',e('b',null,state.calendar_configured?'NSE’s own list, updated by itself':'Missing')),
     e('div',null,'Dhan credentials: ',e('b',null,state.dhan_credentials_present?'Detected':'Missing')),
     e('div',null,'Cached index sectors: ',e('b',null,state.cached_index_count,' indices / ',state.cached_sector_count,' sectors')),
     e('div',null,'Sector mappings: ',e('b',null,state.mapped_sector_symbols)),
@@ -1099,7 +1099,8 @@ function App(){
     health.token?.expired?e('div',{className:'notice warning token-banner',role:'alert'},e('b',null,'Dhan token expired'),health.token.expires_at?' at '+when(health.token.expires_at):'',
       '. Live prices, scans and the 09:40 list are paused. Generate a new access token in Dhan Web, paste it into .env as DHAN_ACCESS_TOKEN and restart the app.'):
      health.token?.expires_soon?e('div',{className:'notice warning token-banner'},'The Dhan token expires at '+when(health.token.expires_at)+'. Renew it in Dhan Web before then.'):null,
-    e('div',{className:'utility-bar'},e(NotificationCenter,{onOpen:select}),active==='Index Options'?null:e(DataHealth,{data:health.data_layer}),
+    health.holidays&&!health.holidays.known?e('div',{className:'notice warning token-banner',role:'alert'},e('b',null,'NSE’s '+health.holidays.year+' holiday list is not here yet'),'. The scheduled scans wait for it; the app asks NSE again every hour.'):null,
+    e('div',{className:'utility-bar'},e(NotificationCenter,{onOpen:select}),active==='Index Options'?null:e(DataHealth,{data:health.data_layer,holidays:health.holidays}),
      ['Index Options','AI Dash board','Fundamental Analysis','Technical Analysis','Institutional Research'].includes(active)?null:e(PatternInspector,{tab:active}),e('p',{className:'utility-risk'},RISK)),
     exitError?e(Notice,{warning:true},exitError):null,data&&data.restored_note&&!['Index Options','Analyse','AI Dash board','Scanner','Positional','Fundamental Analysis','Technical Analysis','Institutional Research'].includes(active)?e(Notice,null,data.restored_note):null,
     error?e(Notice,{warning:true},error):null,

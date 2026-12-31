@@ -5,6 +5,7 @@ import re
 from pathlib import Path
 import pandas as pd
 from datetime import datetime
+from insights import holidays as holidays_
 from insights.config import IST, is_market_session
 from insights.brokers.dhan import BrokerUnavailable
 from insights import analyse_engine,atm_recommendation,renko,renko_signals,smc_expert
@@ -46,9 +47,10 @@ def find(service,name,now,expiry=None):
 
 
 def market_open(item,now,calendar):
-    """MCX also trades in the evening and on some NSE holidays, so crude oil is open on any weekday in its hours."""
+    """MCX also trades in the evening and on some NSE holidays, so crude oil is open on any weekday in its hours, but for the sessions MCX closes."""
     if item.get('kind')!='commodity':return is_market_session(now,calendar)
-    return now.weekday()<5 and CRUDE_HOURS[0]<=now.hour*60+now.minute<=CRUDE_HOURS[1]
+    m=now.hour*60+now.minute;morning,evening=holidays_.mcx_sessions(now.date())
+    return now.weekday()<5 and CRUDE_HOURS[0]<=m<=CRUDE_HOURS[1] and (evening if m>=holidays_.EVENING else morning)
 
 
 def _mapped_fno_ticker(item):

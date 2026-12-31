@@ -19,7 +19,7 @@ import time
 import numpy as np
 import pandas as pd
 
-from insights import option_math as om, option_retest_results as results
+from insights import holidays as nse_list, option_math as om, option_retest_results as results
 from insights.config import IST, backoff
 from insights.data_layer.transport import DataError
 from insights.gap_finder import minute, step, trading
@@ -410,7 +410,7 @@ class OptionRetest:
     def open_for(self, group, now):
         """Is this market expected to trade today, and has its first candle had time to close?"""
         s={INDEX:rule.CASH,CRUDE:rule.MCX,SHARE:rule.SHARE}[group];m=minute(now);holidays=self.holidays()
-        on=now.weekday()<5 if group==CRUDE else holidays is not None and trading(now.date(),holidays)     # Crude trades in the evening of some NSE holidays.
+        on=now.weekday()<5 and nse_list.mcx_sessions(now.date())[m>=nse_list.EVENING] if group==CRUDE else holidays is not None and trading(now.date(),holidays)     # Crude trades in the evening of some NSE holidays.
         return on and s.opens+5<=m<=s.closes+10
 
     def main(self, now):
@@ -418,7 +418,7 @@ class OptionRetest:
         now=now.astimezone(IST)
         if self.wire() is None: self.status['index']='Dhan is not configured';return 0
         groups=[g for g in (INDEX,CRUDE) if self.open_for(g,now)]
-        if self.holidays() is None: self.status['index']='The holiday calendar is not configured'
+        if self.holidays() is None: self.status['index']='NSE\'s holiday list for this year is not here yet; the app asks again every hour'
         if not groups: return 0
         if not self.prepare(now): self.status['index']='Waiting for the contract list';return 0
         todo=[x for x in self.items if x['group'] in groups]
@@ -478,7 +478,7 @@ class OptionRetest:
     def shares(self, now, clock=None):
         """The most traded futures-listed shares, once for each fifteen-minute candle. Shares already past a level come first."""
         now=now.astimezone(IST)
-        if self.wire() is None or self.holidays() is None: self.status['stocks']='Dhan or the holiday calendar is not configured';return 0
+        if self.wire() is None or self.holidays() is None: self.status['stocks']='Dhan is not configured, or NSE\'s holiday list for this year is not here yet';return 0
         if not self.open_for(SHARE,now): return 0
         slot=self.share_slot(now)
         if slot is None or self.slot==(now.date(),slot) or not self.prepare(now): return 0

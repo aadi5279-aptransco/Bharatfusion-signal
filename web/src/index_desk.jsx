@@ -75,7 +75,7 @@ export default function IndexDesk({tools=[]}){
     {!d&&!lost&&<p className="muted">Reading prices…</p>}
     {row&&<>
       <p className="dk-fresh" role="status">{row.market==='LIVE'?<><i className={row.stale?'old':'ok'} aria-hidden="true"/>{Number.isFinite(row.age)?`Price ${row.age} seconds old`:'Waiting for the first price'}, read every {d.every} seconds. Calls are decided when a 5-minute candle closes{row.candle?` (last one ${time(row.candle)}${row.built?', built from the app’s own prices':''})`:''}.</>
-        :'This market is closed. Calls start again when it opens.'}</p>
+        :row.holiday?`Closed for ${row.holiday}. Calls start again when it opens.`:'This market is closed. Calls start again when it opens.'}</p>
       {row.call?<Call c={row.call} paper={n=>post('/api/v1/technical/paper/call',{name:n})} busy={busy}/>
         :row.market==='LIVE'&&<div className="dk-wait"><h3>No call now. Wait.</h3><p>A call comes only when all ten conditions of one side are met in order. No call is given to fill the gap.</p></div>}
       {!row.call&&row.market==='LIVE'&&(row.sides?<div className="dk-sides"><Setup opt="CE" x={row.sides.CE}/><Setup opt="PE" x={row.sides.PE}/></div>:<p className="muted">{row.note||'Reading the candles. This takes up to a minute after the app starts.'}</p>)}

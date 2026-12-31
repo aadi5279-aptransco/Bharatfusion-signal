@@ -109,7 +109,7 @@ class PointEnvHereTests(unittest.TestCase):
     def test_empty_calendar_lines_without_the_files_are_reported(self):
         d = self.folder(files=())                                            # As after a download from GitHub.
         notes = point_here(d, home=d.parent/'nobody')
-        self.assertIn(f'INSIGHTS_HOLIDAY_FILE is EMPTY: copy insights_holidays.json from the old PC into {d.resolve()}, then run this setup again.', notes)
+        self.assertIn('INSIGHTS_HOLIDAY_FILE is not needed: the app reads the trading holidays from NSE by itself.', notes)
         self.assertTrue(any(n.startswith('INSIGHTS_SECTOR_MAP_FILE is EMPTY') for n in notes))
         self.assertFalse(any(n.startswith('INSIGHTS_LICENSED_DELIVERY_FILE') for n in notes))   # Optional, so not reported.
 

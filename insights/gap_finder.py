@@ -315,7 +315,7 @@ class GapFinder:
     def tick(self, now):
         now=now.astimezone(IST);holidays=self.holidays()
         if holidays is None:
-            self.status='The holiday calendar is not configured';return None
+            self.status='NSE\'s holiday list for this year is not here yet; the app asks again every hour';return None
         if self.transport() is None:
             self.status='Dhan is not configured';return None
         today=now.date();m=minute(now);open_today=trading(today,holidays)

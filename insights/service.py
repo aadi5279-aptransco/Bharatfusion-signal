@@ -6,6 +6,7 @@ from datetime import datetime,timedelta
 from zoneinfo import ZoneInfo
 import pandas as pd
 from insights.config import IST,ROOT,WATCHLIST,MAX_SYMBOLS,is_market_session
+from insights import holidays
 from insights.exchange_calendar import closures
 from insights.db import Journal
 from insights import tab_evidence as te
@@ -44,14 +45,18 @@ def _norm(symbol):
 
 
 def _holiday_set():
+    """NSE's closing days of this year and the ones beside it (insights/holidays.py reads them from NSE), plus the days of the user's
+    own file when it is for this year. None, so the scheduled scans wait, only when this year is known from neither."""
+    year=datetime.now(IST).year
+    official=holidays.calendar(year)
     p=os.getenv('INSIGHTS_HOLIDAY_FILE','')
-    if not p or not Path(p).is_file():return None
-    try:
-        obj=json.loads(Path(p).read_text('utf-8'))
-        if obj.get('year')!=datetime.now(IST).year or not isinstance(obj.get('holidays'),list):return None
-        # An incomplete file can add closures but can never reopen a published one.
-        return set(obj['holidays'])|closures(obj['year'])
-    except (OSError,ValueError,TypeError):return None
+    if p and Path(p).is_file():
+        try:
+            obj=json.loads(Path(p).read_text('utf-8'))
+            # An incomplete file can add closures but can never reopen a published one.
+            if obj.get('year')==year and isinstance(obj.get('holidays'),list):return set(obj['holidays'])|closures(year)|(official or set())
+        except (OSError,ValueError,TypeError,AttributeError):pass
+    return official
 
 
 def _sector_map():
@@ -480,7 +485,7 @@ class InsightsService:
         token=self.broker.token_state() if callable(getattr(self.broker,'token_state',None)) else {}
         with self._lock:return dict(status=('TOKEN EXPIRED' if token.get('expired') else 'CONNECTED' if getattr(self.broker,'_last_ok',None) and time.monotonic()-self.broker._last_ok<600 else 'CONFIGURED — UNVERIFIED') if self.broker.configured() else 'NEEDS_DHAN_CONFIGURATION',
           token=token,
-          source='DHAN',read_only=True,orders_enabled=False,data_layer=self.broker.data_status() if callable(getattr(self.broker,'data_status',None)) else {},updated_at=dict(self._timestamps),last_error=self._last_error,
+          source='DHAN',read_only=True,orders_enabled=False,holidays=holidays.status(),data_layer=self.broker.data_status() if callable(getattr(self.broker,'data_status',None)) else {},updated_at=dict(self._timestamps),last_error=self._last_error,
           holiday_calendar='CONFIGURED' if _holiday_set() is not None else 'NOT CONFIGURED — scans blocked',
           manual_refresh=dict(self._manual_refresh),disclaimer=DISCLAIMER,
           scan_lock=self._job_lock.usage() if callable(getattr(self._job_lock,'usage',None)) else None)
@@ -1966,6 +1971,7 @@ class InsightsService:
                     self._last_error='Dashboard context: '+type(exc).__name__
                 self._stop.wait(60)
         threading.Thread(target=context_worker,name='MarketContext',daemon=True).start()
+        threading.Thread(target=holidays.keep,args=(self._stop,self.event_center.publish),name='Holidays',daemon=True).start()
         self.event_center.start()
         self.gap_finder.start()
         self.triple_ema.start()

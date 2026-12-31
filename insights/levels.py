@@ -78,13 +78,13 @@ def configured_holidays():
 
 
 def session_kind(day, holidays=None, commodity=False):
-    """REGULAR, FULL, SHORT or CLOSED. Crude oil (MCX) trades every weekday for this purpose. `holidays` None: the
+    """REGULAR, FULL, SHORT or CLOSED. Crude oil (MCX) trades every weekday but its full holidays. `holidays` None: the
     published closures plus the user's holiday file."""
-    if commodity:
-        return 'REGULAR' if day.weekday() < 5 else 'CLOSED'
-    from insights import exchange_calendar
+    from insights import exchange_calendar, holidays as official
+    if commodity:                                     # closed only when NSE's commodity list closes the morning and the evening
+        return 'REGULAR' if day.weekday() < 5 and any(official.mcx_sessions(day)) else 'CLOSED'
     if holidays is None:
-        holidays = configured_holidays()
+        holidays = configured_holidays() | official.known()
     try:
         return exchange_calendar.session_kind(day, holidays or ())
     except Exception:                                 # an unreadable holiday file must not stop the levels
