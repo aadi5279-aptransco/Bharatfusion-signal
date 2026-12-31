@@ -863,6 +863,12 @@ def create_app(service=None):
         try:return jsonify(service.swing_setups())
         except Exception:return jsonify(status='UNAVAILABLE',rows=[],note='The swing setups are unavailable.'),503
 
+    @app.get('/api/v1/market-insights/growth-swing')
+    def growth_swing():
+        # Swing setups of companies with TTM sales growth above their 3-year rate and a TTM profit. Research only; nothing is ordered.
+        try:return jsonify(service.growth_swing())
+        except Exception as exc:return jsonify(error=f'The growth list could not be made: {type(exc).__name__}'),503
+
     @app.get('/api/v1/market-insights/preopen-imbalance')
     def preopen_imbalance():
         # NSE's 09:08 pre-open list ranked by the buy or sell side waiting near the opening price, plus Dhan's order book.

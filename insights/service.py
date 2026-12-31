@@ -118,6 +118,7 @@ class InsightsService:
         self.book=Book(self.fundamentals)               # Fundamentals of every share whose page was read, for the Strong stocks lists.
         self.shortlists=Shortlists(self.fundamentals,self.smart_money.daily,self._qglp_map,turn=self.book.turn)
         from insights.strong import Strong
+        self._growth_build=False
         self.strong=Strong(self.root/'smart_money',self.root,self.book,live=self._quote_round,extra=self._intraday_lists,fno=self.fno_symbols)
         self.smart_money.jobs.append(self.strong.tick)
         from insights.fno_movers import Movers
@@ -306,6 +307,21 @@ class InsightsService:
         sm=getattr(self,'smart_money',None)
         live=sm is not None and is_market_session(now,sm.holidays())
         return swing_edge.snapshot(self.root/'smart_money',self.broker,now,live=live)
+
+    def growth_swing(self):
+        """Swing setups of companies whose sales growth is speeding up (insights/smart_money/growth_swing.py)."""
+        from insights.smart_money import growth_swing as GS
+        home=self.root/'smart_money';now=datetime.now(IST)
+        if GS.load(home) is None and (home/'panel.npz').exists() and not self._growth_build:
+            self._growth_build=True                    # The first time after an update; from then on the evening build writes it.
+            import subprocess,sys
+            subprocess.Popen([sys.executable,'-m','insights.smart_money.growth_swing'],cwd=str(Path(__file__).resolve().parent.parent),env=dict(os.environ,BHARATSIGNAL_INSIGHTS_HOME=str(self.root)),
+                             stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0)|getattr(subprocess,'BELOW_NORMAL_PRIORITY_CLASS',0))
+        try:fno=self.fno_symbols() or set()
+        except Exception:fno=set()
+        try:strong={r['symbol'] for r in self.strong.tab('swing')['rows']}
+        except Exception:strong=set()
+        return GS.snapshot(home,self.book,self.strong.table(),self.broker,now,live=is_market_session(now,self.smart_money.holidays()),fno=fno,strong=strong)
 
     def _qglp_map(self):
         try:

@@ -257,3 +257,20 @@ STRONG_TEXT = dict(
                      result='No forecast: a list to research. Companies that met this rule on 1 July 2018 to 2023 went on to gain 17% a year (2018-2020) and 25% a year (2021-2023) over the next three years; '
                             'about 4 in 10 doubled and 15 to 25% lost money. The average of today\'s F&O shares did better (24% and 33%), but that average leaves out the companies that failed. Their '
                             'profit grew by about 16% a year (half of them between 4% and 27%), no more than other companies: the next 3 to 5 years could not be told from past figures.'))
+
+# growth_swing_study.py, 31 December 2026: the tab's swing setups on companies that pass the user's query (TTM sales growth above the 3-year rate, TTM net
+# profit above zero), today's F&O shares, 0.5% costs. EARLIER is 16 Aug 2024 to 30 Nov 2025, LATER 1 Dec 2025 to 31 Dec 2026: (trades, average %, won %).
+# Near breakout was the best on EARLIER among those with 40 trades or more and the only one of these that stayed above zero on LATER.
+GROWTH_SWING = dict(
+    order=['near', 'reclaim', 'pullback', 'coil', 'converge', 'rsline', 'mfi50', 'pocket', 'volume', 'rsacc'],
+    setups=dict(near=dict(best=True, EARLIER=(42, 2.88, 60), LATER=(48, .48, 54)), pullback=dict(EARLIER=(73, 1.12, 40), LATER=(123, -.88, 28)),
+                pocket=dict(EARLIER=(140, -.01, 39), LATER=(160, -1.79, 34)), rsline=dict(EARLIER=(71, 1.55, 49), LATER=(90, -1.56, 37)),
+                volume=dict(EARLIER=(47, .04, 49), LATER=(63, -1.99, 37)), coil=dict(EARLIER=(50, 1.28, 48), LATER=(45, -1.13, 40)),
+                reclaim=dict(EARLIER=(88, -.40, 40), LATER=(128, -.31, 36)), rsacc=dict(EARLIER=(4, -2.59, 25), LATER=(10, 3.37, 70)),
+                mfi50=dict(EARLIER=(38, -.21, 45), LATER=(92, -1.35, 36)), converge=dict(EARLIER=(80, 1.49, 46), LATER=(123, -1.26, 37))),
+    all=dict(growing=dict(EARLIER=(633, .70, 44), LATER=(882, -1.10, 36)), others=dict(EARLIER=(1256, -.41, 41), LATER=(947, -.49, 39))),
+    hold=dict(EARLIER=.31, LATER=.26))
+GROWTH_SWING_TEXT = (
+    'Tested on F&O shares, Aug 2024 to Dec 2026, after 0.5% costs. Near breakout made +2.9% a trade to Nov 2025 and +0.5% in the year after, but on only 42 and 48 trades, so it is not proven. '
+    'The other setups together lost in the last year, so they are watch only. Companies that pass the growth query did about 0.3% better than the average share in 20 sessions in both '
+    'periods, too little to be sure of.')

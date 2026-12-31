@@ -29,6 +29,7 @@ import Stretch0930 from './stretch_0930.jsx';
 import PreOpenImbalance from './preopen_imbalance.jsx';
 import SectorFlow from './sector_flow.jsx';
 import SwingSetups from './swing_setups.jsx';
+import GrowthSwing from './growth_swing.jsx';
 import StretchSwing from './stretch_swing.jsx';
 import FundamentalAnalysis from './fundamental.jsx';
 import TechnicalAnalysis from './technical.jsx';
@@ -1105,6 +1106,7 @@ function App(){
     exitError?e(Notice,{warning:true},exitError):null,data&&data.restored_note&&!['Index Options','Analyse','AI Dash board','Scanner','Positional','Fundamental Analysis','Technical Analysis','Institutional Research'].includes(active)?e(Notice,null,data.restored_note):null,
     error?e(Notice,{warning:true},error):null,
     STRONG_TABS[active]?e(StrongStocks,{key:'strong-'+active,tab:STRONG_TABS[active]}):null,
+    active==='Swing Trades'?e(GrowthSwing):null,
     e(STRONG_TABS[active]?MoreLists:React.Fragment,STRONG_TABS[active]?{key:'more-'+active,tab:active}:{key:'all'},
     active==='Pre-Market 8 AM'?e(PreOpenImbalance,{tab:'pre-market'}):null,
     active==='Intraday'?e(PreOpenImbalance,{tab:'intraday'}):null,

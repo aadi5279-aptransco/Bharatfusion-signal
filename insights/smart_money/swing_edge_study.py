@@ -130,10 +130,12 @@ def walk(o, h, l, c, e, j, entry, stop, k):
     return c[last, j], last, 'time'
 
 
-def run(panel_path, stop_mode='level'):
+def run(panel_path, stop_mode='level', setups=SETUPS, more=None):
+    """`more`: extra {setup: (on, trigger, stop)} tables worked out from the same scans (growth_swing.py)."""
     pn = P.Panel.load(panel_path)
     t = S.everything(pn)
     sig, fail, weak_mkt, high252 = signals(t)
+    sig.update(more(t) if more else {})
     x = t['x']
     a14 = atr(x, 14).to_numpy()
     o, h, l, c = (x[k].to_numpy() for k in ('o', 'h', 'l', 'c'))
@@ -143,7 +145,7 @@ def run(panel_path, stop_mode='level'):
     f = {k: v.fillna(False).to_numpy() for k, v in fail.items()}
     hi = high252.to_numpy()
     rows = []
-    for name in SETUPS:
+    for name in setups:
         on, trig, stop = sig[name]
         a, tg, sp = on.to_numpy(), trig.to_numpy(), stop.to_numpy()
         if stop_mode == 'atr2':

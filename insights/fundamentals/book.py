@@ -14,7 +14,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 
 from insights.config import IST
-from insights.fundamentals import strength as X
+from insights.fundamentals import growth as G, strength as X
 
 GAP = 20.
 DAILY = 150
@@ -71,6 +71,7 @@ class Book:
         g = (m or {}).get('profit3')
         row['peg'] = round(row['pe']/g, 2) if X._f(row['pe']) and X._f(g) and g > 0 and row['pe'] > 0 else None
         row['compounder'] = X.compounder(m, row['peg'])
+        row['growing'] = G.measure(st)
         return row
 
     def rows(self):

@@ -88,7 +88,7 @@ def on_scale(row, q, notice=None):
     return row
 
 
-def live_step(row, q):
+def live_step(row, q, chosen=None):
     """Apply today's live quote to a row whose saved state ends at the last completed session (same rules, provisional)."""
     if not q:
         return row
@@ -105,7 +105,7 @@ def live_step(row, q):
             else:
                 row.update(state='IN TRADE', provisional=True, entry=round(max(op or row['trigger'], row['trigger']), 2),
                            left=W.HOLD-1)
-                k = R.SWING_EDGE['chosen'][row['setup']]['target']
+                k = (chosen or R.SWING_EDGE['chosen'])[row['setup']]['target']
                 row['target'] = round(row['entry']+k*(row['entry']-row['stop']), 2) if k else None
     elif row['state'] == 'IN TRADE' and lo:
         if lo <= row['stop']:
@@ -115,8 +115,11 @@ def live_step(row, q):
     return row
 
 
-def rows_for(t, days, symbols, dhan):
+def rows_for(t, days, symbols, dhan, names=NAMES, chosen=None, more=None):
+    """Every setup of the last sessions with its state. names: setup -> title; more: extra signal tables (growth_swing.py)."""
+    chosen = chosen or R.SWING_EDGE['chosen']
     sig, fail, weak_mkt, high252 = W.signals(t)
+    sig.update(more(t) if more else {})
     x = t['x']
     o, h, l, c = (x[k].to_numpy() for k in ('o', 'h', 'l', 'c'))
     f = {k: v.fillna(False).to_numpy() for k, v in fail.items()}
@@ -124,10 +127,10 @@ def rows_for(t, days, symbols, dhan):
     rs = t['rs'].to_numpy()
     n = len(days)
     out = []
-    for name in NAMES:
+    for name in names:
         on, trig, stop = sig[name]
         a, tg, sp = on.to_numpy(), trig.to_numpy(), stop.to_numpy()
-        k = R.SWING_EDGE['chosen'][name]['target']
+        k = chosen[name]['target']
         before = np.zeros_like(a)
         for s in range(1, 11):
             before[s:] |= a[:-s]
@@ -146,7 +149,7 @@ def rows_for(t, days, symbols, dhan):
                        ('distribution', f['distribution'][i, j]), ('market', bool(weak[i])),
                        ('supply', bool(np.isfinite(hi[i, j]) and trigger < hi[i, j] <= 1.05*trigger))) if flag]
                 sym = symbols[j]
-                row = dict(symbol=sym, id=dhan.get(sym), setup=name, title=NAMES[name], listed=str(days[i]), trigger=round(trigger, 2),
+                row = dict(symbol=sym, id=dhan.get(sym), setup=name, title=names[name], listed=str(days[i]), trigger=round(trigger, 2),
                            stop=round(st, 2), risk_pct=round(100*(trigger-st)/trigger, 2), rs=None if not np.isfinite(rs[i, j]) else int(rs[i, j]),
                            close=round(float(c[n-1, j]), 2), risk_notes=why, target=None)
                 if k and s.get('entry') is None:
@@ -158,7 +161,7 @@ def rows_for(t, days, symbols, dhan):
                     row['entry_day'] = str(days[s['entry_at']])
                 if s.get('at') is not None:
                     row['day'] = str(days[s['at']])
-                if R.SWING_EDGE['chosen'][name]['market'] and weak[i]:
+                if chosen[name]['market'] and weak[i]:
                     row['risk_notes'] = row['risk_notes']+['tested only when the average share was above its 50-day average']
                 out.append(row)
     order = {'IN TRADE': 0, 'WAITING': 1, 'TARGET': 2, 'STOP': 2, 'TIME': 2}
@@ -193,39 +196,40 @@ def with_guide(r):
     return dict(r, guide=g)
 
 
+def live_rows(rows, home, asof, broker, now, live, every, kept, chosen=None):
+    """The open rows with today's prices, read at most once in `every` seconds (kept: dict(at, data) between calls). (rows, were there prices)"""
+    from time import monotonic
+    quotes = {}
+    if live and broker is not None and callable(getattr(broker, 'market_quotes', None)):
+        if monotonic()-kept['at'] > every or not kept['at']:
+            items = {r['id']: dict(segment='NSE_EQ', id=r['id'], kind='stock', symbol=r['symbol']) for r in rows if r['state'] in OPEN_STATES and r.get('id')}
+            kept['at'] = monotonic()
+            try:
+                kept['data'] = broker.market_quotes(list(items.values())[:500], now) if items else {}
+            except Exception:
+                pass                                              # Keep the last prices; the saved states stay valid.
+        quotes = kept['data']
+    behind = now is not None and asof < str(now.date())
+    notices = actions.today(home, asof, now.date()) if behind and asof else {}
+    out = []
+    for r in rows:
+        q = quotes.get(str(r.get('id'))) if r['state'] in OPEN_STATES else None
+        if q:
+            r = live_step(on_scale(r, q, notices.get(r['symbol'])), q, chosen) if behind else dict(r, price=q.get('last_price'))
+        out.append(r)
+    return out, bool(quotes)
+
+
 def snapshot(home, broker=None, now=None, live=False, every=60):
     """The saved list with today's live prices applied (only while the market is open) and a trade guide on every row."""
-    from time import monotonic
     base = dict(tested=R.SWING_EDGE_TEXT, setups=setups_tested())
     try:
         d = json.loads((Path(home)/'swing_edge.json').read_text('utf-8'))
     except (OSError, ValueError):
         return dict(base, status='WAITING FOR THE EVENING BUILD', rows=[],
                     note='The list is built each evening with the other smart money lists.')
-    rows = d.get('rows', [])
-    quotes = {}
-    if live and broker is not None and callable(getattr(broker, 'market_quotes', None)):
-        if monotonic()-_QUOTES['at'] > every or not _QUOTES['at']:
-            seen, items = set(), []
-            for r in rows:
-                if r['state'] in OPEN_STATES and r.get('id') and r['id'] not in seen:
-                    seen.add(r['id'])
-                    items.append(dict(segment='NSE_EQ', id=r['id'], kind='stock', symbol=r['symbol']))
-            _QUOTES['at'] = monotonic()
-            try:
-                _QUOTES['data'] = broker.market_quotes(items[:500], now) if items else {}
-            except Exception:
-                pass                                              # Keep the last prices; the saved states stay valid.
-        quotes = _QUOTES['data']
-    behind = now is not None and d.get('asof', '') < str(now.date())
-    notices = actions.today(home, d.get('asof', ''), now.date()) if behind and d.get('asof') else {}
-    out = []
-    for r in rows:
-        q = quotes.get(str(r.get('id'))) if r['state'] in OPEN_STATES else None
-        if q:
-            r = live_step(on_scale(r, q, notices.get(r['symbol'])), q) if behind else dict(r, price=q.get('last_price'))
-        out.append(with_guide(r))
-    return dict(base, status='OK', splits_checked=actions.load(home).get('checked'), asof=d.get('asof'), built=d.get('built'), live=bool(quotes), rows=out)
+    out, quoted = live_rows(d.get('rows', []), home, d.get('asof', ''), broker, now, live, every, _QUOTES)
+    return dict(base, status='OK', splits_checked=actions.load(home).get('checked'), asof=d.get('asof'), built=d.get('built'), live=quoted, rows=[with_guide(r) for r in out])
 
 
 def build(t, pn, dhan, home, now=None):
