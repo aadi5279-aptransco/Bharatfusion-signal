@@ -89,7 +89,7 @@ exit /b 1
 :built
 echo [6/6] Checking Technical Analysis, option cards, strike reading, the expiry tool and its traps, period levels, the Chart Reader link and drawings, paper trades, sector lists, order flow, fundamental report sources, versions, catalysts, conviction, economy and industry, the combined assessment, the Institutional Research desk, the Phase 11 QA checklist, Scanner and AI Dash board, a few seconds...
 set "PYTHON_DOTENV_DISABLED=1"
-set "CHECKS=insights.tests.test_technical insights.tests.test_strike_oi insights.tests.test_expiry insights.tests.test_job_lock insights.tests.test_orderflow insights.tests.test_sector_flow insights.tests.test_stock_scanner insights.tests.test_ai_dashboard insights.tests.test_phase4_tabs insights.tests.test_stop_running_app insights.tests.test_levels insights.tests.test_expiry_traps insights.tests.test_chart_link insights.tests.test_drawings insights.tests.test_drawing_patterns insights.tests.test_fundamentals insights.tests.test_fundamental_provenance insights.tests.test_fundamental_phase7 insights.tests.test_fundamental_phase8 insights.tests.test_combined insights.tests.test_research_desk insights.tests.test_qa_phase11 insights.tests.test_opening insights.tests.test_stretch insights.tests.test_stretch_swing insights.tests.test_splits insights.tests.test_actions insights.tests.test_job_lock insights.tests.test_positional insights.tests.test_market_news_filter insights.tests.test_chart_verdict insights.tests.test_preopen insights.tests.test_premarket_rebuild insights.tests.test_buildup insights.tests.test_strong insights.tests.test_entry_check insights.tests.test_stops insights.tests.test_fno_movers"
+set "CHECKS=insights.tests.test_index_desk insights.tests.test_technical insights.tests.test_strike_oi insights.tests.test_expiry insights.tests.test_job_lock insights.tests.test_orderflow insights.tests.test_sector_flow insights.tests.test_stock_scanner insights.tests.test_ai_dashboard insights.tests.test_phase4_tabs insights.tests.test_stop_running_app insights.tests.test_levels insights.tests.test_expiry_traps insights.tests.test_chart_link insights.tests.test_drawings insights.tests.test_drawing_patterns insights.tests.test_fundamentals insights.tests.test_fundamental_provenance insights.tests.test_fundamental_phase7 insights.tests.test_fundamental_phase8 insights.tests.test_combined insights.tests.test_research_desk insights.tests.test_qa_phase11 insights.tests.test_opening insights.tests.test_stretch insights.tests.test_stretch_swing insights.tests.test_splits insights.tests.test_actions insights.tests.test_job_lock insights.tests.test_positional insights.tests.test_market_news_filter insights.tests.test_chart_verdict insights.tests.test_preopen insights.tests.test_premarket_rebuild insights.tests.test_buildup insights.tests.test_strong insights.tests.test_entry_check insights.tests.test_stops insights.tests.test_fno_movers"
 .venv\Scripts\python.exe -m unittest -q %CHECKS% >nul 2>&1
 if errorlevel 1 (
  echo The check found a problem. Details:
@@ -99,8 +99,8 @@ if errorlevel 1 (
 )
 set "PYTHON_DOTENV_DISABLED="
 echo Technical Analysis, option cards, strike reading, the expiry tool, paper trades, sector lists, order flow, Scanner and AI Dash board passed their checks.
-echo Index Options now opens with the strike reading: pick an index, type a strike (blank = ATM) and press Analyse strike.
-echo Below it is the Expiry tool: index and Crude Oil tiles, a signal card scored out of 100, option chain, institutional OI, SMC, Big Move Radar, traps and divergence.
+echo Index Options, Other tools: Strike reading ^(pick an index, type a strike, blank = ATM, press Analyse strike^) and
+echo the Expiry tool: index and Crude Oil tiles, a signal card scored out of 100, option chain, institutional OI, SMC, Big Move Radar, traps and divergence.
 echo F^&O Stocks has the same Expiry tool with the futures build-up radar of every F^&O stock. Its snapshots are kept in %USERPROFILE%\.bharatsignal-insights\expiry.
 echo The Expiry tool is watch-only: its back-test on NIFTY options lost after costs, so use the card as a checklist. No order is ever placed.
 echo On expiry day the card checks for traps: fake breaks of last week's, yesterday's and the opening range's high/low, stop hunts at the OI walls,
@@ -187,6 +187,12 @@ echo checked, each share once. Everything that was there before is under "Show a
 echo the average share in the later year, so they are watch-only ^(insights\strong_study.py^).
 echo Entry, stop-loss and targets 1 to 3 are now on every new card ^(the first version of 30 Dec showed two targets, and none on
 echo Intraday^). When NSE is closed, Index Options opens on Crude Oil while MCX is open.
+echo New on 31 Dec 2026, Index Options shows one steady call per index and Crude Oil instead of many changing ones. A call comes only
+echo when ten sweep-and-retest conditions are met in order, and then its entry, SL1, SL2 and targets 1 to 3 never change.
+echo Prices are read every 30 seconds. When Dhan refuses candles the app waits longer and builds them from its own prices.
+echo The older tools of that tab are under "Other tools" at the bottom. The new rule is not proven: on Crude Oil the ten
+echo conditions met 8 times in seven weeks and 1 made money, so watch it or paper trade ^(insights\expiry\sweep.py^).
+echo The AI Chart Reader 0.11.0 has a Trendline analysis button: run AI_Chart_Reader\SETUP_CHART_READER.bat too.
 echo Paper trades are kept in %USERPROFILE%\.bharatsignal-insights\technical\paper_options.json and survive this setup.
 echo.
 echo SETUP COMPLETE.

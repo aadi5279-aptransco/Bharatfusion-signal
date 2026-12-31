@@ -89,6 +89,8 @@ class ExpiryEngine:
         self._thread = None
         self._done = set()
         self._seeded = False
+        from insights.expiry.live import Desk
+        self.desk = Desk(self)                           # the 30-second prices and the steady calls of Index Options
 
     # ------------------------------------------------------------------ resolving
     def resolve(self, name, now, expiry=None):
@@ -188,6 +190,8 @@ class ExpiryEngine:
         notes = []
         raw, why, forming, fetched = DA.frames(broker, item, now)
         t1 = time.monotonic()
+        if any('429' in str(x) for x in why.values()):
+            self.desk.rest()
         f_fut = None
         if fut_item:
             try:
@@ -464,10 +468,10 @@ class ExpiryEngine:
 
     def _alerts(self, out, now):
         ec = getattr(self.service, 'event_center', None)
-        if ec is None:
+        if ec is None or out['kind'] != 'share':         # Index Options alerts only for its steady calls (live.py)
             return
         c = out['card']
-        tab = 'F&O Stocks' if out['kind'] == 'share' else 'Index Options'
+        tab = 'F&O Stocks'
         day = now.date().isoformat()
         try:
             if c.get('signal', '').startswith('BUY') and c.get('actionable'):
@@ -811,11 +815,13 @@ class ExpiryEngine:
         if self._thread and self._thread.is_alive():
             return
         self._stop.clear()
+        self.desk.start()
         self._thread = threading.Thread(target=self._loop, name='ExpiryEngine', daemon=True)
         self._thread.start()
 
     def stop(self):
         self._stop.set()
+        self.desk.stop()
 
     def _loop(self):
         while not self._stop.wait(20):
@@ -834,6 +840,8 @@ class ExpiryEngine:
         nse = DA.market_open(now, self.holidays(), dict(segment='IDX_I'))
         mcx = DA.market_open(now, self.holidays(), dict(kind='commodity'))
         slot = m//5
+        if self.desk.resting():                          # Dhan refuses candles just now: asking on would keep it going
+            return done
         if nse and m >= 9*60+20 and m % 5 >= 2:
             key = (day, 'indices', slot)
             if key not in self._done:

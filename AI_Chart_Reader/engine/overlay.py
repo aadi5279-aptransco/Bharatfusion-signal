@@ -5,7 +5,8 @@ never takes a click and is hidden at the moment of every screenshot.
 
 Shapes: rect (x1, y1, x2, y2, fill), seg (a straight line x1, y1, x2, y2), poly (points), each with its layer, colour,
 dash and an optional label. Layers: levels, zones, trendlines, channels, pitchfork, fibonacci, patterns, harmonics, htf
-(the higher timeframes), oi (the strikes where call and put writers sit). Nothing here is new analysis: it is the reading, drawn.
+(the higher timeframes), oi (the strikes where call and put writers sit), tl (the Trendlines button, engine/trendlines.py: shown alone,
+and only while that button is on). Nothing here is new analysis: it is the reading, drawn.
 """
 from __future__ import annotations
 
@@ -14,7 +15,7 @@ LEVEL_COLOURS = {'previous_week': '#f59e0b', 'previous_day': '#38bdf8', 'current
 LAYER_COLOURS = {'trendlines': '#f59e0b', 'channels': '#22d3ee', 'pitchfork': '#c084fc', 'fibonacci': '#facc15',
                  'patterns': '#e879f9', 'harmonics': '#a3e635', 'htf': '#e5e7eb'}
 ZONE_RGB = {'resistance': (248, 113, 113), 'support': (52, 211, 153), 'inside': (96, 165, 250)}
-LAYERS = ('verdict', 'levels', 'zones', 'trendlines', 'channels', 'pitchfork', 'fibonacci', 'patterns', 'harmonics', 'htf', 'signals', 'oi')
+LAYERS = ('verdict', 'levels', 'zones', 'trendlines', 'channels', 'pitchfork', 'fibonacci', 'patterns', 'harmonics', 'htf', 'signals', 'oi', 'tl')
 SIGNAL_COLOURS = {1: '#22c55e', -1: '#ef4444', 0: '#94a3b8'}
 KEY_FIB = ('0%', '38.2%', '50%', '61.8%', '78.6%', '100%')
 
@@ -154,12 +155,21 @@ def build(reading):
                                color=col, dash=[], label=name + ('' if (e.get('tested') or {}).get('works') else ' (watch-only)')))
     shapes += _oi_shapes(reading)
     shapes += _verdict_shapes(reading)
+    shapes += (reading.get('trendlines') or {}).get('shapes') or []
     counts = {k: 0 for k in LAYERS}
     for s in shapes:
         counts[s['layer']] = counts.get(s['layer'], 0) + 1
     size = reading.get('size') or [0, 0]
     pane = (reading.get('layout') or {}).get('price_pane')
     return dict(size={'w': size[0], 'h': size[1]}, pane=pane, shapes=shapes, counts=counts)
+
+
+def _trend(t):
+    if not t or t.get('status') != 'READ':
+        return None
+    d = t['direction']
+    first = lambda side, name: f"{name} " + ', '.join(_money(z['price']) for z in t[side]) if t[side] else f'No {name.lower()} near the price'
+    return {'word': d['word'], 'strong': d['strong'], 'lines': [first('resistance', 'Resistance'), first('support', 'Support'), t.get('turn') or '', t['tested']]}
 
 
 def payload(reading, summary=None):
@@ -178,4 +188,5 @@ def payload(reading, summary=None):
             'guide': writers + (g.get('summary') or [])[:2] + [w.get('text') for w in (g.get('watch') or [])[:3]],
             'alignment': (mt.get('alignment') or {}).get('text'), 'tested': g.get('tested'),
             'writers': {k: oi.get(k) for k in ('symbol', 'buildup', 'side')} if oi.get('status') == 'READ' else None,
+            'trend': _trend(reading.get('trendlines')),
             'verdict': {k: (reading.get('verdict') or {}).get(k) for k in ('call', 'side', 'entry', 'stop', 'target', 'waiting')}}

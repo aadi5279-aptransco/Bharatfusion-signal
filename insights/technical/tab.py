@@ -77,6 +77,21 @@ class TechnicalTab:
                        underlying_segment=r.get('underlying_segment'))
         return self.paper.open(report_, 'intraday', now)
 
+    def call_paper(self, name, now=None):
+        """Paper-trade one lot of the open steady call of Index Options, with its own stop and targets (insights/expiry/live.py)."""
+        now = (now or datetime.now(IST)).astimezone(IST)
+        desk = self.service.expiry.desk
+        c = next((x for x in desk._today(str(name or '').upper(), now) if x['status'] == 'OPEN'), None)
+        if not c:
+            raise ValueError('There is no open call on this index now.')
+        if c['stage'] or c['half']:
+            raise ValueError('This call has already reached SL1 or a target; wait for the next one.')
+        item = desk._item(c['name'], now)[0]
+        card = dict(style='intraday', side=c['side'], contract=c['contract'], strike=c['strike'], expiry=c['expiry'], security_id=c['security_id'], segment=c['segment'], exchange=c['exchange'],
+                    kind=c['kind'], lot=c['lot'], levels=dict(entry=c['entry'], stop=c['sl1'], targets=c['targets']), underlying=c['name'], underlying_stop=c['underlying']['sl2'], status='Confirmed',
+                    square_off=self._square_off(c['kind'], now))
+        return self.paper.open(dict(built=now.isoformat(), symbol=c['name'], options=[card], underlying_id=str(item['id']), underlying_segment=item['segment']), 'intraday', now)
+
     @staticmethod
     def _square_off(kind, now):
         if kind != 'commodity':

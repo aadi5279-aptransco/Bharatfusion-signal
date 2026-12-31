@@ -5,7 +5,7 @@ import os
 from datetime import timedelta, timezone
 from pathlib import Path
 
-VERSION = '0.10.4'
+VERSION = '0.11.0'
 PHASE = 5
 APP_NAME = 'AI Chart Reader'
 

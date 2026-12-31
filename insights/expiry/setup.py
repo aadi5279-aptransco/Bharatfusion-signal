@@ -318,7 +318,7 @@ def premium_levels(leg, strike, opt, fwd, spot, years, entry_u, stop_u, tgts, lo
         base = bs_price(fwd, strike, years, sigma, opt)
 
         def worth(u, days):
-            left = max(years-days/365, .5/365)
+            left = max(years-days/365, years/2)         # on expiry day a floor of half a day used to make the option dearer than it is
             est = prem+bs_price(fwd+u-spot, strike, left, sigma, opt)-base
             return max(MIN_TICK, round(est/MIN_TICK)*MIN_TICK)
         model = "Black's formula at the strike's IV"

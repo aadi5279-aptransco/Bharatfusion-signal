@@ -170,6 +170,9 @@ echo "Option writers": whether CALL BUILDUP or PUT BUILDUP is heavy, which way i
 echo interest and the plan for the index. On the index's own chart both strikes are drawn ^(layer "OI walls"^). It needs the
 echo BharatSignal app running, is watch-only after its back-test and never makes a STRONG call. Also fixed: the bar on the
 echo chart now shows the STRONG BUY, STRONG SELL or NO TRADE verdict; until now only the popup did.
+echo Version 0.11.0: new button "Trendline analysis" in the popup and "Trendlines" on the chart's bar. It draws the main and short-term
+echo trendlines, channel, wedge or triangle, a best-fit line, three supports and three resistances, and says UP, DOWN or SIDEWAYS with
+echo the reasons. It works on any chart. The direction describes the chart now; as a forecast it was no better than chance.
 echo Version 0.10.4: the setup works with Python 3.11, 3.12, 3.13 and 3.14, checks this PC first, installs the exact tested
 echo packages ^(from the "packages" folder when it is there, without internet^) and names what is missing.
 echo Version 0.10.3: after Reload the old drawings no longer stay on the open chart, where they were read as part of it.

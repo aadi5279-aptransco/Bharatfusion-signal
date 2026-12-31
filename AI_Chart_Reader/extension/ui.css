@@ -52,3 +52,7 @@ ul.guide { margin: 4px 0 6px; padding-left: 16px; }
 ul.guide li { margin: 2px 0; }
 ul.guide li.up { color: #22c55e; }
 ul.guide li.down { color: #f87171; }
+
+button.wide { width:100%; padding:9px 10px; font-weight:600; }
+.trend .sr { margin:8px 0; } .trend .sr th { color:var(--muted); font-weight:500; font-size:12px; } .trend .sr td { vertical-align:top; width:50%; }
+.trend .up { color:#22c55e; } .trend .down { color:#f87171; } .trend details { margin-top:6px; } .trend summary { cursor:pointer; }

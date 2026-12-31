@@ -4,6 +4,7 @@
   iv_hist   the ATM IV at the end of each day: IV rank and percentile (shown only with 20 days or more)
   signals   every BUY CE / BUY PE card issued, with its outcome checked against later snapshots
   alerts    which alerts were sent, so each is sent once
+  calls     the steady calls of the Index Options desk (live.py), as they were given and how they went
   baseline  the previous session's close and OI of each stock future (for the F&O stock radar)
 All in ROOT/expiry/expiry.sqlite; market data only, no credentials.
 """
@@ -31,6 +32,7 @@ class Store:
             CREATE TABLE IF NOT EXISTS iv_hist(u TEXT, day TEXT, iv REAL, PRIMARY KEY(u, day));
             CREATE TABLE IF NOT EXISTS signals(id TEXT PRIMARY KEY, u TEXT, day TEXT, ts INTEGER, card TEXT, outcome TEXT);
             CREATE TABLE IF NOT EXISTS alerts(k TEXT PRIMARY KEY, ts INTEGER);
+            CREATE TABLE IF NOT EXISTS calls(id TEXT PRIMARY KEY, u TEXT, day TEXT, bar TEXT, body TEXT);
             CREATE TABLE IF NOT EXISTS baseline(day TEXT, sid TEXT, close REAL, oi REAL, PRIMARY KEY(day, sid));
             ''')
 
@@ -117,6 +119,16 @@ class Store:
     def signals(self, limit=200):
         return [dict(id=i, underlying=u, day=d, ts=t, card=json.loads(c), outcome=json.loads(o) if o else None)
                 for i, u, d, t, c, o in self._all('SELECT * FROM signals ORDER BY ts DESC LIMIT ?', (limit,))]
+
+    # Steady calls
+    def save_call(self, call):
+        self._run('INSERT OR REPLACE INTO calls VALUES(?,?,?,?,?)', (call['id'], call['name'], call['bar'][:10], call['bar'], json.dumps(call)))
+
+    def calls(self, u, day):
+        return [json.loads(b) for (b,) in self._all('SELECT body FROM calls WHERE u=? AND day=? ORDER BY bar', (u, day))]
+
+    def recent_calls(self, limit=60):
+        return [json.loads(b) for (b,) in self._all('SELECT body FROM calls ORDER BY bar DESC LIMIT ?', (limit,))]
 
     # Alerts
     def once(self, key, ts):

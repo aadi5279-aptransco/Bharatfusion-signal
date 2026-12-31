@@ -4,7 +4,7 @@
 // picture they were read from: a ticking candle is fine, a scroll, a zoom or a new candle (a big change) is not.
 import { changedPct, classify } from './frame_diff.js';
 
-export const LAYERS = ['verdict', 'levels', 'zones', 'trendlines', 'channels', 'pitchfork', 'fibonacci', 'patterns', 'harmonics', 'htf', 'signals', 'oi'];
+export const LAYERS = ['verdict', 'levels', 'zones', 'trendlines', 'channels', 'pitchfork', 'fibonacci', 'patterns', 'harmonics', 'htf', 'signals', 'oi', 'tl'];
 const CALLS = ['STRONG BUY', 'STRONG SELL', 'NO TRADE'];
 const BUILDUPS = ['CALL BUILDUP HEAVY', 'PUT BUILDUP HEAVY', 'BOTH SIDES BUILT', 'BOTH SIDES CUT'];
 const SAFE_COLOUR = /^(#[0-9a-f]{3,8}|rgba?\([\d\s.,]+\)|transparent)$/i;
@@ -54,6 +54,9 @@ export function toPage(payload, region) {
     tested: payload.tested ? String(payload.tested) : null, matched: !!payload.matched,
     // for the bar: the one verdict, and which side option writers build (an index or crude oil chart only)
     verdict: CALLS.includes(payload.verdict?.call) ? { call: payload.verdict.call } : null,
+    // the Trendlines button: the direction and the lines of its tooltip
+    trend: ['UP', 'DOWN', 'SIDEWAYS'].includes(payload.trend?.word) ? { word: payload.trend.word, strong: !!payload.trend.strong,
+      lines: (payload.trend.lines || []).slice(0, 4).map(x => String(x).slice(0, 240)) } : null,
     writers: BUILDUPS.includes(payload.writers?.buildup) ? { buildup: payload.writers.buildup, side: String(payload.writers.side || '').slice(0, 10) } : null,
   };
 }

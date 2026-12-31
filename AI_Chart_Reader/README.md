@@ -226,6 +226,18 @@ one's structure, nearest resistance and support (judged against the same current
 lines and key Fibonacci levels are drawn on this chart: a higher timeframe's line is placed at the fraction of its own
 candle that each of this chart's candles falls in, so a 1-hour line keeps its true slope on a 5-minute chart.
 
+## Trendline analysis (0.11.0)
+
+**Trendline analysis** in the popup, or **Trendlines** on the chart's bar, shows only the trendlines until it is pressed again: the main and
+short-term lines through swing lows and highs at any slope (uptrend, downtrend, falling support, rising resistance, flat), lines broken in the
+last 20 candles that now work from the other side, the channel, wedge or triangle they make, a best-fit line with its band, and up to three
+supports (S1-S3) and resistances (R1-R3), nearest first. The direction, UP, DOWN or SIDEWAYS, is a count of points that the card lists. It reads
+Dhan's candles when the chart is matched to the BharatSignal app, else the candles on the picture, so it works on any chart.
+Rules: `engine/trendlines.py`. Test: `insights/trendline_study.py` in the app: on 84,113 readings of 15-minute charts the direction was right a
+session later 47 to 50% of the time, no better than chance, so it describes the chart and does not forecast.
+
+Also in 0.11.0: a reading that began before you scrolled no longer brings the old drawings back, and the bar stays clickable while a picture is taken.
+
 ## Is Chrome running the new version? (0.10.2)
 
 Chrome goes on running the old extension after an update until Reload is pressed on it. The popup now compares the two

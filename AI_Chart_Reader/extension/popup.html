@@ -8,7 +8,7 @@
 <body class="popup">
 <header>
   <strong>AI Chart Reader</strong>
-  <span class="pill muted">0.10 · call or put buildup</span>
+  <span class="pill muted">0.11 · trendlines</span>
 </header>
 
 <section id="engine" class="row between"><span><span class="dot"></span><span id="engineText">Checking the engine…</span></span>
@@ -17,6 +17,18 @@
 <section id="oldVersion" class="card hidden" role="alert">
   <p id="oldText" class="small"></p>
   <button id="btnReload" class="small-btn primary">Reload the extension</button>
+</section>
+
+<section class="row"><button id="btnTrend" class="wide" aria-pressed="false">Trendline analysis</button></section>
+
+<section class="card trend hidden" id="trendCard" aria-live="polite">
+  <div class="row between"><b id="tlWord" class="verdict-call">—</b><span id="tlTf" class="small muted"></span></div>
+  <p id="tlTurn" class="small"></p>
+  <table class="sr"><thead><tr><th>Support</th><th>Resistance</th></tr></thead><tbody id="tlLevels"></tbody></table>
+  <div class="small"><b>Trendlines</b></div>
+  <ul id="tlLines" class="small guide"></ul>
+  <details class="small"><summary>Why this direction</summary><ul id="tlWhy" class="guide"></ul></details>
+  <p id="tlNote" class="small muted"></p>
 </section>
 
 <section class="card verdict hidden" id="verdictCard" aria-live="polite">

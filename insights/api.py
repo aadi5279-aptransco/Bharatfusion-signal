@@ -790,6 +790,18 @@ def create_app(service=None):
         try:return jsonify(service.movers.board())
         except Exception as exc:return jsonify(error=f'The big-movers list could not be made: {type(exc).__name__}'),503
 
+    @app.get('/api/v1/expiry/live')
+    def expiry_live():
+        # Index Options: 30-second prices and the one steady call per index (insights/expiry/live.py). Research only; nothing is ordered.
+        return jsonify(service.expiry.desk.board((request.args.get('name') or '').upper() or None))
+
+    @app.post('/api/v1/technical/paper/call')
+    def technical_paper_call():
+        body=request.get_json(silent=True) or {}
+        try:return jsonify(service.technical.call_paper(body.get('name')))
+        except ValueError as exc:return jsonify(error=str(exc)),400
+        except Exception:return jsonify(error='The paper trade could not be opened just now'),503
+
     @app.get('/api/v1/expiry/entry-check')
     def expiry_entry_check():
         # The seven checks before an option entry, call and put side of every index. Research only; nothing is ordered.

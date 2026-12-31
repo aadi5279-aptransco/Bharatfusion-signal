@@ -782,6 +782,39 @@ class DrawingsOnTheChartTests(unittest.TestCase):
             b.message(pop, {'type': 'popup:stop', 'tabId': b.tab})
             pop.close()
 
+    def test_trendlines_button(self):
+        """The button in the popup shows direction, support and resistance, and draws only the trendlines on the chart."""
+        b = self.b
+        b.open(self.URL)
+        pop, before = b.popup(), len(b.frames())
+        try:
+            pop.click('#btnToggle')
+            frame = b.wait_frames(before + 1)[0]
+            self.assertTrue(b.app.state.worker.wait_idle(60))
+            r = b.store.latest_reading(frame['chart_key'])
+            t = r['trendlines']
+            self.assertEqual(t['status'], 'READ')
+            self.assertGreater(self.wait_drawn(frame['id'], 20), 300)
+            usual = b.page.screenshot()
+            self.assertFalse(pop.is_visible('#trendCard'))
+            pop.click('#btnTrend')
+            pop.wait_for_function("() => /UP|DOWN|SIDEWAYS/.test(document.getElementById('tlWord').textContent)", timeout=20000)
+            self.assertIn(t['direction']['word'], pop.inner_text('#tlWord'))
+            text = pop.inner_text('#trendCard')
+            for side, mark in (('support', 'S1'), ('resistance', 'R1')):
+                if t[side]:
+                    self.assertIn(mark, text)
+            self.assertIn('lost after costs', text)
+            self.assertIn('Close', pop.inner_text('#btnTrend'))
+            self.assertGreater(self.wait_drawn(frame['id'], 20), 200, 'no trendlines on the chart')
+            self.assertNotEqual(b.page.screenshot(), usual, 'the button did not change what is drawn')
+            pop.click('#btnTrend')
+            pop.wait_for_function("() => document.getElementById('trendCard').classList.contains('hidden')", timeout=10000)
+            self.assertFalse(b.sw.evaluate("async () => (await chrome.storage.local.get('trendMode')).trendMode"))
+        finally:
+            b.message(pop, {'type': 'popup:stop', 'tabId': b.tab})
+            pop.close()
+
     def test_drawings_on_the_chart(self):
         b = self.b
         b.open(self.URL)

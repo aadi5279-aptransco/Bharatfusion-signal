@@ -383,6 +383,7 @@
       .bar{position:fixed;display:none;pointer-events:auto;font:600 10px/18px "Segoe UI",system-ui,sans-serif;background:rgba(11,15,20,.9);border:1px solid #1f2a37;border-radius:6px;padding:1px 2px;white-space:nowrap;color:#d7dee8}
       .bar button{font:inherit;color:#d7dee8;background:transparent;border:0;border-radius:4px;padding:0 5px;cursor:pointer}
       .bar button:hover{background:#1f2a37}.bar button.off{color:#64748b;text-decoration:line-through}
+      .bar .trend{background:#1e3a5f;color:#dbeafe;margin:0 3px}.bar .trend.up{background:#15803d;color:#fff}.bar .trend.down{background:#b91c1c;color:#fff}.bar .trend.sideways{background:#475569;color:#fff}
       .bar .state{color:#fcd34d;padding:0 5px}
       .bar .verdict{font-weight:700;padding:0 7px;border-radius:3px;margin-right:4px}
       .bar .verdict.buy{background:#15803d;color:#fff}.bar .verdict.sell{background:#b91c1c;color:#fff}.bar .verdict.none{background:#334155;color:#e2e8f0}`;
@@ -420,10 +421,13 @@
     fibonacci: 'Fib', patterns: 'Patterns', harmonics: 'Harmonics', htf: 'Higher TF', signals: 'Traps', oi: 'OI walls' };
   let drawingsOn = true, drawingsShown = true, overlayData = null, stale = false, staleWhy = '';
   const hiddenLayers = new Set();
+  let trendMode = false;                                        // the Trendlines button: only its lines are drawn while it is on
   chrome.storage.local.get('overlayLayers').then(({ overlayLayers = [] }) => {
     for (const k of overlayLayers) hiddenLayers.add(k);
     paintDrawings();
   }).catch(() => {});
+  chrome.storage.local.get('trendMode').then(x => { trendMode = !!x.trendMode; paintDrawings(); }).catch(() => {});
+  chrome.storage.onChanged.addListener((c, area) => { if (area === 'local' && c.trendMode && !retired) { trendMode = !!c.trendMode.newValue; if (trendMode) drawingsShown = true; paintDrawings(); } });
   const saveLayers = () => chrome.storage.local.set({ overlayLayers: [...hiddenLayers] }).catch(() => {});
 
   function applyOverlay(o) {
@@ -434,8 +438,13 @@
     paintDrawings();
   }
 
+  let taken = [];                                               // label places of this painting, so trendline labels do not cover each other
   function label(g, text, x, y, colour) {
     const w = g.measureText(text).width + 6;
+    if (trendMode) {
+      for (let k = 0; k < 8 && taken.some(q => Math.abs(q.y - y) < 14 && q.x < x + w && x < q.x + q.w); k++) y += 14;
+      taken.push({ x, y, w });
+    }
     g.fillStyle = 'rgba(11,15,20,.78)'; g.fillRect(x, y - 7, w, 14);
     g.fillStyle = colour; g.fillText(text, x + 3, y);
   }
@@ -455,8 +464,9 @@
     g.setTransform(dpr, 0, 0, dpr, 0, 0);
     g.clearRect(0, 0, r.w, r.h);
     g.font = '10px "Segoe UI", system-ui, sans-serif'; g.textBaseline = 'middle';
+    taken = [];
     for (const s of o.shapes) {
-      if (hiddenLayers.has(s.layer)) continue;
+      if (trendMode ? s.layer !== 'tl' : s.layer === 'tl' || hiddenLayers.has(s.layer)) continue;
       g.strokeStyle = s.color; g.lineWidth = s.layer === 'htf' ? 2 : 1.4; g.setLineDash(s.dash || []);
       if (s.type === 'rect') {
         g.fillStyle = s.fill; g.fillRect(s.x, s.y, s.w, s.h); g.strokeRect(s.x, s.y, s.w, s.h);
@@ -505,7 +515,16 @@
       w.className = 'state'; w.textContent = `${o.writers.buildup} · ${o.writers.side.toLowerCase()} (watch-only)`;
       bar.append(w);
     }
-    for (const [id, name] of Object.entries(LAYER_NAMES)) {
+    if (o?.trend) {
+      const arrow = { UP: '▲', DOWN: '▼', SIDEWAYS: '◆' }[o.trend.word];
+      const t = button(trendMode ? `Trendlines: ${arrow} ${o.trend.word}${o.trend.strong ? ' (strong)' : ''} ✕` : 'Trendlines',
+        trendMode ? [`Direction ${o.trend.word}`, ...o.trend.lines, 'Press to go back to the other drawings.'].filter(Boolean).join('\n')
+          : 'Every trendline, support, resistance and the direction', false,
+        () => { trendMode = !trendMode; chrome.storage.local.set({ trendMode }).catch(() => {}); paintDrawings(); });
+      t.className = `trend ${trendMode ? o.trend.word.toLowerCase() : ''}`;
+      bar.append(t);
+    }
+    for (const [id, name] of trendMode && o?.trend ? [] : Object.entries(LAYER_NAMES)) {
       const n = (o?.counts || {})[id] || 0;
       if (!n) continue;
       bar.append(button(`${name} ${n}`, `${hiddenLayers.has(id) ? 'Show' : 'Hide'} ${name}`, hiddenLayers.has(id), () => {
@@ -528,7 +547,10 @@
   let downAt = null;
   const ours = e => !!overlayHost && typeof e.composedPath === 'function' && e.composedPath().includes(overlayHost);
   const insideChart = (x, y) => !!lastRegion && x >= lastRegion.x && y >= lastRegion.y && x <= lastRegion.x + lastRegion.w && y <= lastRegion.y + lastRegion.h;
+  // Every move is counted: a reading that began before the last move belongs to the old view and is not drawn.
+  let moves = 0, movesRead = 0;
   function moved(why) {
+    moves++;
     if (!overlayData || stale) return;
     stale = true; staleWhy = why;
     paintDrawings();
@@ -542,7 +564,12 @@
   }, { passive: true, capture: true });
   addEventListener('keydown', e => { if (/^(Arrow|Page|Home|End)|^[+\-=]$/.test(e.key) && !ours(e)) moved('the chart may have moved'); }, { passive: true, capture: true });
   addEventListener('scroll', () => moved('the page scrolled'), { passive: true, capture: true });
-  const setOverlayVisible = on => { if (overlayHost) overlayHost.style.visibility = on ? 'visible' : 'hidden'; };
+  // Hidden for the picture. The toolbar above the chart is outside the picture and stays, so a click on it is never lost.
+  const setOverlayVisible = on => {
+    if (!overlayHost) return;
+    if (bar) bar.style.visibility = on || (lastRegion && lastRegion.y >= 26) ? 'visible' : 'hidden';
+    overlayHost.style.visibility = on ? 'visible' : 'hidden';
+  };
   // Wait until the hidden drawings have really left the screen: two painted frames. A busy PC can take longer than a
   // fixed 120 ms (the old race), and a picture taken too early carried the drawings, which then never matched the clean
   // screen again (seen in the Phase 11 full test run). The cap is only for a tab that stops painting.
@@ -590,6 +617,7 @@
     if (busy) return { ok: false, busy: true };
     busy = true;
     try {
+      movesRead = moves;
       const scan = await scanPage();
       lastRegion = scan.region;
       const capturing = scan.visibility === 'visible' && !!scan.region;
@@ -599,7 +627,7 @@
       finally { setOverlayVisible(true); }
       if (res && res.monitoring === false && reason !== 'manual') setMonitoring(false);
       lastState = res?.state || null;
-      if (res && 'overlay' in res) applyOverlay(res.overlay);
+      if (res && 'overlay' in res) applyOverlay(res.overlay && !res.overlay.off && moves !== movesRead ? { stale: true, why: 'the chart was moved' } : res.overlay);
       tagText = res?.state === 'capturing' ? `AI Chart Reader · watching${scan.chart?.library ? ` · ${scan.chart.library}` : ''}`
         : `AI Chart Reader · ${res?.state || 'idle'}`;
       drawOverlay();
@@ -688,7 +716,7 @@
         setMonitoring(msg.on, msg.captureSec, msg.showOutline); lastSig = monitoring ? quickSignature() : '';
         if (!monitoring) { overlayData = null; stale = false; paintDrawings(); }
         sendResponse({ ok: true }); return false;
-      case 'cr:overlay': applyOverlay(msg.overlay); sendResponse({ ok: true }); return false;
+      case 'cr:overlay': if (moves === movesRead) applyOverlay(msg.overlay); sendResponse({ ok: true }); return false;
       case 'cr:tick-now': return reply(tick(msg.reason || 'manual'));
       case 'cr:highlight': return reply(flash());
       case 'cr:select-region':

@@ -53,7 +53,7 @@
 
 <section class="page">
   <div class="cover"><div class="band" style="margin-bottom:14px">
-    <div class="kicker">Install guide · Windows 10 / 11 · version 0.10.4</div>
+    <div class="kicker">Install guide · Windows 10 / 11 · version 0.11.0</div>
     <h1>AI Chart Reader</h1>
     <p>From the ZIP file to the first chart, in about ten minutes. It needs no broker API and no password.</p>
   </div></div>
@@ -65,7 +65,7 @@
     <tr><td><b>Python 3.11</b><br><span class="small muted">3.12, 3.13 and 3.14 also work</span></td><td>If it is missing, the setup offers to install it: press <b>Y</b>. By hand, in a Command Prompt:
       <pre>winget install -e --id Python.Python.3.11</pre>
       <b>Python 3.15 does not work yet</b>, because the picture reader has no files for it. It can stay installed: the setup looks for 3.11 to 3.14 beside it.</td></tr>
-    <tr><td><b>The complete ZIP</b><br><span class="small muted">AI_Chart_Reader_0.10.4.zip, 230 MB</span></td><td>It holds the program, the extension, the guides and all 32 Python packages, so the setup needs no internet once Python is there.</td></tr>
+    <tr><td><b>The complete ZIP</b><br><span class="small muted">AI_Chart_Reader_0.11.0.zip, 230 MB</span></td><td>It holds the program, the extension, the guides and all 32 Python packages, so the setup needs no internet once Python is there.</td></tr>
   </table>
 
   <h2 style="margin-top:16px">2 · Get the files</h2>
@@ -73,7 +73,7 @@
     <div class="card"><h4>Way A · The complete ZIP (best)</h4>
       <ol class="small">
         <li>On the PC where the Chart Reader already works, double-click <code>MAKE_PACKAGE.bat</code> in the <code>AI_Chart_Reader</code> folder.</li>
-        <li>Copy <code>out\AI_Chart_Reader_0.10.4.zip</code> to the new PC with a USB drive or a cloud folder.</li>
+        <li>Copy <code>out\AI_Chart_Reader_0.11.0.zip</code> to the new PC with a USB drive or a cloud folder.</li>
       </ol></div>
     <div class="card"><h4>Way B · From GitHub (needs internet)</h4>
       <p class="small">GitHub's first page shows an older branch <b>without</b> the Chart Reader. Use this link, which gives the right one:</p>
@@ -121,7 +121,7 @@ SETUP COMPLETE.</div></li>
 
   <h2 style="margin-top:14px">5 · First chart</h2>
   <ol class="steps">
-    <li><b class="t">Click the AI Chart Reader icon</b>It says <b>Engine on (version 0.10.4)</b>. If it says <b>Engine off</b>, press <b>Engine On</b>.</li>
+    <li><b class="t">Click the AI Chart Reader icon</b>It says <b>Engine on (version 0.11.0)</b>. If it says <b>Engine off</b>, press <b>Engine On</b>.</li>
     <li><b class="t">Open a chart at your broker and press <b>Start monitoring</b></b>After a few seconds the price in the popup equals the price on the chart. Keep the chart tab in front; hidden tabs pause.</li>
   </ol>
 </section>
@@ -130,7 +130,7 @@ SETUP COMPLETE.</div></li>
   <h2>6 · When something is not right</h2>
   <table>
     <tr><th style="width:40%">You see</th><th>Do this</th></tr>
-    <tr><td><code>No module named 'uvicorn'</code></td><td>The packages were not installed. Older versions did this on PCs with Python 3.13 or newer. Use version 0.10.4 or later and run <code>SETUP_CHART_READER.bat</code> again.</td></tr>
+    <tr><td><code>No module named 'uvicorn'</code></td><td>The packages were not installed. Older versions did this on PCs with Python 3.13 or newer. Use version 0.11.0 or later and run <code>SETUP_CHART_READER.bat</code> again.</td></tr>
     <tr><td><code>The setup is not finished on this PC</code></td><td>The same: run <code>SETUP_CHART_READER.bat</code> and wait for <code>SETUP COMPLETE.</code></td></tr>
     <tr><td><code>Python 3.11, 3.12, 3.13 or 3.14 (64-bit) was not found</code></td><td>Press <b>Y</b> to install Python 3.11, or run the <code>winget</code> command from section 1. Then run the setup again.</td></tr>
     <tr><td><code>This folder is not complete</code></td><td>The setup was opened inside the ZIP, or files are missing. Extract the whole ZIP, then run the setup from the extracted folder.</td></tr>

@@ -19,7 +19,7 @@ import re
 from bisect import bisect_right
 from datetime import datetime
 
-from . import config, signals as SG, standalone, verdict as VD
+from . import config, signals as SG, standalone, trendlines as TL, verdict as VD
 from .coords import ChartMap, Map, app_symbol, app_timeframe, match
 
 FINISHED = ('previous_week', 'previous_day', 'previous_month', 'previous_quarter')
@@ -389,6 +389,7 @@ def _link_reading(reading, parsed, link, *, opening=None):
         reading['company'] = None if (parsed.get('instrument') or {}).get('kind') != 'equity' else \
             {'status': 'DATA INSUFFICIENT', 'reason': state['reason'] + ' The company view needs the BharatSignal app.'}
         reading['verdict'] = VD.decide(reading, None, tf_label, parsed.get('instrument'), why_no_app=state['reason'])
+        reading['trendlines'] = trend_view(reading, tf_label)
         return reading
 
     candles = reading.get('candles') or {}
@@ -433,7 +434,32 @@ def _link_reading(reading, parsed, link, *, opening=None):
     reading['mtf'] = _mtf(link, sym, tf, cmap, pane, matched)
     reading['company'] = _company(link, sym, parsed.get('instrument'))
     reading['verdict'] = _verdict(link, sym, reading, tf_label, parsed.get('instrument'))
+    reading['trendlines'] = trend_view(reading, tf_label, app_rows, cmap, bool(got and got.get('last_forming')), tf)
     return reading
+
+
+def trend_view(reading, tf_label, app_rows=None, cmap=None, forming=False, tf=None):
+    """The Trendlines button (engine/trendlines.py): on Dhan's candles when the picture was matched to them, else on the picture's own."""
+    pane = (reading.get('layout') or {}).get('price_pane')
+    if not pane:
+        return {'status': 'DATA INSUFFICIENT', 'reason': 'No price area on this picture.', 'shapes': []}
+    trends = ((reading.get('mtf') or {}).get('alignment') or {}).get('trends') or {}
+    higher = {k: v for k, v in trends.items() if k != tf}
+    if app_rows:
+        placer = Placer(cmap, app_rows, None)
+        if placer.ok:
+            got = TL.analyse(app_rows[:-1] if forming else app_rows, higher, tf_label, "Dhan candles from the BharatSignal app")
+            got['shapes'] = TL.place(got, lambda k: placer.a + placer.pitch * k, placer.pitch, cmap.y, pane)
+            return got
+    candles, scale = reading.get('candles') or {}, (reading.get('price_scale') or {}).get('map')
+    items = [c for c in candles.get('items') or [] if isinstance(c.get('x'), (int, float))]
+    if not scale or len(items) < 2:
+        return {'status': 'DATA INSUFFICIENT', 'reason': 'No price scale or candles on this picture.', 'shapes': []}
+    done = items[:-1] if 'forming' in str(items[-1].get('note') or '') else items
+    pitch = candles.get('pitch_px') or (items[-1]['x'] - items[0]['x']) / max(1, len(items) - 1)
+    got = TL.analyse(done, higher, tf_label, 'candles read off the picture (no older candles than the ones on screen)')
+    got['shapes'] = TL.place(got, lambda k: done[max(0, min(len(done) - 1, k))]['x'], pitch, Map.from_dict(scale).y, pane)
+    return got
 
 
 def _verdict(link, sym, reading, tf_label, instrument):

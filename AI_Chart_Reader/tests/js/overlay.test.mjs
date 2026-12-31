@@ -61,3 +61,11 @@ test('the verdict and the option writers reach the bar, and only known words do'
   assert.equal(toPage({ ...payload, verdict: { call: 'BUY NOW' }, writers: { buildup: 'x' } }, r).verdict, null);
   assert.equal(toPage(payload, r).writers, null);
 });
+
+test('the Trendlines button gets its direction and its own layer', () => {
+  const payload = { frame_id: 1, size: { w: 100, h: 50 }, trend: { word: 'UP', strong: true, lines: ['Support 10', 'x'.repeat(400)] },
+    shapes: [{ layer: 'tl', type: 'seg', x1: 0, y1: 0, x2: 100, y2: 50, color: '#22c55e', label: 'Main uptrend line 10' }] };
+  const o = toPage(payload, { x: 0, y: 0, w: 200, h: 100 });
+  assert.deepEqual([o.counts.tl, o.trend.word, o.trend.strong, o.trend.lines[1].length], [1, 'UP', true, 240]);
+  assert.equal(toPage({ ...payload, trend: { word: '<b>BUY</b>' } }, { x: 0, y: 0, w: 200, h: 100 }).trend, null);
+});

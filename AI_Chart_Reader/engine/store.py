@@ -295,6 +295,7 @@ class Store:
                 'guide': Store._guide_short(reading.get('drawings')),
                 'company': reading.get('company'),
                 'options': reading.get('options'),
+                'trend': Store._trend_short(reading.get('trendlines')),
                 'verdict': reading.get('verdict') or ({'call': 'NO TRADE', 'why': [reading.get('reason') or 'The picture could not be read.']}
                                                       if reading.get('status') == 'DATA INSUFFICIENT' else None),
                 'signals': {'status': (reading.get('signals') or {}).get('status'), 'context': (reading.get('signals') or {}).get('context'),
@@ -306,6 +307,16 @@ class Store:
                         'text': ((reading.get('mtf') or {}).get('alignment') or {}).get('text'),
                         'agree': ((reading.get('mtf') or {}).get('alignment') or {}).get('agree')}
                 if reading.get('mtf') else None}
+
+    @staticmethod
+    def _trend_short(t):
+        """The Trendlines card of the popup: direction, support, resistance and what each line does."""
+        if not t:
+            return None
+        if t.get('status') != 'READ':
+            return {'status': t.get('status'), 'reason': t.get('reason')}
+        texts = [x['text'] for x in t['lines']] + ([t['shape']['text']] if t.get('shape') else []) + [t['regression']['text']]
+        return {'status': 'READ', 'lines': texts, **{k: t.get(k) for k in ('tf', 'source', 'candles', 'price', 'direction', 'turn', 'support', 'resistance', 'tested')}}
 
     @staticmethod
     def _guide_short(drawings):

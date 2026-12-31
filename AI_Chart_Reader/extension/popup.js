@@ -6,6 +6,7 @@ let tabId = null;
 let monitoring = false;
 let serverUrl = 'http://127.0.0.1:8777';
 let engineOn = false;
+let trendMode = false;
 
 const CHANGE_TEXT = { first: 'first look', none: 'no change', minor: 'small change', major: 'big change' };
 const STATE_TEXT = {
@@ -286,7 +287,38 @@ function renderOptions(r, engineOk) {
   $('oiNote').textContent = [`Expiry ${o.expiry || '—'}, read ${at}${o.live ? '' : ' (market closed)'}${o.stale ? ', being read again' : ''}.`, o.tested].filter(Boolean).join(' ');
 }
 
+// The Trendlines button (engine/trendlines.py): direction, support, resistance and every line. Text only, built with textContent.
+function renderTrend(r, engineOk, sent) {
+  const btn = $('btnTrend');
+  btn.textContent = trendMode ? 'Close trendline analysis' : 'Trendline analysis';
+  btn.className = `wide ${trendMode ? '' : 'primary'}`;
+  btn.setAttribute('aria-pressed', String(trendMode));
+  $('trendCard').classList.toggle('hidden', !trendMode);
+  if (!trendMode) return;
+  const t = r && r.trend, li = (text, cls) => { const x = document.createElement('li'); if (cls) x.className = cls; x.textContent = text; return x; };
+  const card = $('trendCard'), read = engineOk && t?.status === 'READ';
+  const word = read ? t.direction.word : '';
+  card.className = `card trend verdict ${word === 'UP' ? 'buy' : word === 'DOWN' ? 'sell' : 'none'}`;
+  for (const id of ['tlLevels', 'tlLines', 'tlWhy']) $(id).replaceChildren();
+  if (!read) {
+    $('tlWord').textContent = engineOk ? 'Reading the chart…' : 'Engine off';
+    $('tlTf').textContent = $('tlNote').textContent = '';
+    $('tlTurn').textContent = !engineOk ? 'Press Engine On first.' : t?.reason || (sent ? 'The newest picture is being read: this takes a few seconds.' : 'Keep the chart open on the page. The analysis starts by itself.');
+    return;
+  }
+  $('tlWord').textContent = `${{ UP: '▲ UP', DOWN: '▼ DOWN', SIDEWAYS: '◆ SIDEWAYS' }[word]}${t.direction.strong ? ' · strong' : ''}`;
+  $('tlTf').textContent = `${t.tf || ''} · price ${fmt(t.price)}`;
+  $('tlTurn').textContent = t.turn || '';
+  const cell = (z, k, mark) => { const td = document.createElement('td'); if (z) { const b = document.createElement('b'); b.textContent = `${mark}${k + 1} ${fmt(z.price)}`; b.className = mark === 'S' ? 'up' : 'down';
+    const s = document.createElement('div'); s.className = 'small muted'; s.textContent = `${z.strength} · ${z.why}`; td.append(b, s); } else if (!k) td.textContent = 'none near the price'; return td; };
+  for (let k = 0; k < Math.max(1, t.support.length, t.resistance.length); k++) { const tr = document.createElement('tr'); tr.append(cell(t.support[k], k, 'S'), cell(t.resistance[k], k, 'R')); $('tlLevels').append(tr); }
+  for (const x of t.lines) $('tlLines').append(li(x));
+  for (const v of t.direction.votes) $('tlWhy').append(li(`${v.points > 0 ? '+' : v.points < 0 ? '−' : ''}${Math.abs(v.points)}  ${v.text}`, v.points > 0 ? 'up' : v.points < 0 ? 'down' : ''));
+  $('tlNote').textContent = `${t.tested} Read from ${t.candles} ${t.source}.`;
+}
+
 function renderReading(r, engineOk, sent) {
+  renderTrend(r, engineOk, sent);
   renderVerdict(r, engineOk);
   renderOptions(r, engineOk);
   renderGuide(r, engineOk);
@@ -343,6 +375,11 @@ async function main() {
   $('btnReload').addEventListener('click', () => chrome.runtime.reload());
   $('btnHighlight').addEventListener('click', () => act(() => send('popup:to-content', { action: 'cr:highlight' })));
   $('btnClear').addEventListener('click', () => act(() => send('popup:to-content', { action: 'cr:clear-region' })));
+  $('btnTrend').addEventListener('click', () => act(async () => {
+    trendMode = !trendMode;
+    await chrome.storage.local.set({ trendMode });              // the page's own copy listens to this and draws only the trendlines
+    return trendMode && engineOn ? send('popup:capture') : { ok: true };
+  }));
   $('btnRead').addEventListener('click', () => act(() => send('popup:read-page')));
   $('btnSelect').addEventListener('click', async () => {
     const r = await send('popup:to-content', { action: 'cr:select-region' });
@@ -351,6 +388,7 @@ async function main() {
   });
   $('openEngine').addEventListener('click', e => { e.preventDefault(); chrome.tabs.create({ url: `${serverUrl}/` }); });
   $('openOptions').addEventListener('click', e => { e.preventDefault(); chrome.runtime.openOptionsPage(); });
+  trendMode = !!(await chrome.storage.local.get('trendMode')).trendMode;
   await render();
   setInterval(render, 2000);
 }
