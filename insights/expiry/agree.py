@@ -4,7 +4,7 @@ time (the user, 1 January 2027: "no false signals, only after pure analysis").
 The tools, each for the side of the expiry tool's own setup:
   Expiry tool     an entry trigger on the price, and nothing of its checks against it (the market must be open, no expiry day)
   Strike reading  the change in OI and the price at the money say the same side now and ten minutes ago as well (three five-minute candles)
-  Smart money     the call and put buildup is on the side
+  Smart money     the call and put buildup is on the side, and it is a clear one (at least 2% of the open interest near the money, as in all 128 tested trades)
   Seven checks    none against it, three or more for it
 On past NIFTY options (agree_study.py, out at SL1 with everything) these trades made +1.1% of the premium each to November 2025 (128 trades, profit factor 1.12)
 and +2.6% in the year after (81 trades, 1.27), the only option rule of this app that was above zero in both. Between 09:45 and 10:45: +4.6% (47) and +9.5% (27).
@@ -21,6 +21,7 @@ TESTED = dict(
     OTHER='This rule could be tested on NIFTY only, where it made money in both periods (74 trades at these times). On this index it is not tested.',
     CRUDEOIL='Not tested on Crude Oil: Dhan keeps no prices of expired crude options. On NIFTY the same rule made money in both periods (74 trades at the movement times). Paper trade it first.')
 CLOSED = 'The market is closed'
+FAINT = 'NO CLEAR BUILDUP'
 
 
 def tested(name):
@@ -48,7 +49,8 @@ def view(r, sides=None, now=None, closes=None):
     else:
         rows.append(_row(TOOLS[1], None, None, 'Not read for this index yet'))
     lean = {'BULLISH': 'CE', 'BEARISH': 'PE'}.get(built.get('side')) if built.get('available') else None
-    rows.append(_row(TOOLS[2], True if lean == side else False if lean == other else None, lean, built.get('buildup') or built.get('reason') or 'No clear buildup'))
+    faint = built.get('buildup') == FAINT
+    rows.append(_row(TOOLS[2], True if lean == side and not faint else False if lean == other else None, None if faint else lean, built.get('buildup') or built.get('reason') or 'No clear buildup'))
     c = (check.get('sides') or {}).get(side) or {}
     yes = [x['name'] for x in c.get('checks') or [] if x['state'] == EC.YES]
     against = [x['name'] for x in c.get('checks') or [] if x['state'] == EC.NO]

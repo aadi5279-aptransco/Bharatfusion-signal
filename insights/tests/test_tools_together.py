@@ -45,6 +45,13 @@ class Together(unittest.TestCase):
             self.assertFalse(v['confirmed'], v)
             self.assertEqual(v['status'], 'DO NOT ENTER')
 
+    def test_a_faint_change_in_open_interest_is_no_agreement(self):
+        v = AG.view(analysis(buildup=dict(buildup='NO CLEAR BUILDUP')), ['CE']*3, AT)              # seen live on Crude Oil, 1 January 2027, seven minutes after the open
+        self.assertEqual((v['tools'][2]['state'], v['tools'][2]['side'], v['confirmed']), ('WAIT', None, False))
+        from insights.expiry import entry_check as EC
+        got = lambda side, word: EC.chain(dict(available=True, side=side, buildup=word), 1)['state']
+        self.assertEqual([got('BULLISH', 'PUT BUILDUP HEAVY'), got('BULLISH', 'NO CLEAR BUILDUP'), got('BEARISH', 'NO CLEAR BUILDUP')], [EC.YES, EC.WAIT, EC.NO])
+
     def test_closed_market_and_expiry_day_never_confirm(self):
         self.assertEqual(AG.view(analysis(market='CLOSED'), ['CE']*3, AT)['status'], 'MARKET CLOSED')
         v = AG.view(analysis(expiries=['2026-12-17', '2026-12-22']), ['CE']*3, AT)
@@ -194,6 +201,12 @@ class Calls(unittest.TestCase):
         row = next(r for r in self.e.desk.board('NIFTY', self.now)['rows'] if r['name'] == 'NIFTY')
         self.assertEqual((row['word'], row['call']['source'], row['together']['status'], row['timing']['word']), ('CE', 'tools', 'CONFIRMED', 'SIGNAL TIME'))
         self.assertEqual(len(row['profile']), 13)
+
+    def test_just_after_the_open_the_plan_does_not_say_closed(self):
+        self.e.nearest['NIFTY'] = analysis(market='CLOSED')
+        self.e.agreed['NIFTY'] = dict(AG.view(self.e.nearest['NIFTY'], ['CE']*3, self.now), asked=True)
+        plan = next(r for r in self.e.desk.board('NIFTY', self.now)['rows'] if r['name'] == 'NIFTY')['together']
+        self.assertEqual((plan['status'], plan['confirmed']), ('FIRST READ', False))
 
 
 if __name__ == '__main__':

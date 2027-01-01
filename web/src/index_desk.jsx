@@ -46,7 +46,7 @@ function Setup({opt,x}){
   </article>;
 }
 
-const STATUS={CONFIRMED:'up','WAIT FOR THE TIME':'warn','DO NOT ENTER':'down','EXPIRY DAY':'down','MARKET CLOSED':'flat'},SAY={CONFIRMED:'CONFIRMED','WAIT FOR THE TIME':'WAIT FOR THE TIME','DO NOT ENTER':'NO ENTRY NOW','EXPIRY DAY':'NO TRADE TODAY','MARKET CLOSED':'MARKET CLOSED'};
+const STATUS={CONFIRMED:'up','WAIT FOR THE TIME':'warn','DO NOT ENTER':'down','EXPIRY DAY':'down','MARKET CLOSED':'flat','FIRST READ':'flat'},SAY={'FIRST READ':'FIRST READING SOON',CONFIRMED:'CONFIRMED','WAIT FOR THE TIME':'WAIT FOR THE TIME','DO NOT ENTER':'NO ENTRY NOW','EXPIRY DAY':'NO TRADE TODAY','MARKET CLOSED':'MARKET CLOSED'};
 const TOOL={YES:['up','✓','agrees'],NO:['down','✗','against'],WAIT:['flat','•','not yet']};
 
 // Every tool on the chosen index in one place. The prices are always shown; only CONFIRMED is a signal.

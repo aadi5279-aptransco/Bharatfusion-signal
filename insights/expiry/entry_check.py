@@ -65,7 +65,7 @@ def chain(built, side):
         text += f"; last hour: calls {_lakh(h.get('ce_added'))}, puts {_lakh(h.get('pe_added'))}"
     want, against = ('BULLISH', 'BEARISH') if side > 0 else ('BEARISH', 'BULLISH')
     now = built.get('side')
-    return _row(NAMES[1], YES if now == want else NO if now == against else WAIT, f"{built.get('buildup', '').capitalize() or 'No clear buildup'} · {text}")
+    return _row(NAMES[1], WAIT if now == want and built.get('buildup') == 'NO CLEAR BUILDUP' else YES if now == want else NO if now == against else WAIT, f"{built.get('buildup', '').capitalize() or 'No clear buildup'} · {text}")
 
 
 def participants(flow, side):

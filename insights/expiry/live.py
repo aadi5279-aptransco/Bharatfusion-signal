@@ -554,6 +554,12 @@ class Desk:
                            'Buy only up to the "not above" price. If you are in, hold.')
         return out
 
+    def _together(self, name, now, live):
+        v = self.engine.agreement(name, now)
+        if live and v and v.get('status') == 'MARKET CLOSED':      # just opened: the levels are still those of the last session
+            v = dict(v, status='FIRST READ', why='The market has just opened. The first reading comes within five minutes; these levels are still from the last session.')
+        return v
+
     def _hours(self, name, now):
         """(holiday name when nothing more trades today, 'Opens at ...' while a session is still to come) of a closed market."""
         m, day = now.hour*60+now.minute, now.date()
@@ -593,7 +599,7 @@ class Desk:
                                  at=q['at'].isoformat(timespec='seconds') if q else near.get('built'), stale=bool(live and (age is None or age > STALE)), word=active['side'] if active else 'WAIT' if live else 'CLOSED',
                                  call=active, calls=[c for c in calls if c['status'] != 'SKIPPED'], skipped=[c for c in calls if c['status'] == 'SKIPPED'], sides=(st or {}).get('sides'), candle=(st or {}).get('candle'),
                                  built=(st or {}).get('built') or 0, earlier=[x for x in (st or {}).get('earlier') or [] if not any(c['side'] == x['side'] and pd.Timestamp(c['bar'])+FIVE == pd.Timestamp(x['at']) for c in self._today(n, now))],
-                                 note=self.notes.get(n), tested=TESTED.get(n), together=self.engine.agreement(n, now) if n == name else None, timing=TM.state(n, now, DA.mcx_close(now.date()) if n == 'CRUDEOIL' else None),
+                                 note=self.notes.get(n), tested=TESTED.get(n), together=self._together(n, now, live) if n == name else None, timing=TM.state(n, now, DA.mcx_close(now.date()) if n == 'CRUDEOIL' else None),
                                  profile=TM.profile(n) if n == name else None, holiday=None if live else self._hours(n, now)[0], opens=None if live else self._hours(n, now)[1],
                                  now=dict(trend=(near.get('price') or {}).get('htf_word'), vwap=((st or {}).get('levels') or {}).get('vwap'), chain=ch and dict(ch, at=ch['at'].isoformat(timespec='seconds')),
                                           futures=(((near.get('futures') or {}).get('day') or {}).get('label')) if near.get('futures') else None)))
