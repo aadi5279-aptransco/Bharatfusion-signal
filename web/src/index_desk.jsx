@@ -55,13 +55,13 @@ function Plan({p}){
   if(!p.available)return <p className="muted">{p.reason}</p>;
   const l=p.levels,ok=p.confirmed;
   return <article className={'dk-plan '+(ok?(p.side==='CE'?'ce':'pe'):'')} aria-label="Plan from all tools">
-    <header><div><h3>{ok?'BUY ':'Leans '}{p.side} {p.contract?`· ${p.contract}`:''}</h3><p>{p.why}</p></div><span className={'ta-chip '+(STATUS[p.status]||'flat')}>{SAY[p.status]||p.status}</span></header>
-    <ul className="dk-agree">{p.tools.map(t=>{const [c,m,w]=TOOL[t.state];return <li key={t.name} title={t.text}><span className={c} aria-hidden="true">{m}</span><b>{t.name}</b><small>{w}</small></li>;})}</ul>
+    <header><div><h3>{ok?`BUY ${p.contract||p.side}`:<>No call now <small className="muted">watching {p.contract||p.side}</small></>}</h3><p>{p.why}</p></div><span className={'ta-chip '+(STATUS[p.status]||'flat')}>{SAY[p.status]||p.status}</span></header>
+    <ul className="dk-agree" aria-label="What each tool says">{p.tools.map(t=>{const [c,m,w]=TOOL[t.state];return <li key={t.name}><span className={c} aria-hidden="true">{m}</span><div><b>{t.name}</b> <small className={c}>{w}</small><p>{t.text}</p></div></li>;})}</ul>
+    {p.todo&&<p className="dk-todo"><b>What to do:</b> {p.todo}</p>}
     {l?<><p className="small dk-if">{ok?'Buy only up to the "not above" price.':'For reference only, until it is confirmed:'}</p><dl className={'dk-levels'+(ok?'':' dim')}>
       <Level name={`Entry${l.strike?` · ${n2(l.strike)} ${l.option||p.side}`:''}`} price={rs(l.entry)} sub={Number.isFinite(l.no_chase)?'not above '+rs(l.no_chase):''}/>
       <Level name="SL1" cls="sl" price={rs(l.sl1)} sub={Number.isFinite(l.risk_per_lot)?lot(-l.risk_per_lot)+' a lot':`${l.sl1_pct}% below`}/><Level name="SL2" cls="sl" price={rs(l.sl2)} sub={Number.isFinite(l.risk2_per_lot)?lot(-l.risk2_per_lot)+' a lot':`${l.sl2_pct}% below`}/>
       {(l.targets||[]).map((t,i)=><Level key={i} cls="tg" name={'Target '+(i+1)} price={rs(t)} sub={Number.isFinite(l.reward_per_lot?.[i])?lot(l.reward_per_lot[i])+' a lot':''}/>)}</dl></>:<p className="muted small">The option prices could not be read, so there are no levels now.</p>}
-    <details className="small"><summary>What each tool says</summary><ul>{p.tools.map(t=><li key={t.name}><b>{t.name}:</b> {t.text}</li>)}</ul></details>
     <p className="small dk-tested"><b>Tested:</b> {p.tested} Read at {time(p.built)}.</p>
   </article>;
 }

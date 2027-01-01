@@ -52,9 +52,10 @@ CAP2 = .25
 
 def pair(entry, chart_stop):
     """(SL1, SL2) of an option bought at `entry`. SL1 is the small stop, at most 15% away: half out (with one lot, all out). SL2 is where the
-    rest goes, at most 25% away: the setup's own stop when it is further than SL1, else 1.6 times SL1's distance."""
+    rest goes, at most 25% away: the setup's own stop when it is further than SL1 (then at
+    least 1.3 times SL1's distance: two stops a few rupees apart are one stop), else 1.6 times SL1's distance."""
     sl1 = tick(max(chart_stop, entry*(1-CAP)))
-    far = chart_stop if chart_stop < sl1-MIN_TICK else entry-1.6*(entry-sl1)
+    far = min(chart_stop, entry-1.3*(entry-sl1)) if chart_stop < sl1-MIN_TICK else entry-1.6*(entry-sl1)
     sl2 = tick(max(far, entry*(1-CAP2)))
     return sl1, sl2 if sl2 < sl1 else tick(sl1-MIN_TICK)
 

@@ -212,6 +212,9 @@ echo Crude Oil 14:00 to 15:00 and 18:30 to 22:30. No call is given in the quiet 
 echo Candle and Renko charts open and close under the plan, with buy and sell zones, Smart Money Concepts and traps.
 echo New in Swing Trades: your "Inside candle" and "9-21 EMA pullback". New in Positional: your "Bollinger squeeze". All three lost money on
 echo past data, as written and with the best of 1,296 repairs, so they are watch-only ^(insights\own_setups_study.py^).
+echo The plan also says in plain words why each tool agrees, is against it or does not back it yet, and what to do now.
+echo On the Dashboard, green and red arrows beside the FII, DII, Pro and Retail numbers say whether each trade gains when NIFTY rises or
+echo falls. They explain the day that is over: for the next day they were right about half the time on 739 past days.
 echo New first button in Swing Trades, "Weekly watchlist": Super Trend, EMA 34 band and MACD, up to ten shares with entry, SL1, SL2 and
 echo targets 1 to 3. The app makes it on Saturday or Sunday when it is open, else at the next start, and sends a message under the bell. The
 echo best of 2,448 versions made +0.5%% and +0.6%% a trade in the two test periods, on 105 and 79 trades: close to break-even and maybe

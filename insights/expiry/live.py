@@ -557,7 +557,7 @@ class Desk:
     def _together(self, name, now, live):
         v = self.engine.agreement(name, now)
         if live and v and v.get('status') == 'MARKET CLOSED':      # just opened: the levels are still those of the last session
-            v = dict(v, status='FIRST READ', why='The market has just opened. The first reading comes within five minutes; these levels are still from the last session.')
+            v = dict(v, status='FIRST READ', why='The market has just opened. The first reading comes within ten minutes; these levels and reasons are still from before the open.', todo='Wait for the first reading.')
         return v
 
     def _hours(self, name, now):
@@ -600,7 +600,7 @@ class Desk:
                                  call=active, calls=[c for c in calls if c['status'] != 'SKIPPED'], skipped=[c for c in calls if c['status'] == 'SKIPPED'], sides=(st or {}).get('sides'), candle=(st or {}).get('candle'),
                                  built=(st or {}).get('built') or 0, earlier=[x for x in (st or {}).get('earlier') or [] if not any(c['side'] == x['side'] and pd.Timestamp(c['bar'])+FIVE == pd.Timestamp(x['at']) for c in self._today(n, now))],
                                  note=self.notes.get(n), tested=TESTED.get(n), together=self._together(n, now, live) if n == name else None, timing=TM.state(n, now, DA.mcx_close(now.date()) if n == 'CRUDEOIL' else None),
-                                 profile=TM.profile(n) if n == name else None, holiday=None if live else self._hours(n, now)[0], opens=None if live else self._hours(n, now)[1],
+                                 profile=TM.profile(n, DA.mcx_close(now.date()) if n == 'CRUDEOIL' else None) if n == name else None, holiday=None if live else self._hours(n, now)[0], opens=None if live else self._hours(n, now)[1],
                                  now=dict(trend=(near.get('price') or {}).get('htf_word'), vwap=((st or {}).get('levels') or {}).get('vwap'), chain=ch and dict(ch, at=ch['at'].isoformat(timespec='seconds')),
                                           futures=(((near.get('futures') or {}).get('day') or {}).get('label')) if near.get('futures') else None)))
         open_ = [r for r in rows if r['market'] == 'LIVE']

@@ -75,8 +75,8 @@ def state(name, now, closes=None):
                 moves=[[clock(a), clock(b)] for a, b in moves], signals=[[clock(a), clock(b)] for a, b in windows], about=SIZE[mk])
 
 
-def profile(name):
-    """Half-hour bars for the screen: [{at, size, volume, moving}]."""
+def profile(name, closes=None):
+    """Half-hour bars for the screen: [{at, size, volume, moving}], none after an early close."""
     mk = market(name)
     start = 540 if mk == MCX else 555
-    return [dict(at=clock(start+30*i), size=round((a+b)/2, 2), volume=v, moving=_in(MOVES[mk], start+30*i) is not None) for i, (a, b, v) in enumerate(PROFILE.get(str(name).upper(), ()))]
+    return [dict(at=clock(start+30*i), size=round((a+b)/2, 2), volume=v, moving=_in(MOVES[mk], start+30*i) is not None) for i, (a, b, v) in enumerate(PROFILE.get(str(name).upper(), ())) if not closes or start+30*i < closes]

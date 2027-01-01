@@ -15,6 +15,7 @@ insights/expiry/buildup_study.py tests them on NIFTY's past option candles with 
 from __future__ import annotations
 
 from insights.expiry import chain as CH
+from insights.expiry.reasons import count
 
 READINGS = ('writers', 'premium', 'iv')
 HEAVY = .30                 # |lean| from here is a side; one side's OI added must also be clearly bigger to be "heavy"
@@ -242,17 +243,12 @@ def guide(tab, walls, spot, now_rows=None, then_rows=None, since=None, expiry_da
         why = 'Enter only on one of the triggers below; without a trigger there is no trade.'
         if (where, side) in (('AT RESISTANCE', 'BULLISH'), ('AT SUPPORT', 'BEARISH')):
             why = f"Price is at the opposite wall: wait for the break or for a pullback. {why}"
-    text = [f"Since yesterday: calls {_lakh(day['ce_added'])}, puts {_lakh(day['pe_added'])} near the money."]
+    text = [f"Since yesterday: calls {count(day['ce_added'])}, puts {count(day['pe_added'])} near the money."]
     if hour:
-        text.append(f"Since {hour['since']}: calls {_lakh(hour['ce_added'])}, puts {_lakh(hour['pe_added'])}.")
+        text.append(f"Since {hour['since']}: calls {count(hour['ce_added'])}, puts {count(hour['pe_added'])}.")
     for w, name in ((sup, 'Support'), (res, 'Resistance')):
         if w and w['state'] == 'BEING CUT':
             text.append(f"{name} {w['strike']:,.0f} is weakening: its OI is being cut.")
     return dict(available=True, buildup=heavy, side=side, agree=agree, day=day, hour=hour, support=sup, resistance=res, pin=pin, where=where,
                 action=action, why=why, plans=plans, text=text, notes=list(walls.get('notes') or []), spot=round(spot, 2), live=bool(live),
                 expiry_day=bool(expiry_day), tested=TESTED)
-
-
-def _lakh(x):
-    a = abs(x)
-    return ('+' if x > 0 else '-' if x < 0 else '')+(f'{a/1e7:.2f} crore' if a >= 1e7 else f'{a/1e5:.1f} lakh' if a >= 1e5 else f'{a:,.0f}')

@@ -23,6 +23,7 @@ RESULT, 1 January 2027, per cent of the premium a trade after costs (trades, pro
     checks                               +3.25 (353, 1.36) / +0.47             -2.50 (190, 0.75) / -2.86
     strike + smart + checks              +1.67 (153, 1.17) / +0.13             +0.61 (100, 1.06) / -1.08
     strike held + smart + checks         +1.06 (128, 1.12) / +0.87             +2.59 (81, 1.27) / -0.09
+  (Two stops: since the live check of that day SL2 is at least 1.3 times as far as SL1; on EARLIER the last line is then +0.80 instead of +0.87.)
   No tool is good on its own in both periods; all of them together were above zero in both, with everything out at SL1. That is the rule of agree.py. The 95%
   ranges include zero (-3.6 to +5.7 and -6.0 to +11.1), so it is a lead, not proof. By time of day: timing_study.py.
 

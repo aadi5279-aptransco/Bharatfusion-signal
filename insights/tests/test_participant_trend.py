@@ -12,6 +12,14 @@ def report(fut, call, put):
 
 
 class TrendTest(unittest.TestCase):
+    def test_arrows_what_each_trade_needs(self):
+        from insights import participant_trend as P
+        self.assertEqual([P.way('future', 5), P.way('call', -5), P.way('put', 5), P.way('put', -5), P.way('put', 0), P.way('call', None)], [1, -1, -1, 1, 0, 0])
+        self.assertEqual(P.impact(dict(future=-8876, call=50360, put=-42021)), dict(net=37314, way=1))         # sold futures, but far more bought calls and sold puts
+        self.assertEqual(P.impact(dict(future=100, call=0, put=190))['way'], 0)                                # a future against a put: they cancel out
+        self.assertEqual(P.impact(dict(future=-100, call=-50, put=10))['way'], -1)
+        self.assertIsNone(P.impact(dict(future=1, call=None, put=1)))
+
     def test_net_changes_and_words_match_the_sheet(self):
         before = {k: report(0, 0, 0) for k in ('FII', 'DII', 'PRO', 'CLIENT')}
         after = dict(FII=report(-8147, -9581, -87077), DII=report(398, 0, -2001), PRO=report(3038, 158745, -177312), CLIENT=report(4711, -149163, 266391))
@@ -36,7 +44,7 @@ class TrendTest(unittest.TestCase):
         t = T.table(history, ['2026-12-01', '2026-12-08', '2026-12-15'])
         self.assertEqual(t['date'], '2026-12-10')
         self.assertEqual([r['participant'] for r in t['rows']], ['FII', 'DII', 'Pro', 'Retail'])
-        self.assertEqual(t['rows'][0]['cells'][0], dict(instrument='Future', change=10, activity='Bought Future'))
+        self.assertEqual(t['rows'][0]['cells'][0], dict(instrument='Future', change=10, way=1, activity='Bought Future'))
         self.assertEqual(t['day_trend']['trend'], 'Bullish')
         first = t['expiries'][0]
         self.assertEqual((first['after'], first['last'], first['expiry'], first['complete']), ('2026-12-08', '2026-12-10', '2026-12-15', False))

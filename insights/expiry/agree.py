@@ -12,7 +12,7 @@ The ranges still include zero, and only NIFTY could be tested.
 """
 from __future__ import annotations
 
-from insights.expiry import entry_check as EC, stops as ST, timing as TM
+from insights.expiry import entry_check as EC, reasons as RE, stops as ST, timing as TM
 
 TOOLS = ('Expiry tool', 'Strike reading', 'Smart money', 'Seven checks')
 NEED_YES = 3
@@ -32,8 +32,9 @@ def _row(name, ok, side, text):
     return dict(name=name, state='YES' if ok else 'NO' if ok is False else 'WAIT', side=side, text=text)
 
 
-def view(r, sides=None, now=None, closes=None):
-    """`r`: an analysis of the expiry engine. `sides`: the strike reading's side on the last three candles, oldest first, or None when it was not read."""
+def view(r, sides=None, now=None, closes=None, strike=None):
+    """`r`: an analysis of the expiry engine. `sides`: the strike reading's side on the last three candles, oldest first, or None when it was not read.
+    `strike`: the strike it was read at. Every tool carries its reason in plain words (reasons.py)."""
     card, check, built = r.get('card') or {}, r.get('entry_check') or {}, r.get('buildup') or {}
     side = card.get('side')
     if side not in ('CE', 'PE'):
@@ -41,21 +42,17 @@ def view(r, sides=None, now=None, closes=None):
     other = 'PE' if side == 'CE' else 'CE'
     gates = [g for g in card.get('gates') or [] if not g.startswith(CLOSED)]
     lv, trig = card.get('levels'), card.get('trigger')
-    rows = [_row(TOOLS[0], True if lv and trig and not gates else False if gates else None, side, gates[0] if gates else f'Trigger: {trig}' if trig else 'No entry trigger on the price yet')]
-    if sides:
-        last = sides[-1]
-        rows.append(_row(TOOLS[1], True if len(sides) >= 3 and all(s == side for s in sides) else False if last == other else None, last,
-                         f'{side} on {sum(s == side for s in sides)} of the last {len(sides)} five-minute candles' if last != other else f'Now on the {other} side'))
-    else:
-        rows.append(_row(TOOLS[1], None, None, 'Not read for this index yet'))
+    rows = [_row(TOOLS[0], True if lv and trig and not gates else False if gates else None, side, RE.expiry_tool(side, gates, trig, lv))]
+    last = sides[-1] if sides else None
+    rows.append(_row(TOOLS[1], True if sides and len(sides) >= 3 and all(s == side for s in sides) else False if last == other else None, last, RE.strike_reading(side, sides, strike)))
     lean = {'BULLISH': 'CE', 'BEARISH': 'PE'}.get(built.get('side')) if built.get('available') else None
     faint = built.get('buildup') == FAINT
-    rows.append(_row(TOOLS[2], True if lean == side and not faint else False if lean == other else None, None if faint else lean, built.get('buildup') or built.get('reason') or 'No clear buildup'))
+    rows.append(_row(TOOLS[2], None if faint else True if lean == side else False if lean == other else None, None if faint else lean, RE.smart_money(side, built, faint)))
     c = (check.get('sides') or {}).get(side) or {}
     yes = [x['name'] for x in c.get('checks') or [] if x['state'] == EC.YES]
     against = [x['name'] for x in c.get('checks') or [] if x['state'] == EC.NO]
     rows.append(_row(TOOLS[3], None if not c else False if against else True if len(yes) >= NEED_YES else None, side if yes and not against else None,
-                     f"{len(yes)} of 7 for the {side}" + (f", against it: {', '.join(against)}" if against else '') if c else 'Not read yet'))
+                     RE.seven_checks(side, c.get('checks'), NEED_YES)))
     agree = sum(x['state'] == 'YES' for x in rows)
     live, day = r.get('market') == 'LIVE', (r.get('expiries') or [''])[0] == str(r.get('built'))[:10]
     when = TM.state(r.get('name'), now, closes) if now else None
@@ -71,10 +68,9 @@ def view(r, sides=None, now=None, closes=None):
     elif agree == len(rows):
         status, why = 'WAIT FOR THE TIME', when['text']
     else:
-        miss = [x for x in rows if x['state'] != 'YES']
-        no = [x['name'] for x in miss if x['state'] == 'NO']
-        status, why = 'DO NOT ENTER', f"{agree} of 4 tools back the {side}. " + (f"Against it: {', '.join(no)}." if no else f"Waiting for: {', '.join(x['name'] for x in miss)}.")
-    return dict(available=True, name=r.get('name'), side=side, tools=rows, agree=agree, of=len(rows), status=status, why=why, confirmed=confirmed, built=r.get('built'), spot=r.get('spot'),
+        status, why = 'DO NOT ENTER', ''
+    why, todo = RE.summary(dict(side=side, tools=rows, agree=agree, status=status, why=why), when)
+    return dict(available=True, name=r.get('name'), side=side, tools=rows, agree=agree, of=len(rows), status=status, why=why, todo=todo, confirmed=confirmed, built=r.get('built'), spot=r.get('spot'),
                 expiry=r.get('expiry'), levels=plan, strike=(plan or {}).get('strike') or o.get('strike'), contract=o.get('symbol'), security_id=o.get('sid') or o.get('security_id'), lot=o.get('lot') or r.get('lot'),
                 trigger=trig, underlying=dict(entry=(lv or {}).get('underlying_entry'), stop=(lv or {}).get('underlying_stop'), targets=[t['price'] for t in (lv or {}).get('underlying_targets') or []]),
                 timing=when, tested=tested(r.get('name')))

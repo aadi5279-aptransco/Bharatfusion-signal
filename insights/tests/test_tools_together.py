@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 
 from insights.config import IST
-from insights.expiry import agree as AG, stops as ST, timing as TM
+from insights.expiry import agree as AG, reasons as RE, stops as ST, timing as TM
 from insights.expiry.engine import ExpiryEngine
 from insights.technical import strike_oi as SO
 
@@ -50,7 +50,7 @@ class Together(unittest.TestCase):
         self.assertEqual((v['tools'][2]['state'], v['tools'][2]['side'], v['confirmed']), ('WAIT', None, False))
         from insights.expiry import entry_check as EC
         got = lambda side, word: EC.chain(dict(available=True, side=side, buildup=word), 1)['state']
-        self.assertEqual([got('BULLISH', 'PUT BUILDUP HEAVY'), got('BULLISH', 'NO CLEAR BUILDUP'), got('BEARISH', 'NO CLEAR BUILDUP')], [EC.YES, EC.WAIT, EC.NO])
+        self.assertEqual([got('BULLISH', 'PUT BUILDUP HEAVY'), got('BULLISH', 'NO CLEAR BUILDUP'), got('BEARISH', 'NO CLEAR BUILDUP')], [EC.YES, EC.WAIT, EC.WAIT])
 
     def test_closed_market_and_expiry_day_never_confirm(self):
         self.assertEqual(AG.view(analysis(market='CLOSED'), ['CE']*3, AT)['status'], 'MARKET CLOSED')
@@ -72,6 +72,13 @@ class Together(unittest.TestCase):
 
 
 class Times(unittest.TestCase):
+    def test_two_stops_are_never_a_few_rupees_apart(self):
+        sl1, sl2 = ST.pair(871.25, 736.7)                       # BANKNIFTY, live on 1 January 2027: 740.55 and 736.70
+        self.assertEqual(sl1, 740.55)
+        self.assertLess(sl2, 871.25-1.29*(871.25-740.55))
+        self.assertGreaterEqual(sl2, 871.25*.75-.05)
+        self.assertEqual(ST.pair(100., 78.), (85., 78.))        # a stop of the setup that is far enough stays
+
     def test_signal_times(self):
         at = lambda h, m: datetime(2026, 12, 17, h, m, tzinfo=IST)
         self.assertEqual([TM.signal_time('NIFTY', at(*t)) for t in ((9, 20), (9, 45), (10, 44), (10, 45), (12, 0), (14, 50))], [False, True, True, False, False, False])
@@ -82,6 +89,7 @@ class Times(unittest.TestCase):
         self.assertEqual(TM.state('CRUDEOIL', at(15, 10))['next'], '18:30')
 
     def test_an_early_close_ends_the_times(self):
+        self.assertEqual((TM.profile('CRUDEOIL', 1020)[-1]['at'], len(TM.profile('CRUDEOIL')), len(TM.profile('NIFTY'))), ('16:30', 29, 13))
         s = TM.state('CRUDEOIL', datetime(2027, 1, 1, 15, 10, tzinfo=IST), 17*60)
         self.assertIsNone(s['next'])
         self.assertIn('No more calls today', s['text'])
@@ -140,6 +148,44 @@ class Held(unittest.TestCase):
         self.assertEqual(r['held'], ['CE']*3)
 
 
+class Reasons(unittest.TestCase):
+    """Every state of every tool is explained, and the words never say the opposite of the state."""
+    built = dict(available=True, side='BULLISH', buildup='PUT BUILDUP HEAVY', day=dict(ce_added=-120000., pe_added=940000., who={'Put writing (short puts)': 900000., 'Call short covering': -130000., 'Long puts (put buying)': 40000.}))
+
+    def test_smart_money(self):
+        self.assertEqual(RE.smart_money('CE', self.built, False), 'Near the money since yesterday: calls -1.2 lakh, puts +9.4 lakh. Mostly put writing and call sellers leaving, which supports a rise.')
+        self.assertIn('so it is against the PE', RE.smart_money('PE', self.built, False))
+        self.assertIn('too small to read', RE.smart_money('CE', self.built, True))
+        two = RE.seven_checks('CE', [dict(name='A', state='YES', text=''), dict(name='B', state='NO', text='falling'), dict(name='C', state='NO', text='thin'), dict(name='D', state='NO', text='x')], 3)
+        self.assertEqual(two, '1 of 4 back the CE: A. Against it: B (falling). C (thin). Also against it: D.')
+        self.assertEqual([RE.count(x) for x in (14460000., 720., -1250., None)], ['+1.45 crore', '+720', '-1,250', '—'])
+        self.assertIn('Neither side leads', RE.smart_money('CE', dict(self.built, side='SIDEWAYS'), False))
+        self.assertIn('different ways', RE.smart_money('CE', dict(self.built, side='MIXED', agree='since yesterday bullish'), False))
+        self.assertEqual(RE.smart_money('CE', dict(available=False, reason='No data'), False), 'No data.')
+
+    def test_strike_reading(self):
+        say = lambda *s: RE.strike_reading('CE', list(s), 25250.)
+        self.assertIn('on all of the last 3', say('CE', 'CE', 'CE'))
+        self.assertIn('only on 2 of the last 3', say('PE', 'CE', 'CE'))
+        self.assertIn('opposite of the CE', say('CE', 'CE', 'PE'))
+        self.assertIn('neither side', say('CE', 'CE', None))
+        self.assertIn('Too few candles', say())
+
+    def test_the_plan_says_why_and_what_to_do(self):
+        ok = AG.view(analysis(), ['CE']*3, AT, None, 25550.)
+        self.assertEqual(ok['why'], 'All four tools point to the CE in a movement time.')
+        self.assertIn('price came back to a fair value gap', ok['tools'][0]['text'])
+        late = AG.view(analysis(), ['CE']*3, AT.replace(hour=12))
+        self.assertIn('not a signal time', late['why'])
+        no = AG.view(analysis(buildup=dict(side='BEARISH'), card=dict(trigger=None, levels=None)), ['CE']*3, AT.replace(hour=12))
+        self.assertEqual(no['why'], '2 of 4 tools back the CE. Against it: Smart money. Not yet: Expiry tool. It is also not a signal time any more today.')
+        self.assertIn('Do not buy now', no['todo'])
+        bad = AG.view(analysis(card=dict(gates=['The market is choppy', 'The CE spread is 3% of the premium'])), ['CE']*3, AT)
+        self.assertEqual(bad['tools'][0]['text'], 'It blocks the CE: The market is choppy. Also: The CE spread is 3% of the premium.')
+        for v in (ok, late, no, bad):
+            self.assertTrue(all(x['text'] and x['text'][0].isupper() or x['text'][0].isdigit() for x in v['tools']))
+
+
 class Calls(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -187,7 +233,7 @@ class Calls(unittest.TestCase):
     def test_a_strike_without_candles_of_today_says_so(self):
         self.e.service.technical.strike.analyse = lambda n, now=None: dict(held=[], strike=25550., side=None, score=0, verdict='Wait')
         v = self.e.agree('NIFTY', self.now)
-        self.assertEqual((v['confirmed'], v['tools'][1]['state'], v['tools'][1]['text']), (False, 'WAIT', 'Too few candles of today at 25550 to read it'))
+        self.assertEqual((v['confirmed'], v['tools'][1]['state'], v['tools'][1]['text'][:53]), (False, 'WAIT', 'Too few candles of today at the 25550 strike to read '))
 
     def test_the_strike_is_read_only_when_it_matters(self):
         self.e.nearest['NIFTY'] = analysis(buildup=dict(side='BEARISH'))

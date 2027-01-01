@@ -16,8 +16,10 @@ entry_check_study.py; TESTED says what that test found.
 from __future__ import annotations
 
 from insights.expiry import diverge as DIV, futures as FU, setup as SU
+from insights.expiry.reasons import count
 
 SHARE_THIRD = 'Institutions'               # for a share: its volume footprint stands where FII and PRO stand for an index
+
 NAMES = ('Market direction', 'Option chain', 'FII and PRO', 'Price action', 'Volume and futures', 'Volatility', 'Risk plan')
 YES, NO, WAIT, NONE = 'YES', 'NO', 'WAIT', 'NO DATA'
 TREND = 25                               # a timeframe's trend score (-100 to 100) from here is a side
@@ -52,20 +54,16 @@ def direction(regimes, side):
     return _row(NAMES[0], YES if five >= TREND and fifteen >= TREND else NO if fifteen <= -TREND or five <= -TREND else WAIT, text)
 
 
-def _lakh(x):
-    return '—' if not _f(x) else f'{x/1e5:+.1f} lakh'
-
-
 def chain(built, side):
     if not (built or {}).get('available'):
         return _row(NAMES[1], NONE, (built or {}).get('reason') or 'Option chain unavailable')
     d, h = built.get('day') or {}, built.get('hour') or {}
-    text = f"near the money today: calls {_lakh(d.get('ce_added'))}, puts {_lakh(d.get('pe_added'))}"
+    text = f"near the money today: calls {count(d.get('ce_added'))}, puts {count(d.get('pe_added'))}"
     if h:
-        text += f"; last hour: calls {_lakh(h.get('ce_added'))}, puts {_lakh(h.get('pe_added'))}"
+        text += f"; last hour: calls {count(h.get('ce_added'))}, puts {count(h.get('pe_added'))}"
     want, against = ('BULLISH', 'BEARISH') if side > 0 else ('BEARISH', 'BULLISH')
     now = built.get('side')
-    return _row(NAMES[1], WAIT if now == want and built.get('buildup') == 'NO CLEAR BUILDUP' else YES if now == want else NO if now == against else WAIT, f"{built.get('buildup', '').capitalize() or 'No clear buildup'} · {text}")
+    return _row(NAMES[1], WAIT if built.get('buildup') == 'NO CLEAR BUILDUP' else YES if now == want else NO if now == against else WAIT, f"{built.get('buildup', '').capitalize() or 'No clear buildup'} · {text}")
 
 
 def participants(flow, side):

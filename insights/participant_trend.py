@@ -46,6 +46,23 @@ def changes(before, after):
     return out
 
 
+def way(key, change):
+    """Which way an action points for NIFTY: +1 up (bought futures, bought calls, sold puts), -1 down, 0 nothing."""
+    return 0 if not change else (1 if change > 0 else -1)*(-1 if key == 'put' else 1)
+
+
+MIXED = .1                                                     # a group whose actions cancel out to less than this part of all it did points nowhere
+
+
+def impact(row):
+    """All of a group's actions together, in futures: an option near the money moves about half as much as a future. {way, net} or None."""
+    if not row or any(row.get(k) is None for k, *_ in INSTRUMENTS):
+        return None
+    parts = [row['future'], .5*row['call'], -.5*row['put']]
+    net, gross = sum(parts), sum(abs(x) for x in parts)
+    return dict(net=round(net), way=0 if not gross or abs(net) < MIXED*gross else 1 if net > 0 else -1)
+
+
 def score(change):
     """The trend score chosen on the earlier period: FII and Pro, one point for each bullish action (bought futures,
     bought calls, sold puts) and minus one for each bearish one. From -6 to +6."""
@@ -78,7 +95,7 @@ def table(history, expiries=()):
     for code, label in PARTICIPANTS:
         if code not in day:
             continue
-        rows.append(dict(participant=label, code=code, cells=[dict(instrument=name, change=day[code][key], activity=activity(key, day[code][key]))
+        rows.append(dict(participant=label, code=code, impact=impact(day[code]), cells=[dict(instrument=name, change=day[code][key], way=way(key, day[code][key]), activity=activity(key, day[code][key]))
                                                               for key, name, *_ in INSTRUMENTS]))
     windows = cycles(days, expiries)
     past = []

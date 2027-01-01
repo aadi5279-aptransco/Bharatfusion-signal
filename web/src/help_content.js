@@ -6,6 +6,7 @@ export const TABS = {
     intro: 'The market at a glance before you look at single shares.',
     steps: ['The meters show the NIFTY and SENSEX trend from completed candles. They appear after the first candles of the session, or when you press Refresh Market Data.',
       'The table shows what FII, DII, Pro and Retail bought and sold in index futures, calls and puts on the last trading day, and the trend that gives. It describes positions; it is not a forecast.',
+      'The arrows say what each trade means for the market: a green ▲ Up gains when NIFTY rises (bought futures, bought calls, sold puts), a red ▼ Down gains when it falls. "Together" adds the three up; ▬ Mixed means they cancel out. FII and Pro usually point the way the market went that day, Retail usually the other way. For the next day the arrows were right only half the time.',
       'When sector candles are there, Sectors today shows which sectors lead. Trade in the direction of strong sectors.',
       'The bell at the top holds the alerts. Open it to read them, to mark them read, or to switch desktop alerts on.',
       'The buttons under the table open the rest, one at a time: earlier expiries, the open positions of each group, and why the trend is what it is. A figure that did not arrive is left out.',
@@ -107,7 +108,8 @@ export const TABS = {
   'Index Options': {
     intro: 'One steady call per index and Crude Oil, with entry, SL1, SL2 and three targets in rupees. Prices are read every 30 seconds.',
     steps: ['Pick an index or Crude Oil at the top. Everything below follows it: the plan, the charts and every tool.',
-      'The plan compares four tools: Expiry tool, Strike reading, Smart money and Seven checks. It shows entry, SL1, SL2 and targets 1 to 3 all the time, but only CONFIRMED is a signal. NO ENTRY NOW means at least one tool disagrees: the prices are for reference.',
+      'Under the plan each of the four tools says why it agrees, is against it, or does not back it yet, in plain words and with the numbers. "What to do" says the same in one line. Read it before every trade.',
+      'The plan compares four tools: Expiry tool, Strike reading, Smart money and Seven checks. It shows entry, SL1, SL2 and targets 1 to 3 all the time, but only CONFIRMED is a signal. "No call now" means at least one tool is against it or not ready: the prices are for reference.',
       'CONFIRMED comes only when all four agree in a movement time of that index. On past NIFTY options that rule made +4.6% a trade (47 trades) and +9.5% (27 trades) in the two test periods, with everything out at SL1. Few trades, so a lead, not proof; on the other indices and Crude Oil it is not tested.',
       'The bars show when this index moves. NIFTY and the other indices move most from 09:15 to 10:45 and again from 14:45; Crude Oil from 14:00 to 15:00 and 18:30 to 22:30. In the quiet hours a bought option mostly loses time value, so no call is given then.',
       'SL1: out with everything if you have one lot. SL2 is the last exit for a part you keep with more lots; keeping a part did worse in the test.',
