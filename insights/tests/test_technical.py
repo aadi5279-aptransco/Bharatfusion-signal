@@ -377,7 +377,7 @@ class OptionSuggestTests(unittest.TestCase):
         self.assertEqual(pick_expiries(['2026-12-16'], date(2026, 12, 16)), (None, None))
 
 
-class PaperTests(unittest.TestCase):
+class PaperCase(unittest.TestCase):
     def setUp(self):
         import tempfile
         from insights.technical.paper import PaperBook
@@ -397,6 +397,8 @@ class PaperTests(unittest.TestCase):
         self.broker.prices[('NSE_FNO', '1512')] = (bid, ask, last or bid)
         self.broker.prices[('IDX_I', '13')] = (None, None, under)
 
+
+class PaperTests(PaperCase):
     def test_fill_at_ask_then_stop_steps_up_behind_targets(self):
         self.price(100., 101.)
         v = self.book.open(self.report, 'intraday')
@@ -452,6 +454,105 @@ class PaperTests(unittest.TestCase):
         from insights.technical.paper import PaperBook
         again = PaperBook(self.dir.name, self.broker, background=False)                     # Saved to disk.
         self.assertEqual(len(again.trades), 1)
+
+
+class PaperWhileAway(PaperCase):
+    """The app was closed, or Dhan did not answer: the trade ends at its own time and price, and the screen is free for the next one."""
+    def setUp(self):
+        super().setUp()
+        self.minutes, self.under, self.asked, self.fail, self.told, self.market = {}, 25600., [], 0, [], True
+        self.broker.history = self.history
+        self.book.notify = lambda *a: self.told.append(a)
+        self.book.is_open = lambda item, now: self.market
+        self.price(100., 100.)
+        self.trade = self.book.open(self.report, 'intraday')['open'][0]                       # bought at 100, stop 80, targets 120, 140, 160
+
+    def history(self, item, now, minutes=5, lookback_days=6):
+        self.asked.append((item['instrument'], item['segment'], minutes, now))
+        if self.fail:
+            self.fail -= 1
+            raise RuntimeError('no answer')
+        idx = pd.date_range('2026-12-16 09:15', '2026-12-16 15:29', freq='1min', tz=IST)
+        c = pd.Series(100. if item['segment'] == 'NSE_FNO' else self.under, idx)
+        for at, px in (self.minutes if item['segment'] == 'NSE_FNO' else {}).items():
+            c[c.index >= pd.Timestamp(f'2026-12-16 {at}', tz=IST)] = px
+        f = pd.DataFrame(dict(open=c, high=c+.5, low=c-.5, close=c, volume=1.))
+        return f[f.index+pd.Timedelta(minutes=1) <= pd.Timestamp(now)]
+
+    def back(self, *when, rounds=1):
+        self.now = datetime(*when, tzinfo=IST)
+        self.price(300., 301.)                                                                # a price of another day, which must not be used
+        for _ in range(rounds):
+            self.book.tick(force=True)
+        return self.book.view(tick=False)
+
+    def test_an_app_closed_before_the_end_closes_the_trade_at_its_square_off_price(self):
+        self.minutes = {'12:00': 110., '15:15': 50.}
+        v = self.back(2026, 12, 17, 9, 20)
+        c = v['closed'][0]
+        self.assertEqual((v['open'], c['exit'], c['closed'], c['exit_reason']), ([], 110., '2026-12-16T15:15:00+05:30', 'Square-off time'))
+        self.assertEqual({a[:3] for a in self.asked}, {('OPTIDX', 'NSE_FNO', 1), ('INDEX', 'IDX_I', 1)})
+        self.assertIsNone(v['recent'])                                                        # it ended yesterday: nothing is in the way today
+        self.assertEqual(v['totals']['today_net'], 0)
+        self.assertEqual(len(self.told), 1)
+        self.assertIn('Ready for a new paper trade', self.told[0][2])
+
+    def test_a_stop_that_was_hit_while_the_app_was_closed_counts(self):
+        self.minutes = {'11:00': 70., '11:30': 130.}                                          # opens below the stop of 80: sold at 70, not at 80
+        c = self.back(2026, 12, 16, 12, 0)['closed'][0]
+        self.assertEqual((c['exit'], c['exit_reason'], c['closed'][11:16]), (70., 'Stop-loss hit', '11:01'))
+
+    def test_targets_and_the_stop_behind_them(self):
+        self.minutes = {'11:00': 125., '11:30': 95.}
+        c = self.back(2026, 12, 16, 12, 0)['closed'][0]
+        self.assertEqual((c['exit'], c['exit_reason'], c['stage']), (95., 'Trailing stop hit', 1))
+
+    def test_the_stop_of_the_underlying_counts_too(self):
+        self.under = 25500.                                                                   # the plan ends below 25,550
+        c = self.back(2026, 12, 16, 12, 0)['closed'][0]
+        self.assertIn('crossed its stop', c['exit_reason'])
+
+    def test_still_open_after_a_pause_goes_on_with_live_prices(self):
+        self.now = datetime(2026, 12, 16, 12, 0, tzinfo=IST)
+        self.price(104., 105.)
+        self.book.tick(force=True)
+        t = self.book.view(tick=False)['open'][0]
+        self.assertEqual((t['mark'], len(self.asked)), (104., 2))
+        self.now = datetime(2026, 12, 16, 12, 0, 10, tzinfo=IST)
+        self.book.tick(force=True)
+        self.assertEqual(len(self.asked), 2)                                                  # seen ten seconds ago: no candles needed
+
+    def test_dhan_is_asked_three_times_then_the_last_seen_price_is_used_and_said(self):
+        self.fail = 9
+        self.assertEqual(len(self.back(2026, 12, 17, 9, 20, rounds=2)['open']), 1)
+        c = self.back(2026, 12, 17, 9, 21)['closed'][0]
+        self.assertEqual((c['exit'], c['closed']), (100., '2026-12-16T15:15:00+05:30'))
+        self.assertIn('last price seen 16 Dec 10:00', c['exit_reason'])
+
+    def test_the_line_about_the_last_trade_goes_after_ten_minutes_or_with_the_next_trade(self):
+        self.price(79., 80.)
+        self.now = datetime(2026, 12, 16, 10, 1, tzinfo=IST)
+        self.book.tick(force=True)
+        v = self.book.view(tick=False)
+        self.assertEqual((v['open'], v['recent']['exit_reason']), ([], 'Stop-loss hit'))
+        self.now = datetime(2026, 12, 16, 10, 12, tzinfo=IST)
+        self.assertIsNone(self.book.view(tick=False)['recent'])
+        self.assertEqual(len(self.book.view(tick=False)['closed']), 1)                         # kept among the past trades
+        self.now = datetime(2026, 12, 16, 10, 2, tzinfo=IST)
+        self.price(100., 101.)
+        v = self.book.open(self.report, 'intraday')                                           # the same contract can be traded again at once
+        self.assertEqual((len(v['open']), v['recent']), (1, None))
+        self.book.close(v['open'][0]['id'])
+        self.assertEqual(len(self.told), 1)                                                   # no message for what the person closed
+
+    def test_a_swing_trade_rests_at_night_and_stays_open(self):
+        self.book.trades[0].update(style='swing')
+        self.market = False
+        n = len(self.broker.asked) if hasattr(self.broker, 'asked') else None
+        v = self.back(2026, 12, 16, 20, 0)
+        self.assertEqual((len(v['open']), self.asked, v['open'][0]['mark']), (1, [], 100.))
+        if n is not None:
+            self.assertEqual(len(self.broker.asked), n)
 
 
 class FakeStockBroker(FakeChainBroker):

@@ -303,6 +303,14 @@ class DeskTest(unittest.TestCase):
             self.assertEqual((c['status'], c['why'], c['last']), ('CLOSED', 'TRAIL', round(c['sl1']-.1, 2)))   # target 1 was reached before, so the stop was the entry
             self.assertTrue(self.d._turn.locked())                                   # and the candle request is still hanging
 
+    def test_prices_come_faster_while_a_call_is_open(self):
+        self.assertEqual(self.d.pace(), 30)
+        c = self.open_call()
+        self.assertEqual((self.d.pace(), self.d.board('CRUDEOIL', self.b.now)['every']), (10, 10))
+        self.b.px[c['security_id']] = c['sl2']-1
+        self.d.tick(self.b.now+timedelta(seconds=30))
+        self.assertEqual((c['status'], self.d.pace()), ('CLOSED', 30))
+
     def test_an_old_setup_is_history_not_a_call(self):
         run(self.d, self.b, self.close+timedelta(minutes=11), self.close+timedelta(minutes=12))
         self.assertEqual(self.given(), [])

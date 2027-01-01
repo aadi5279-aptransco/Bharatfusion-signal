@@ -26,10 +26,15 @@ class TechnicalTab:
         self._lock = threading.Lock()
         self._busy = {}
         self._cache = {}
-        self.paper = PaperBook(service.root, service.broker, self._open_now)
+        self.paper = PaperBook(service.root, service.broker, self._open_now, notify=self._tell)
         self.paper.resume()
         self.tickets = StockTickets(service, self.paper, self._open_now)
         self.strike = StrikeOI(service, self, self._open_now)
+
+    def _tell(self, *message):
+        centre = getattr(self.service, 'event_center', None)
+        if centre is not None:
+            centre.publish(*message)
 
     def _open_now(self, item, now):
         kind = item.get('kind')

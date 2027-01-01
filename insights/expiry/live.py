@@ -1,6 +1,6 @@
 """The Index Options desk: every 30 seconds the live price of each open market, and at most one steady call per index.
 
-Prices     one Dhan quote request for everything (indices, their futures, Crude Oil and the options of open calls) every 30 seconds.
+Prices     one Dhan quote request for everything (indices, their futures, Crude Oil and the options of open calls) every 30 seconds, every 10 while a call is open.
 Candles    five-minute candles are asked for once after each candle closes. When Dhan refuses (its limit is per account, so a second
            PC on the same account uses it up too), the desk waits longer each time and builds the missing candles from its own
            30-second prices, marked as such, until Dhan's candles are back.
@@ -32,6 +32,7 @@ from insights.technical import data as DA, options as OPT
 
 log = logging.getLogger(__name__)
 EVERY = 30                              # seconds
+EVERY_OPEN = 10                         # seconds while a call is open: on 1 January 2027 the stop 494.75 was seen only at 482.90
 WATCHED = 120                           # an index is "on the screen" this long after the page last asked for it
 STALE = 90                              # a price older than this is marked
 CAP1, CAP2 = ST.CAP, .25                # SL1 and SL2 are never further than 15% and 25% of the option price (chosen on EARLIER)
@@ -419,7 +420,7 @@ class Desk:
         self._tell(c, 'closed', f"{c['name']}: {c['contract']} is over", f"{text}. Result {c['result_pct']:+.1f}% after costs. Watch only.")
 
     def _follow(self, c, q, u, now):
-        """The option's live price against the call's fixed levels. Prices come every 30 seconds, so a touch between two is missed."""
+        """The option's live price against the call's fixed levels. Prices come every 10 seconds, so a touch between two is missed."""
         before = (c['stage'], c['half'], c['status'])
         px = (q or {}).get('bid') or (q or {}).get('last')
         minute = now.hour*60+now.minute
@@ -487,6 +488,10 @@ class Desk:
         return tab, spot, years
 
     # ------------------------------------------------------------------ the 30-second round
+    def pace(self):
+        """Seconds between two rounds of prices."""
+        return min(EVERY, EVERY_OPEN) if any(c['status'] == 'OPEN' for day in list(self.calls.values()) for c in day) else EVERY
+
     def prices(self, now=None):
         """The prices of every market and of the open calls, and nothing else. (open markets, whether Dhan answered)."""
         now = (now or self.engine.clock()).astimezone(IST)
@@ -544,14 +549,17 @@ class Desk:
         def prices():
             first()                                      # the live prices and calls do not wait behind the share scans at Dhan
             quick()
+            told = -1e9
             while not self._stop.is_set():
                 t = time.monotonic()
                 try:
                     names[:] = self.prices()[0]
                 except Exception as exc:
                     log.warning('Live prices delayed (%s)', type(exc).__name__)
-                self._priced.set()
-                self._stop.wait(max(2., EVERY-(time.monotonic()-t)))
+                if t-told >= EVERY-1:                    # candles and the option list keep their 30 seconds
+                    told = t
+                    self._priced.set()
+                self._stop.wait(max(2., self.pace()-(time.monotonic()-t)))
 
         def loop():
             first()
@@ -643,7 +651,7 @@ class Desk:
             problem = 'Dhan has not answered for over a minute. The prices below are the last ones read.'
         elif open_ and self.refused >= 2:
             problem = "Dhan is refusing candle requests just now (too many requests on this account). The app builds the candles from its own 30-second prices meanwhile."
-        return dict(rows=rows, every=EVERY, problem=problem, disclaimer=NOTE, now=now.isoformat(timespec='seconds'))
+        return dict(rows=rows, every=self.pace(), problem=problem, disclaimer=NOTE, now=now.isoformat(timespec='seconds'))
 
 
 def _tested():

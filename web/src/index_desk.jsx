@@ -92,14 +92,14 @@ const lines=row=>{const c=row.call,p=row.together,u=c?c.underlying:p?.confirmed?
 
 export default function IndexDesk({tools=[]}){
   const [d,setD]=useState(null),[picked,setPicked]=useState(''),[msg,setMsg]=useState(''),[lost,setLost]=useState(false),[busy,setBusy]=useState(false),[tool,setTool]=useState('');
-  const [book,setBook,reload]=usePaperBook();
+  const [book,setBook]=usePaperBook();
   const rows=d?.rows||[],live=rows.filter(r=>r.market==='LIVE'),called=live.find(r=>r.call);
   // Until you pick one: the index with an open call, else NIFTY, else the market that is open (Crude Oil in the evening).
   const name=picked||called?.name||(live.some(r=>r.name==='NIFTY')?'NIFTY':live[0]?.name||'NIFTY'),row=rows.find(r=>r.name===name),asked=useRef('');
   asked.current=d?name:'';
   useEffect(()=>{let on=true;const go=()=>fetch('/api/v1/expiry/live'+(asked.current?'?name='+asked.current:''),{cache:'no-store'}).then(r=>r.json()).then(x=>{if(on){setD(x);setLost(false);}}).catch(()=>on&&setLost(true));
     go();const id=setInterval(go,5000);return()=>{on=false;clearInterval(id);};},[]);
-  const post=async(url,body)=>{setBusy(true);setMsg('');try{const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),x=await r.json();if(!r.ok)throw Error(x.error);setBook(x);reload();}
+  const post=async(url,body)=>{setBusy(true);setMsg('');try{const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}),x=await r.json();if(!r.ok)throw Error(x.error);setBook(x);}
     catch(ex){setMsg(ex.message||'That did not work just now.');}finally{setBusy(false);}};
   const open=tools.find(t=>t[0]===tool),ch=row?.now?.chain;
   return <section className="section dk" aria-label="Index Options">
@@ -126,6 +126,6 @@ export default function IndexDesk({tools=[]}){
         {row.tested&&<p className="small dk-tested"><b>Tested:</b> {row.tested}</p>}</details>:<p className="small muted">{row.note||'Reading the candles for your ten conditions.'}</p>)}
       <Done row={row}/>
     </>}
-    {book?.open?.length>0&&<PaperTrades book={{...book,closed:[]}} bare onClose={id=>post('/api/v1/technical/paper/'+id+'/close',{})} busy={busy}/>}
+    <PaperTrades book={book} bare onClose={id=>post('/api/v1/technical/paper/'+id+'/close',{})} busy={busy}/>
   </section>;
 }

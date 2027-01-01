@@ -319,6 +319,6 @@ export default function Expiry({tab='index',name:fixed=''}){
       {view==='perf'&&<Perf/>}
       <p className="small ta-tested-warn">{d.card?.not_proven} The score is a weighted checklist, not a probability or a trained AI model. {d.disclaimer}</p>
     </div>}
-    <PaperTrades book={book} onClose={close} busy={busy} bare/>
+    <PaperTrades book={book&&{...book,closed:[],recent:null}} onClose={close} busy={busy} bare/>
   </section>;
 }

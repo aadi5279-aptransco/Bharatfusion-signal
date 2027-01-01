@@ -82,6 +82,14 @@ class ScreenTests(unittest.TestCase):
         self.assertIn("new Event('paper-changed')", paper)
         self.assertLess(page('F&O Stocks').index('OpenPaper'), page('F&O Stocks').index('e(Tools'))
 
+    def test_a_finished_paper_trade_leaves_the_screen_free_for_the_next(self):
+        paper = (SRC/'paper_trades.jsx').read_text('utf-8')
+        self.assertIn('Ready for a new trade.', paper)
+        self.assertIn('{past&&done.length>0&&', paper)                                         # the past trades are behind their button
+        self.assertIn('Past paper trades (', paper)
+        for name in ('expiry', 'strike_oi'):
+            self.assertIn('{...book,closed:[],recent:null}', (SRC/(name+'.jsx')).read_text('utf-8'), name)
+
     def test_a_printed_report_holds_its_closed_parts(self):
         self.assertIn("addEventListener('beforeprint',all)", MAIN)
 

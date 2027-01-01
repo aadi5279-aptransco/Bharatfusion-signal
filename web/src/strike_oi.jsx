@@ -94,6 +94,6 @@ export default function StrikeOI({name:index='NIFTY'}){
       <p className="small muted">{d.method}</p>
       <p className="small ta-tested-warn">{d.tested} The score is a set of written rules, not a trained AI model.</p>
     </>}
-    <PaperTrades book={book} onClose={close} busy={busy} bare/>
+    <PaperTrades book={book&&{...book,closed:[],recent:null}} onClose={close} busy={busy} bare/>
   </section>;
 }

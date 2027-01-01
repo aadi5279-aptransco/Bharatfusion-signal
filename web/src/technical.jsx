@@ -310,9 +310,8 @@ export default function TechnicalAnalysis(){
       {latest.length>0&&<div className="ta-recent"><span className="small muted">Lately:</span>{latest.map(x=><button type="button" key={x.symbol+x.day} className="shortlist-chip" onClick={()=>run(x.symbol)} title={'Analysed '+when(x.built)}>
         {x.symbol} <span className={sideTone(x.decision)}>{x.decision}</span></button>)}</div>}
     </form>
-    {book?.open?.length>0&&<PaperTrades book={{...book,closed:[]}} onClose={closePaper} busy={paperBusy}/>}
+    {(book?.open?.length>0||book?.recent||!r)&&<PaperTrades book={r&&book?{...book,closed:[]}:book} onClose={closePaper} busy={paperBusy}/>}
     {error&&<p className="notice warning" role="alert">{error}</p>}
-    {!r&&book?.closed?.length>0&&<details className="section fold"><summary><span className="fold-title">Closed paper trades</span><span className="fold-hint">{book.closed.length}</span></summary><PaperTrades book={{...book,open:[]}} bare/></details>}
     {r&&<>
       <section className="ta-hero">
         <div className="ta-hero-left">

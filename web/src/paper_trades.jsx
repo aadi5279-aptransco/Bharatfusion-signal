@@ -12,17 +12,15 @@ async function call(url,body){const r=await fetch(url,body===undefined?{cache:'n
   const d=await r.json();if(!r.ok)throw Error(d.error||'Request failed');return d;}
 function Chip({t,children,title}){return <span className={'ta-chip '+(t||'flat')} title={title}>{children}</span>;}
 
+// Open trades in a table. A finished one leaves it at once: one line tells for ten minutes how it ended, and it stays behind the "Past paper trades" button.
 export function PaperTrades({book,onClose,busy,bare}){
-  if(!book||(!book.open?.length&&!book.closed?.length))return null;
+  const [past,setPast]=useState(false);
+  if(!book||(!book.open?.length&&!book.closed?.length&&!book.recent))return null;
   const rs=v=>Number.isFinite(v)?(v>0?'+':v<0?'−':'')+'₹'+Math.abs(Math.round(v)).toLocaleString('en-IN'):'—';
   const Wrap=bare?'div':'section';
-  const T=book.totals||{};
-  return <Wrap className={bare?'ta-paper-inner':'section ta-paper'} aria-label="Paper trades">
-    <div className="ta-paper-head"><h3>Paper trades · live profit and loss</h3>
-      <span className="small">Open <b className={tone(T.open_net)}>{rs(T.open_net)}</b> · closed today <b className={tone(T.today_net)}>{rs(T.today_net)}</b> · all closed <b className={tone(T.closed_net)}>{rs(T.closed_net)}</b> ({T.won||0} of {T.closed||0} won)</span></div>
-    {book.error&&<p className="small ta-tested-warn">{book.error}</p>}
-    <div className="tablewrap"><table className="ta-table ta-paper-table"><thead><tr><th>Contract</th><th>Style</th><th>Bought</th><th>Now / sold</th><th>Stop</th><th>Targets</th><th>{'P&L (after costs)'}</th><th>Status</th><th/></tr></thead>
-      <tbody>{[...(book.open||[]),...(book.closed||[]).slice(0,15)].map(t=>{const open=t.status==='open';return <tr key={t.id} className={open?'ta-paper-open':''}>
+  const T=book.totals||{},last=book.recent,live=book.open?.length>0,done=book.closed||[];
+  const table=rows=><div className="tablewrap"><table className="ta-table ta-paper-table"><thead><tr><th>Contract</th><th>Style</th><th>Bought</th><th>{rows[0]?.status==='open'?'Now':'Sold'}</th><th>Stop</th><th>Targets</th><th>{'P&L (after costs)'}</th><th>Status</th><th/></tr></thead>
+      <tbody>{rows.map(t=>{const open=t.status==='open';return <tr key={t.id} className={open?'ta-paper-open':''}>
         <td><b>{t.contract}</b><br/><small className="muted">{t.lot} units · opened {when(t.opened)}</small></td>
         <td>{t.style}</td>
         <td>{money(t.entry)}</td>
@@ -31,27 +29,35 @@ export function PaperTrades({book,onClose,busy,bare}){
         <td>{(t.targets||[]).map((v,i)=><span key={i} className={t.stage>i?'up':''}>{n2(v)}{i<t.targets.length-1?' · ':''}</span>)}</td>
         <td><b className={tone(t.pnl_net)}>{rs(t.pnl_net)}</b><small className="muted"><br/>{t.pnl_pct>0?'+':''}{t.pnl_pct}% · costs ₹{Math.round(t.cost)}</small></td>
         <td>{open?<Chip t="info">Open</Chip>:<span className="small">{t.exit_reason}<br/><span className="muted">{when(t.closed)}</span></span>}</td>
-        <td>{open&&<button type="button" className="theme-btn" disabled={busy} onClick={()=>onClose(t.id)}>Close now</button>}</td></tr>;})}</tbody></table></div>
-    <p className="small muted">{book.rules} Prices refresh every 10 seconds while a trade is open. Use it to judge the trade before placing it yourself in your broker account.</p>
+        <td>{open&&<button type="button" className="theme-btn" disabled={busy} onClick={()=>onClose(t.id)}>Close now</button>}</td></tr>;})}</tbody></table></div>;
+  return <Wrap className={bare?'ta-paper-inner':'section ta-paper'} aria-label="Paper trades">
+    {live&&<><div className="ta-paper-head"><h3>Paper trades · live profit and loss</h3><span className="small">Open <b className={tone(T.open_net)}>{rs(T.open_net)}</b></span></div>
+      {book.error&&<p className="small ta-tested-warn">{book.error}</p>}
+      {table(book.open)}
+      <p className="small muted">{book.rules} Prices refresh every 10 seconds while a trade is open. Use it to judge the trade before placing it yourself in your broker account.</p></>}
+    {last&&<p className="small ta-paper-last" role="status">Paper trade closed: <b>{last.contract}</b> · {last.exit_reason} · sold at {money(last.exit)} · <b className={tone(last.pnl_net)}>{rs(last.pnl_net)}</b> after costs. Ready for a new trade.</p>}
+    {done.length>0&&<p className="ta-paper-past"><button type="button" className={'shortlist-chip'+(past?' on':'')} aria-expanded={past} onClick={()=>setPast(!past)}>Past paper trades ({T.closed||done.length})</button></p>}
+    {past&&done.length>0&&<><p className="small">Closed today <b className={tone(T.today_net)}>{rs(T.today_net)}</b> · all closed <b className={tone(T.closed_net)}>{rs(T.closed_net)}</b> ({T.won||0} of {T.closed||0} won)</p>{table(done.slice(0,15))}</>}
   </Wrap>;
 }
 
 
-/** The paper book with polling: every 5 s while a trade is open. */
+/** The paper book with polling: every 5 s while a trade is open, every 30 s while the line about the last one shows. A change in one place reaches all of them. */
 export function usePaperBook(){
   const [book,setBook]=useState(null);
   const load=()=>call(ROOT).then(setBook).catch(()=>{});
-  useEffect(()=>{load();},[]);
-  useEffect(()=>{if(!book?.open?.length)return;const id=setInterval(load,5000);return()=>clearInterval(id);},[book?.open?.length]);
-  return [book,setBook,load];
+  const changed=b=>{setBook(b);window.dispatchEvent(new Event('paper-changed'));};
+  useEffect(()=>{load();window.addEventListener('paper-changed',load);return()=>window.removeEventListener('paper-changed',load);},[]);
+  const open=!!book?.open?.length,recent=!!book?.recent;
+  useEffect(()=>{if(!open&&!recent)return;const id=setInterval(load,open?5000:30000);return()=>clearInterval(id);},[open,recent]);
+  return [book,changed,load];
 }
 
-/** Open paper trades stay on the tab while its paper trading form is closed; nothing is shown without one. */
+/** Open paper trades stay on the tab while its paper trading form is closed, and the line about the one that just ended; else nothing is shown. */
 export function OpenPaper(){
-  const [book,setBook,reload]=usePaperBook(),[busy,setBusy]=useState(false),[msg,setMsg]=useState('');
-  useEffect(()=>{window.addEventListener('paper-changed',reload);return()=>window.removeEventListener('paper-changed',reload);},[]);
+  const [book,setBook]=usePaperBook(),[busy,setBusy]=useState(false),[msg,setMsg]=useState('');
   const close=async id=>{setBusy(true);setMsg('');try{setBook(await call(ROOT+'/'+id+'/close',{}));}catch(x){setMsg(x.message);}finally{setBusy(false);}};
-  if(!book?.open?.length)return null;
+  if(!book?.open?.length&&!book?.recent)return null;
   return <section className="section ta-paper ta" aria-label="Open paper trades">{msg&&<p className="small ta-tested-warn" role="alert">{msg}</p>}<PaperTrades book={{...book,closed:[]}} onClose={close} busy={busy} bare/></section>;
 }
 
@@ -62,7 +68,7 @@ export function FnoPaper(){
   useEffect(()=>{call(ROOT+'/fno-stocks').then(setList).catch(()=>{});},[]);
   const price=async(sym,sd)=>{const s=(sym||symbol).trim().toUpperCase();if(!s)return;setSymbol(s);setSide(sd);setBusy(true);setMsg('');setTicket(null);
     try{setTicket(await call(ROOT+'/stock?symbol='+encodeURIComponent(s)+'&side='+sd));}catch(x){setMsg(x.message);}finally{setBusy(false);}};
-  const open=async()=>{setBusy(true);setMsg('');try{setBook(await call(ROOT+'/stock',{symbol:ticket.symbol,side:ticket.card.side}));setTicket(null);window.dispatchEvent(new Event('paper-changed'));}
+  const open=async()=>{setBusy(true);setMsg('');try{setBook(await call(ROOT+'/stock',{symbol:ticket.symbol,side:ticket.card.side}));setTicket(null);}
     catch(x){setMsg(x.message);}finally{setBusy(false);}};
   const close=async id=>{setBusy(true);try{setBook(await call(ROOT+'/'+id+'/close',{}));}catch(x){setMsg(x.message);}finally{setBusy(false);}};
   const c=ticket?.card,lv=c?.levels;
@@ -97,6 +103,6 @@ export function FnoPaper(){
       {c.note&&<p className="small muted">{c.note}</p>}
       <p className="small ta-tested-warn">{c.tested}</p>
     </article>}
-    <PaperTrades book={book?{...book,open:[]}:book} onClose={close} busy={busy} bare/>
+    <PaperTrades book={book?{...book,open:[],recent:null}:book} onClose={close} busy={busy} bare/>
   </section>;
 }
