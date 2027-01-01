@@ -427,8 +427,8 @@ class Desk:
             e, t = c['entry'], c['targets']
             s = 1 if c['side'] == 'CE' else -1
             stop = c['sl2'] if c['stage'] == 0 else e if c['stage'] == 1 else t[0]
-            gone = c['stage'] == 0 and u and s*(u['last']-c['underlying']['sl2']) <= 0
-            whole = c.get('source') == 'tools'                # as tested: everything out at SL1, nothing sold before target 3
+            whole = c.get('source') == 'tools'                # as tested: everything out at SL1, nothing sold before target 3, only the option's price counts
+            gone = not whole and c['stage'] == 0 and u and s*(u['last']-c['underlying']['sl2']) <= 0
             if whole and c['stage'] == 0:
                 stop = c['sl1']
             if c['stage'] == 0 and not c['half'] and not whole and px <= c['sl1']:
@@ -437,7 +437,7 @@ class Desk:
                 self._tell(c, 'sl1', f"{c['name']}: SL1 on {c['contract']}", f'₹{px:,.2f}: half out; with one lot, all out. SL2 is ₹{c["sl2"]:,.2f}. Watch only.')
             if px <= stop or gone:
                 word = ('SL1 reached' if whole else 'SL2 reached') if px <= stop and c['stage'] == 0 else 'The sweep level broke' if gone else 'Back at the entry after target 1' if c['stage'] == 1 else 'Back at target 1'
-                self._close(c, px, 'TRAIL' if c['stage'] else 'SL1' if whole and not gone else 'SL2', f'{word} at ₹{px:,.2f}', now)
+                self._close(c, px, 'TRAIL' if c['stage'] else 'SL1' if whole else 'SL2', f'{word} at ₹{px:,.2f}', now)
             else:
                 while c['status'] == 'OPEN' and c['stage'] < 3 and px >= t[c['stage']]:
                     c['stage'] += 1

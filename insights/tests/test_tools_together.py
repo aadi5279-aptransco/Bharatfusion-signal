@@ -158,6 +158,15 @@ class Calls(unittest.TestCase):
         self.assertEqual((c['status'], c['why'], c['left']), ('CLOSED', 'SL1', 0.))
         self.assertLess(c['result_pct'], -14)
 
+    def test_only_the_price_of_the_option_ends_it_as_in_the_back_test(self):
+        self.e.agree('NIFTY', self.now)
+        c = self.e.desk.calls['NIFTY'][0]
+        self.e.desk._follow(c, dict(bid=110.), dict(last=c['underlying']['sl2']-50), self.now+timedelta(minutes=5))
+        self.assertEqual(c['status'], 'OPEN')
+        c['underlying']['sl2'] = None                          # a setup without a level on the index still can be followed
+        self.e.desk._follow(c, dict(bid=110.), dict(last=25000.), self.now+timedelta(minutes=6))
+        self.assertEqual(c['status'], 'OPEN')
+
     def test_the_stop_steps_up_and_nothing_is_sold_before_target_3(self):
         self.e.agree('NIFTY', self.now)
         c = self.e.desk.calls['NIFTY'][0]
