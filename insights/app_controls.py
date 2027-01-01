@@ -22,7 +22,7 @@ def register(app):
         if not local() or not secrets.compare_digest(request.headers.get('X-App-Control',''),token):
             return jsonify(error='Invalid local application control request'),403
         callback=app.extensions.get('shutdown_server')
-        if not callable(callback):return jsonify(error='Restart using the updated START_INSIGHTS.bat launcher to enable Exit'),409
+        if not callable(callback):return jsonify(error='Close the black window of the app and start it again with START.bat to enable Exit'),409
         with lock:
             if state['requested']:return jsonify(status='SHUTDOWN_REQUESTED'),202
             state['requested']=True

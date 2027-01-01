@@ -89,7 +89,7 @@ exit /b 1
 :built
 echo [6/6] Checking Technical Analysis, option cards, strike reading, the expiry tool and its traps, period levels, the Chart Reader link and drawings, paper trades, sector lists, order flow, fundamental report sources, versions, catalysts, conviction, economy and industry, the combined assessment, the Institutional Research desk, the Phase 11 QA checklist, Scanner and AI Dash board, a few seconds...
 set "PYTHON_DOTENV_DISABLED=1"
-set "CHECKS=insights.tests.test_tools_together insights.tests.test_own_setups insights.tests.test_chart_layers insights.tests.test_screens insights.tests.test_growth_swing insights.tests.test_holidays insights.tests.test_index_desk insights.tests.test_technical insights.tests.test_strike_oi insights.tests.test_expiry insights.tests.test_job_lock insights.tests.test_orderflow insights.tests.test_sector_flow insights.tests.test_stock_scanner insights.tests.test_ai_dashboard insights.tests.test_phase4_tabs insights.tests.test_stop_running_app insights.tests.test_levels insights.tests.test_expiry_traps insights.tests.test_chart_link insights.tests.test_drawings insights.tests.test_drawing_patterns insights.tests.test_fundamentals insights.tests.test_fundamental_provenance insights.tests.test_fundamental_phase7 insights.tests.test_fundamental_phase8 insights.tests.test_combined insights.tests.test_research_desk insights.tests.test_qa_phase11 insights.tests.test_opening insights.tests.test_stretch insights.tests.test_stretch_swing insights.tests.test_splits insights.tests.test_actions insights.tests.test_job_lock insights.tests.test_positional insights.tests.test_market_news_filter insights.tests.test_chart_verdict insights.tests.test_preopen insights.tests.test_premarket_rebuild insights.tests.test_buildup insights.tests.test_strong insights.tests.test_entry_check insights.tests.test_stops insights.tests.test_fno_movers"
+set "CHECKS=insights.tests.test_start_app insights.tests.test_tools_together insights.tests.test_own_setups insights.tests.test_chart_layers insights.tests.test_screens insights.tests.test_growth_swing insights.tests.test_holidays insights.tests.test_index_desk insights.tests.test_technical insights.tests.test_strike_oi insights.tests.test_expiry insights.tests.test_job_lock insights.tests.test_orderflow insights.tests.test_sector_flow insights.tests.test_stock_scanner insights.tests.test_ai_dashboard insights.tests.test_phase4_tabs insights.tests.test_stop_running_app insights.tests.test_levels insights.tests.test_expiry_traps insights.tests.test_chart_link insights.tests.test_drawings insights.tests.test_drawing_patterns insights.tests.test_fundamentals insights.tests.test_fundamental_provenance insights.tests.test_fundamental_phase7 insights.tests.test_fundamental_phase8 insights.tests.test_combined insights.tests.test_research_desk insights.tests.test_qa_phase11 insights.tests.test_opening insights.tests.test_stretch insights.tests.test_stretch_swing insights.tests.test_splits insights.tests.test_actions insights.tests.test_job_lock insights.tests.test_positional insights.tests.test_market_news_filter insights.tests.test_chart_verdict insights.tests.test_preopen insights.tests.test_premarket_rebuild insights.tests.test_buildup insights.tests.test_strong insights.tests.test_entry_check insights.tests.test_stops insights.tests.test_fno_movers"
 .venv\Scripts\python.exe -m unittest -q %CHECKS% >nul 2>&1
 if errorlevel 1 (
  echo The check found a problem. Details:
@@ -212,11 +212,14 @@ echo Crude Oil 14:00 to 15:00 and 18:30 to 22:30. No call is given in the quiet 
 echo Candle and Renko charts open and close under the plan, with buy and sell zones, Smart Money Concepts and traps.
 echo New in Swing Trades: your "Inside candle" and "9-21 EMA pullback". New in Positional: your "Bollinger squeeze". All three lost money on
 echo past data, as written and with the best of 1,296 repairs, so they are watch-only ^(insights\own_setups_study.py^).
+echo To open the app from now on, double-click START.bat: nothing to type and no black window that stays open. It opens the page when the
+echo app is ready, and only the page when the app is already running. To stop the app press Exit at the top of its page.
+echo START_INSIGHTS.bat still works, with its window. The old desktop scanner is now START_OLD_SCANNER.bat.
 echo Paper trades are kept in %USERPROFILE%\.bharatsignal-insights\technical\paper_options.json and survive this setup.
 echo.
 echo SETUP COMPLETE.
 choice /c YN /n /m "Start the app now? Press Y or N: "
 if errorlevel 2 goto done
-start "" "%~dp0START_INSIGHTS.bat"
+start "" "%~dp0START.bat"
 :done
 endlocal

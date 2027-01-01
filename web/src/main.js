@@ -991,7 +991,7 @@ function MultibaggerResearch({data}) {
 function App(){
  const [exitState,setExitState]=useState('idle');const [exitError,setExitError]=useState('');
  const onExit=async()=>{
-  if(exitState!=='idle'||!window.confirm('Exit BharatSignal and stop all background scans? Start it again with START_INSIGHTS.bat.'))return;
+  if(exitState!=='idle'||!window.confirm('Exit BharatSignal and stop all background scans? Start it again with START.bat.'))return;
   setExitState('busy');setExitError('');
   try{const c=await api('/api/v1/app/control');if(!c.can_exit)throw Error('Exit needs the updated launcher. Restart the application once after installing this update.');
    await api('/api/v1/app/exit',{method:'POST',headers:{'X-App-Control':c.token}});setExitState('requested');
@@ -1098,7 +1098,7 @@ function App(){
        e(Signals,{items:data.signals||[],empty:data.status||'No qualifying signals.'})))),count(data.signals)],smart(),oi(),evidence(),scan()]})),
   'FII Stock Deals':()=>{const named=count(data.bought,data.sold);return e(React.Fragment,null,named?e(FIIStockDealsPanel):null,e(FIIHoldingsPanel),named?null:e(Tools,{tools:[['NSE bulk and block deals',()=>e(FIIStockDealsPanel)]]}));}};
  const page=()=>e(React.Fragment,{key:active},(PAGES[active]||PAGES.Dashboard)());
- if(exitState==='requested')return e('main',{className:'content'},e('section',{className:'panel',style:{padding:32}},e('h1',null,'Exit requested'),e('p',null,'BharatSignal is shutting down its local server and background scans. You can close this browser tab.'),e('p',null,'To open it again, double-click START_INSIGHTS.bat. Your settings and saved data are retained.')));
+ if(exitState==='requested')return e('main',{className:'content'},e('section',{className:'panel',style:{padding:32}},e('h1',null,'Exit requested'),e('p',null,'BharatSignal is shutting down its local server and background scans. You can close this browser tab.'),e('p',null,'To open it again, double-click START.bat. Your settings and saved data are retained.')));
  return e('div',{className:'shell'},
   e('aside',{className:'sidebar'},e('div',{className:'brand'},e('div',{className:'brand-icon'},'B'),e('div',null,e('strong',null,'BHARATSIGNAL'),e('small',null,'FUSION · PRO'))),
    e('nav',{'aria-label':'Tabs'},NAV_GROUPS.map(([group,labels])=>e('div',{className:'nav-group',key:group},e('div',{className:'nav-caption'},group),

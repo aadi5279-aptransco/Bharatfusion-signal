@@ -1,6 +1,6 @@
 # BharatSignal Fusion — Market Insights (additive research edition)
 
-**Status:** Locally runnable Flask + React research UI, **not** an OpenAlgo code fork. All original Tkinter files remain intact; use `START.bat` for the legacy desktop UI or `START_INSIGHTS.bat` for the new web UI. No OpenAlgo source was copied. Vendored Kronos files retain their upstream attribution/license.
+**Status:** Locally runnable Flask + React research UI, **not** an OpenAlgo code fork. All original Tkinter files remain intact; use `START.bat` for the new web UI (`START_INSIGHTS.bat` does the same with a console window) or `START_OLD_SCANNER.bat` for the legacy desktop UI. No OpenAlgo source was copied. Vendored Kronos files retain their upstream attribution/license.
 
 ## First-time Windows setup
 
@@ -12,7 +12,7 @@
 4. Trading holidays need no work: the app reads NSE's own list once a day, and the next year's from 1 December (`insights/holidays.py`, saved in `nse_holidays.json` in the app's data folder). `INSIGHTS_HOLIDAY_FILE` is optional: a file with this year's `year` and `holidays` adds days, and its `special_sessions` map reviewed weekend sessions to FULL or SHORT.
 5. For relative-strength intraday scans, verify and edit `insights_sector_map.example.json`, then set `INSIGHTS_SECTOR_MAP_FILE` in `.env` to its full path. Only symbols represented in the official Dhan instrument master are scanned.
 6. Optional: provide **licensed, dated** delivery data for BTST via `INSIGHTS_LICENSED_DELIVERY_FILE` referencing JSON of the form `{"date":"YYYY-MM-DD","values":{"SYMBOL":48.2}}`; also needs 20 prior completed sessions' matched-time intraday volume, obtained from Dhan. No delivery data is scraped.
-7. Run `START_INSIGHTS.bat`, then open **http://127.0.0.1:8765**. Keep the console running. The Flask API binds only to `127.0.0.1`.
+7. Double-click `START.bat`: it starts the app without a window and opens **http://127.0.0.1:8765**. Stop it with Exit on the page. The Flask API binds only to `127.0.0.1`.
 
 The UI polls `/api/v1` for cached results. Scheduled scans run at/after **09:20**, **10:00**, **15:00** IST, plus dashboard refresh on five-minute clock boundaries, only within configured trading sessions. Scans may finish late if Dhan is slow; no jobs overlap. The UI shows last refresh and unavailable states. Automatic scan operation requires a running PC with internet and valid Dhan entitlements.
 

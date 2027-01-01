@@ -72,10 +72,10 @@ A pattern match is not necessarily a current entry. Historical/expired triggers,
 2. Extract BharatSignal_Fusion_Kronos_v0.7.1.zip.
 3. Copy the files inside BharatSignal_Fusion into your existing application folder. Replace matching files; keep your existing .venv folder.
 4. Double-click UPDATE_CHECK.bat. Wait for the checks to pass.
-5. Double-click START.bat. The title should show 0.7.1.
+5. Double-click START_OLD_SCANNER.bat. The title should show 0.7.1.
 6. Select DHAN LIVE, enter your Dhan client ID and token locally, then click **Connect / Start background** once. Keep the PC awake and connected.
 
-No new dependencies from 0.5.2. For a new installation, run INSTALL.bat, INSTALL_AI.bat and INSTALL_KRONOS.bat as needed before START.bat. Never send your token in chat.
+No new dependencies from 0.5.2. For a new installation, run INSTALL.bat, INSTALL_AI.bat and INSTALL_KRONOS.bat as needed before START_OLD_SCANNER.bat. Never send your token in chat.
 
 ## Five-minute background updates and instant cached tabs
 

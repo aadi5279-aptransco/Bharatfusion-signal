@@ -16,6 +16,8 @@ def main():
     from insights.config import API_BIND,API_PORT
     from insights.api import create_app
     app=create_app()
+    if os.getenv('INSIGHTS_QUIET'):                  # started by START.bat: app.log keeps warnings, not every page request
+        import logging;logging.getLogger('werkzeug').setLevel(logging.WARNING)
     serve(app,API_BIND,API_PORT)
 
 
