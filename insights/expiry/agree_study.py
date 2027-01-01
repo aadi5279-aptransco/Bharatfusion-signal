@@ -24,6 +24,10 @@ RESULT, 1 January 2027, per cent of the premium a trade after costs (trades, pro
     strike + smart + checks              +1.67 (153, 1.17) / +0.13             +0.61 (100, 1.06) / -1.08
     strike held + smart + checks         +1.06 (128, 1.12) / +0.87             +2.59 (81, 1.27) / -0.09
   (Two stops: since the live check of that day SL2 is at least 1.3 times as far as SL1; on EARLIER the last line is then +0.80 instead of +0.87.)
+  Close stops (1 January 2027, after live Crude Oil showed a stop 2.8% away). Setups of the expiry tool alone whose own stop is closer than 8%: -3.45% (22) on
+  EARLIER, -0.99% (22) on LATER; between 8 and 15%: -2.33% (190) and -7.64% (109); 15% or more: +1.13% (431) and +2.75% (213). A wider stop for the close ones did
+  not help. agree.ROOM asks for 8%: it takes nothing from the calls in the signal times (none had a closer one). Asking for 15% made those calls worse on EARLIER
+  (+3.12%, 35 trades, against +4.63%, 47) and better only on LATER, so it is not used.
   No tool is good on its own in both periods; all of them together were above zero in both, with everything out at SL1. That is the rule of agree.py. The 95%
   ranges include zero (-3.6 to +5.7 and -6.0 to +11.1), so it is a lead, not proof. By time of day: timing_study.py.
 
@@ -41,6 +45,7 @@ import numpy as np
 import pandas as pd
 
 from insights.expiry import entry_check as EC, stops as ST, study as Y
+from insights.expiry.agree import ROOM
 from insights.technical import option_math as OM, strike_oi as SO, strike_oi_study as W
 
 OUT = Y.HOME/'agree_readings.json'
@@ -157,13 +162,17 @@ def groups(read):
     smart = lambda c: c['states'][1] == EC.YES
     checks = lambda c: EC.NO not in c['states'] and sum(x == EC.YES for x in c['states']) >= 3
     score = lambda c: c['score'] >= 65
+    room = lambda c: c['entry'] > 0 and (c['entry']-c['stop'])/c['entry'] >= ROOM
     return {'expiry tool alone': lambda c: True, 'score 65+': score, 'strike': strike, 'strike held': held, 'smart money': smart, 'checks': checks,
             'strike + smart': lambda c: strike(c) and smart(c), 'strike + checks': lambda c: strike(c) and checks(c), 'smart + checks': lambda c: smart(c) and checks(c),
             'strike + smart + checks': lambda c: strike(c) and smart(c) and checks(c), 'strike held + smart + checks': lambda c: held(c) and smart(c) and checks(c),
+            'expiry tool alone, room': room, 'expiry tool alone, close stop': lambda c: not room(c), 'all agree, room': lambda c: held(c) and smart(c) and checks(c) and room(c),
+            'all agree, close stop': lambda c: held(c) and smart(c) and checks(c) and not room(c),
             'all four, score 65+': lambda c: strike(c) and smart(c) and checks(c) and score(c)}
 
 
-def table(period):
+def table(period, window=None, only=None):
+    """window: entries between these minutes of the day only."""
     from insights.expiry import stop_study as SS
     Y._G or Y._init()
     rows = json.loads((Y.HOME/'entry_checks.json').read_text('utf-8'))
@@ -171,7 +180,9 @@ def table(period):
     lo, hi = dict(EARLIER=Y.EARLIER, LATER=Y.LATER)[period]
     path, out = SS.paths(), []
     for name, on in groups(read).items():
-        mine = [c for c in rows if lo <= c['t'][:10] <= hi and on(c)]
+        if only and not any(w in name for w in only):
+            continue
+        mine = [c for c in rows if lo <= c['t'][:10] <= hi and on(c) and (window is None or window[0] <= int(c['t'][11:13])*60+int(c['t'][14:16]) < window[1])]
         for two in (False, True):
             r = pd.DataFrame(replay(mine, path, two), columns=['day', 'pct'])
             if len(r) < 5:
@@ -189,4 +200,4 @@ if __name__ == '__main__':
         build()
     else:
         pd.set_option('display.width', 200)
-        print(table(sys.argv[1]).to_string(index=False))
+        print(table(sys.argv[1], *(((585, 645), ('all agree', 'strike held + smart')) if sys.argv[2:] == ['signals'] else ())).to_string(index=False))

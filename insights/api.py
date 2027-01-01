@@ -341,6 +341,12 @@ def create_app(service=None):
 
     from insights.app_controls import register
     register(app)
+    from insights.data_layer.transport import first
+    # What is asked for on a page goes before the requests of the background scans at Dhan.
+    @app.before_request
+    def _asked_first():first(True)
+    @app.teardown_request
+    def _asked_done(_error=None):first(False)
     @app.before_request
     def limit_requests():
         # Only the CSV import needs a larger body than existing endpoints.

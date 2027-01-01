@@ -15,6 +15,9 @@ const WORD={CE:'BUY CE',PE:'BUY PE',WAIT:'WAIT',CLOSED:'Closed'};
 const RESULT={SL1:'Stop-loss (SL1)',SL2:'Stop-loss',T3:'Target 3',TRAIL:'Out after a target',TIME:'Closed at the end of the day',OPEN:'Still open'};
 const chip=w=>w==='CE'?'up':w==='PE'?'down':'flat';
 
+// Tools that are not among the four of the plan and show entries of their own.
+const OTHER=new Set(['Breakout and retest','ATM premium','Order flow']);
+
 function Level({name,price,sub,cls,hit}){return <div className={'dk-level '+(cls||'')+(hit?' hit':'')}><dt>{name}{hit?' ✓':''}</dt><dd>{price}</dd><small>{sub}</small></div>;}
 
 function Call({c,paper,busy}){
@@ -113,7 +116,7 @@ export default function IndexDesk({tools=[]}){
       {row.call?<Call c={row.call} paper={n=>post('/api/v1/technical/paper/call',{name:n})} busy={busy}/>
         :<Plan p={row.together} ch={ch}/>}
       <div className="dk-tools"><span className="small muted">Tools for {NAMES[name]}:</span>{tools.map(([label])=><button key={label} type="button" className={'shortlist-chip'+(tool===label?' on':'')} aria-expanded={tool===label} onClick={()=>setTool(tool===label?'':label)}>{label}</button>)}</div>
-      {open&&<div className="dk-tool" key={tool+name}>{open[1](name)}</div>}
+      {open&&<div className="dk-tool" key={tool+name}>{OTHER.has(tool)&&<p className="notice small">This tool is for study. Its entries are not a signal: buy only when the plan above says CONFIRMED.</p>}{open[1](name)}</div>}
       <DeskCharts symbol={name==='CRUDEOIL'?'CRUDE OIL':name} plan={lines(row)}/>
       {ch&&<dl className="dk-market">
         <div><dt>Trend (15 min, 1 hour)</dt><dd>{row.now.trend||'—'}</dd></div><div><dt>VWAP</dt><dd>{n0(row.now.vwap)}</dd></div>

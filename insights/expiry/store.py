@@ -131,6 +131,11 @@ class Store:
         return [json.loads(b) for (b,) in self._all('SELECT body FROM calls ORDER BY bar DESC LIMIT ?', (limit,))]
 
     # Alerts
+    def seen(self, key):
+        """Was this message sent before? Nothing is written."""
+        with self.lock, closing(self._db()) as db:
+            return db.execute('SELECT 1 FROM alerts WHERE k=?', (key,)).fetchone() is not None
+
     def once(self, key, ts):
         with self.lock, closing(self._db()) as db, db:
             cur = db.execute('INSERT OR IGNORE INTO alerts VALUES(?,?)', (key, int(ts)))

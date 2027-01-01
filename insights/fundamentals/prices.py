@@ -14,6 +14,8 @@ import threading
 import numpy as np
 import pandas as pd
 
+from insights.data_layer.transport import first, is_first
+
 YEARS = (1, 2, 5)
 DAYS = 5*366+45
 RATIOS = (1/2, 1/3, 1/4, 1/5, 1/10, 2/3, 2, 3, 4, 5, 10, 1.5)
@@ -124,7 +126,7 @@ def load(broker, ids, symbol, peers, now, limit=8, cache=None):
             return get(item)
         except Exception as exc:
             return exc
-    with ThreadPoolExecutor(4) as pool:              # Dhan's data limit is well above 4 requests at a time.
+    with ThreadPoolExecutor(4,initializer=first,initargs=(is_first(),)) as pool:              # Dhan's data limit is well above 4 requests at a time.
         got = list(pool.map(safe, items))
     if isinstance(got[0], Exception):
         raise got[0]

@@ -70,6 +70,9 @@ def _sector_map():
 SCHEDULED_WAIT=30.   # Seconds a scheduled scan waits for the Dhan scan lock (insights/job_lock.py).
 
 
+LATE_START=20.                                             # seconds
+
+
 class InsightsService:
     def __init__(self,broker=None,root=None):
         self.broker=broker or DhanReadOnly();self.root=Path(root or ROOT)
@@ -146,7 +149,7 @@ class InsightsService:
         self.smart_money.jobs.append(self.weekly.tick)          # the weekly watchlist, on Saturday or Sunday
         self.gap_finder=GapFinder(self.broker,self.root,_holiday_set)
         self.triple_ema=TripleEma(self.broker,self.root,_holiday_set,busy=self._job_lock.locked)
-        self.option_retest=OptionRetest(self.broker,self.root,_holiday_set,busy=self._job_lock.locked,notify=self.event_center.publish)
+        self.option_retest=OptionRetest(self.broker,self.root,_holiday_set,busy=self._job_lock.locked,notify=self.event_center.publish,backs=self.expiry.backs)
         self._done=set();self._thread=None;self._stop=threading.Event()
         self._shortlist_date=None
         self._shortlist_finalized=False
@@ -2001,7 +2004,12 @@ class InsightsService:
 
     def start(self):
         if self._thread:return
-        self.positional_scanner.start()
+        def later():
+            # These three work through hundreds of shares at once. Started with the rest they held up the first page for 5 to 20 seconds
+            # (measured on 1 January 2027), so the page comes first.
+            if self._stop.wait(LATE_START):return
+            for part in (self.positional_scanner,self.gap_finder,self.triple_ema):part.start()
+        threading.Thread(target=later,name='LateStarts',daemon=True).start()
         self.index_orderflow.start()
         self.smart_money.start()
         def context_worker():
@@ -2016,8 +2024,6 @@ class InsightsService:
         threading.Thread(target=context_worker,name='MarketContext',daemon=True).start()
         threading.Thread(target=holidays.keep,args=(self._stop,self.event_center.publish),name='Holidays',daemon=True).start()
         self.event_center.start()
-        self.gap_finder.start()
-        self.triple_ema.start()
         self.option_retest.start()
         self.expiry.start()
         self.premarket_followthrough.start()

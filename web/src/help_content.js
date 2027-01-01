@@ -108,6 +108,7 @@ export const TABS = {
   'Index Options': {
     intro: 'One steady call per index and Crude Oil, with entry, SL1, SL2 and three targets in rupees. Prices are read every 30 seconds.',
     steps: ['Pick an index or Crude Oil at the top. Everything below follows it: the plan, the charts and every tool.',
+      'The bell tells you about an index only when its plan is CONFIRMED. Breakout and retest, ATM premium and Order flow are for study: their entries are no signal by themselves. An entry whose stop is closer than 8% of the option price is not taken, because ordinary swings reach it.',
       'Under the plan each of the four tools says why it agrees, is against it, or does not back it yet, in plain words and with the numbers. "What to do" says the same in one line. Read it before every trade.',
       'The plan compares four tools: Expiry tool, Strike reading, Smart money and Seven checks. It shows entry, SL1, SL2 and targets 1 to 3 all the time, but only CONFIRMED is a signal. "No call now" means at least one tool is against it or not ready: the prices are for reference.',
       'CONFIRMED comes only when all four agree in a movement time of that index. On past NIFTY options that rule made +4.6% a trade (47 trades) and +9.5% (27 trades) in the two test periods, with everything out at SL1. Few trades, so a lead, not proof; on the other indices and Crude Oil it is not tested.',

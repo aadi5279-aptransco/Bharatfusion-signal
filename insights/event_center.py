@@ -26,7 +26,10 @@ def safe_url(url):
         p=urlparse(str(url));return str(url) if p.scheme in ('https','http') and p.hostname and not p.username else ''
     except ValueError:return ''
 def clean(s):return html.unescape(re.sub('<[^>]*>','',str(s))).strip()[:500]
+# British household stories in the BBC feeds: "Will I get the £100 energy payment" was shown as market news on 1 January 2027.
+LOCAL=re.compile(r'£|\b(household|energy (bills?|payments?|price cap)|(gas|electricity|water) bills?|price cap|ofgem|hmrc|pensioners?|council tax|exam(s| results)?|uk)\b',re.I)
 def impact(title):
+    if LOCAL.search(title):return 'General market context','Relevance requires review'
     groups=[(r'\b(cpi|inflation|ppi|interest rate|monetary|fomc|repo|policy rate)\b','Rates / inflation','Banks, rate-sensitive shares, indices'),
             (r'\b(oil|crude|opec|energy|gas)\b','Energy','Oil & gas, airlines, paints'),
             (r'\b(tariff|war|sanction|conflict|trade deal)\b','Global risk / trade','Indices, exporters, importers'),
@@ -143,6 +146,10 @@ CREATE TABLE IF NOT EXISTS alerts(seq INTEGER PRIMARY KEY AUTOINCREMENT,uid TEXT
         except Exception:
             with self.lock,self.db() as db:
                 db.execute("INSERT INTO sources VALUES(?,NULL,?) ON CONFLICT(name) DO UPDATE SET error=excluded.error",(source,'Source unavailable or format changed; retrying'))
+    def backed(self,symbol,side):
+        """An index message only when all four tools of its plan agree on that side (expiry/engine.backs)."""
+        engine=getattr(self.service,'expiry',None)
+        return engine is None or engine.backs(symbol,side)
     def collect(self,now=None):
         now=time.time() if now is None else now;day=datetime.fromtimestamp(now,IST).date().isoformat()
         local=datetime.fromtimestamp(now,IST)
@@ -161,7 +168,7 @@ CREATE TABLE IF NOT EXISTS alerts(seq INTEGER PRIMARY KEY AUTOINCREMENT,uid TEXT
                 for r in trade_rows(module,p):
                     if (r.get('tab_evidence') or {}).get('blockers'):continue
                     symbol=str(r.get('symbol') or r.get('underlying') or '');strategy=str(r.get('strategy') or r.get('setup') or 'Research ranking');side=str(r.get('direction') or r.get('side') or '')
-                    if not symbol or module=='index-options' and not moving(symbol,local):continue    # index options: only in the movement times
+                    if not symbol or module=='index-options' and not (moving(symbol,local) and self.backed(symbol,side)):continue    # index options: only in the movement times, and when the plan confirms it
                     kind='watch' if r.get('notification_watch') or module=='multibagger' else 'research'
                     vals={k:r.get(k,r.get('spot_'+k)) for k in ('entry','sl','t1','t2')}
                     vals['sl']=vals['sl'] or r.get('stop');vals['t1']=vals['t1'] or r.get('target');vals['t2']=vals['t2'] or r.get('target_3r')
@@ -177,7 +184,8 @@ CREATE TABLE IF NOT EXISTS alerts(seq INTEGER PRIMARY KEY AUTOINCREMENT,uid TEXT
                 s=r.get('signal')
                 if not s:continue
                 c=r['contract'];symbol=c['symbol']
-                if not moving(c.get('underlying') or symbol,datetime.fromtimestamp(now,IST)):continue    # the movement times of the index
+                name=c.get('underlying') or symbol
+                if not (moving(name,datetime.fromtimestamp(now,IST)) and self.backed(name,s['direction'])):continue    # the movement times of the index, and the plan confirms it
                 self.publish(digest('orderflow',symbol,s['confirmed_at']),f'Index Options — {symbol} — order-flow research',
                              f'{s["direction"]} · Entry {s["entry"]} · SL {s["sl"]} · T1 {s["t1"]} · T2 {s["t2"]} · {s["reason"]}. FUTURES reference levels, NOT option premiums.','Index Options','research',now)
         except Exception:pass

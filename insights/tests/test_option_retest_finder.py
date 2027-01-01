@@ -102,6 +102,11 @@ class SignalTests(Base):
         quiet='quiet_time' in self._testMethodName
         with mock.patch.dict(timing.SIGNALS,{} if quiet else {timing.NSE:((555,930),)}): return super().run(result)
 
+    def test_a_signal_the_plan_does_not_confirm_is_listed_with_a_note_but_sends_no_message(self):
+        self.finder({'IDX_I-13':NIFTY});asked=[];self.f.backs=lambda symbol,side: asked.append((symbol,side)) or False
+        self.go('11:30:20');r=self.view()['open'][0]
+        self.assertEqual(self.told,[]);self.assertIn(('NIFTY','CE'),asked);self.assertTrue(any('did not confirm this side' in n for n in r['notes']))
+
     def test_quiet_time_signal_is_listed_with_a_note_but_sends_no_message(self):
         self.finder({'IDX_I-13':NIFTY});self.go('11:30:20');r=self.view()['open'][0]
         self.assertEqual(self.told,[]);self.assertTrue(any('quiet time' in n for n in r['notes']))

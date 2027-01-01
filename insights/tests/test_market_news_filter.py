@@ -45,6 +45,10 @@ class NewsTests(unittest.TestCase):
                          ['Press release: auction results announced'])
         self.assertEqual(impact('Reliance shares hit a record')[0], 'Markets')
         self.assertEqual(impact('Hundreds given free meals at Christmas event')[0], 'General market context')
+        for title in ('Will I get the £100 energy payment and when will I receive it?', 'Household energy bills forecast to fall in spring', 'His stunning exam results sparked suspicions', 'Gas bills to rise from January'):
+            self.assertEqual(impact(title)[0], 'General market context', title)
+        for title, tag in (('Oil jumps as Opec cuts output', 'Energy'), ('Bank of England holds interest rate', 'Rates / inflation'), ('Japan lifts interest rate again', 'Rates / inflation')):
+            self.assertEqual(impact(title)[0], tag, title)
 
 
 if __name__ == '__main__':

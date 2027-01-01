@@ -84,8 +84,8 @@ def cost(r):
 
 
 class OptionRetest:
-    def __init__(self, broker, root, holidays, busy=lambda: False, notify=None, contracts=None, workers=2):
-        self.broker=broker;self.holidays=holidays;self.busy=busy;self.notify=notify;self.workers=workers;self.source=contracts
+    def __init__(self, broker, root, holidays, busy=lambda: False, notify=None, contracts=None, workers=2, backs=None):
+        self.broker=broker;self.holidays=holidays;self.busy=busy;self.notify=notify;self.backs=backs;self.workers=workers;self.source=contracts
         self.home=Path(root)/'option_retest'
         self.lock=threading.RLock();self.preparing=threading.Lock();self.stop_event=threading.Event();self.threads=[]
         self.day=None;self.items=[];self.book=None;self.frames={};self.tested={};self.tries={};self.quoted=0.;self.slot=None;self.loading=set();self.full=None;self.news=[]
@@ -317,8 +317,8 @@ class OptionRetest:
         if rec['live'] and rec['state']=='NEW':
             if item['group']==SHARE:
                 with self.lock: self.news.append(rec)
-            # An index only messages in its movement times (expiry/timing.py); the signal itself stays in the list, with a note.
-            elif timing.signal_time(item['symbol'],now): self.tell('option-retest:'+name,f"Index Options — BUY {self.called(rec)} — {rec['title']}"+(' — AVOID, likely fake breakout' if (rec.get('fake') or {}).get('avoid') else ''),self.terms(rec)+f". {item['symbol']} stop {rec['stop']:,.2f}. Research signal; no order placed.",'Index Options')
+            # An index only messages in its movement times (expiry/timing.py) and when its plan is confirmed on that side; the signal stays in the list, with a note.
+            elif timing.signal_time(item['symbol'],now) and self.backed(rec): self.tell('option-retest:'+name,f"Index Options — BUY {self.called(rec)} — {rec['title']}"+(' — AVOID, likely fake breakout' if (rec.get('fake') or {}).get('avoid') else ''),self.terms(rec)+f". {item['symbol']} stop {rec['stop']:,.2f}. Research signal; no order placed.",'Index Options')
         return rec
 
     @staticmethod
@@ -341,6 +341,10 @@ class OptionRetest:
             self.tell(f"option-retest:stocks:{news[0]['at']}",f"F&O Stocks — {len(news)} new breakout and retest signal{'s' if len(news)>1 else ''} at {slot//60:02d}:{slot%60:02d}",
                       '. '.join(f"BUY {self.called(x)}: {self.terms(x)}" for x in news[:6])+(f". And {len(news)-6} more in the tab" if len(news)>6 else '')+'. Research signals; no order placed.','F&O Stocks')
 
+    def backed(self, rec):
+        """Does the plan of Index Options confirm this side now? (expiry/engine.backs)"""
+        return self.backs is None or self.backs(rec['symbol'],'CE' if rec['side']>0 else 'PE')
+
     def notes(self, r, rec):
         """What a careful trader would want to know before buying this option."""
         out=[];o=rec['option'] or {}
@@ -351,6 +355,7 @@ class OptionRetest:
         if not r['trend']: out.append('Against the larger trend')
         if r.get('rvol') is not None and r['rvol']<1: out.append('The breakout candle had less volume than usual')
         if rec['group']!=SHARE and not timing.signal_time(rec['symbol'],datetime.fromisoformat(rec['at'])): out.append('It came in the quiet time of this index, when a bought option mostly loses time value: do not enter on it')
+        elif rec['group']!=SHARE and not self.backed(rec): out.append('The plan at the top of Index Options did not confirm this side when it came: do not enter on it')
         return out
 
     # -------------------------------------------------------------- following

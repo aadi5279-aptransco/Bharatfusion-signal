@@ -26,6 +26,7 @@ import pandas as pd
 
 from insights import holidays as HOL
 from insights.config import IST
+from insights.data_layer.transport import first
 from insights.expiry import agree as AG, chain as CH, setup as SU, stops as ST, sweep as SW, timing as TM
 from insights.technical import data as DA, options as OPT
 
@@ -525,6 +526,7 @@ class Desk:
         self._stop.clear()
 
         def loop():
+            first()                                      # the live prices and calls do not wait behind the share scans at Dhan
             while not self._stop.is_set():
                 t = time.monotonic()
                 try:

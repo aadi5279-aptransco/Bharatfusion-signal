@@ -53,15 +53,33 @@ class ReadOnlyViolation(DataError):pass
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):raise DataError('Redirect blocked; credentials were not forwarded')
 
+_ROW=threading.local()
+def first(on=True):
+    """This thread's requests go before those of the background scans: what the user clicked, and the live index readings. Returns what it was."""
+    was=getattr(_ROW,'first',False);_ROW.first=bool(on);return was
+def is_first():return getattr(_ROW,'first',False)
+
 class Bucket:
+    """So many requests a second. A thread marked with first() is served before all others: on 1 January 2027 a report the user asked for waited 137 seconds
+    among the requests of a scan, which takes 7 seconds alone."""
     def __init__(self,rate,clock=time.monotonic,sleep=time.sleep):
-        self.rate=rate;self.clock=clock;self.sleep=sleep;self.tokens=1.;self.last=clock();self.lock=threading.Lock()
+        self.rate=rate;self.clock=clock;self.sleep=sleep;self.tokens=1.;self.last=clock();self.lock=threading.Lock();self.count=threading.Lock();self.front=0
     def acquire(self):
-        with self.lock:
+        if not is_first():
             while True:
-                now=self.clock();self.tokens=min(1.,self.tokens+(now-self.last)*self.rate);self.last=now
-                if self.tokens>=1:self.tokens-=1;return
-                self.sleep((1-self.tokens)/self.rate)
+                with self.lock:
+                    if not self.front:return self._take()
+                time.sleep(.02)
+        with self.count:self.front+=1
+        try:
+            with self.lock:self._take()
+        finally:
+            with self.count:self.front-=1
+    def _take(self):
+        while True:
+            now=self.clock();self.tokens=min(1.,self.tokens+(now-self.last)*self.rate);self.last=now
+            if self.tokens>=1:self.tokens-=1;return
+            self.sleep((1-self.tokens)/self.rate)
 
 _BUCKETS={k:Bucket(v) for k,v in LIMITS.items()}
 class Guard:

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
+import re
 import threading
 import time
 from datetime import datetime, timedelta
@@ -20,6 +21,7 @@ from pathlib import Path
 import pandas as pd
 
 from insights.config import IST
+from insights.data_layer.transport import first
 from insights.expiry import agree as AG, buildup as BU
 from insights.expiry import entry_check as EC, stops as ST
 from insights.expiry import traps as TR
@@ -482,10 +484,17 @@ class ExpiryEngine:
                     ec.publish(key, f"Expiry tool — {c['signal']} {c['option'].get('symbol')} (score {c['score']})",
                                f"Entry {lv.get('entry_low')}-{lv.get('entry_high')}, stop {lv.get('stop')}, targets {lv.get('targets')}. "
                                f"Trigger: {c.get('trigger')}. Research only; no order placed.", tab)
+            # One message a share and direction a day, and its end only when that one was told: 30 came in 18 minutes on 1 January 2027, several for one share.
             for r in out.get('radar') or []:
                 if r['state'] in ('CONFIRMED', 'INVALIDATED') and r['side'] != 'neutral':
-                    key = f"expiry-radar:{out['name']}:{day}:{r['name']}:{r['side']}:{r['state']}"
-                    if self.store.once(key, now.timestamp()):
+                    share = f"expiry-radar:{out['name']}:{day}:{r['side']}"
+                    key = f"{share}:{r['name']}:{r['state']}"
+                    if r['state'] == 'CONFIRMED':
+                        send = self.store.once(share, now.timestamp())
+                        self.store.once(f"{share}:{r['name']}:told", now.timestamp()) if send else None
+                    else:
+                        send = self.store.seen(f"{share}:{r['name']}:told") and self.store.once(key, now.timestamp())
+                    if send:
                         ec.publish(key, f"Big Move Radar — {out['name']} {r['name']} ({r['side']}) {r['state']}",
                                    '; '.join(r['evidence'][:3])+'. Research only; no order placed.', tab)
         except Exception as exc:
@@ -531,6 +540,17 @@ class ExpiryEngine:
             self.desk.give(name, r, v, now)
         return v
 
+    def backs(self, symbol, side, now=None):
+        """Does the plan of this index say CONFIRMED on the same side just now? The other tools of Index Options send a message only then: on 1 January 2027 the bell
+        announced a NIFTY CE from an older rule while the plan said there is no call. Their signals stay in their own lists."""
+        name = re.sub(r'[^A-Z]', '', str(symbol).upper())
+        name = dict(MIDCAPNIFTY='MIDCPNIFTY', NIFTYBANK='BANKNIFTY', CRUDE='CRUDEOIL', BSESENSEX='SENSEX').get(name, name)
+        want = 'CE' if str(side).upper() in ('CE', 'BUY', 'LONG', 'BULLISH', 'UP', '1') else 'PE' if str(side).upper() in ('PE', 'SELL', 'SHORT', 'BEARISH', 'DOWN', '-1') else None
+        v = self.agreed.get(name) or {}
+        if not want or not v.get('confirmed') or v.get('side') != want:
+            return False
+        return 0 <= ((now or self.clock()).astimezone(IST)-datetime.fromisoformat(v['built'])).total_seconds() <= 600
+
     def agreement(self, name, now):
         """The last answer for the screen; a missing or old one is worked out in the background."""
         v, r = self.agreed.get(name), self.nearest.get(name)
@@ -542,6 +562,7 @@ class ExpiryEngine:
             self._agreeing.add(name)
 
             def run():
+                first()                                  # somebody is looking at it
                 try:
                     if not self.nearest.get(name):
                         self.analyse(name)
@@ -895,6 +916,7 @@ class ExpiryEngine:
             key = (day, 'indices', slot)
             if key not in self._done:
                 self._done.add(key)
+                was = first(True)                        # before the share scans at Dhan: a call may hang on it
                 for name in INDICES:
                     try:
                         self.analyse(name, now=now, refresh=True, alert=True)
@@ -902,15 +924,18 @@ class ExpiryEngine:
                         done.append(name)
                     except Exception as exc:
                         log.info('Expiry %s skipped (%s)', name, type(exc).__name__)
+                first(was)
         # Before the F&O stock scan, which takes minutes: crude used to wait behind it.
         if mcx and m % 5 >= 2 and (day, 'crude', slot) not in self._done:
             self._done.add((day, 'crude', slot))
+            was = first(True)
             try:
                 self.analyse('CRUDEOIL', now=now, refresh=True, alert=True)
                 self.agree('CRUDEOIL', now, ask=self.desk.on_screen('CRUDEOIL'))
                 done.append('CRUDEOIL')
             except Exception as exc:
                 log.info('Expiry crude skipped (%s)', type(exc).__name__)
+            first(was)
         if nse and m >= 9*60+20 and m % 5 >= 2:
             if m >= 9*60+25 and (day, 'stocks', m//10) not in self._done:
                 self._done.add((day, 'stocks', m//10))

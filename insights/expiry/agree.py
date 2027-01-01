@@ -2,7 +2,8 @@
 time (the user, 1 January 2027: "no false signals, only after pure analysis").
 
 The tools, each for the side of the expiry tool's own setup:
-  Expiry tool     an entry trigger on the price, and nothing of its checks against it (the market must be open, no expiry day)
+  Expiry tool     an entry trigger on the price, and nothing of its checks against it (the market must be open, no expiry day), with a stop at least 8% of the
+                  option's price away: closer ones lost 3.5% a trade to November 2025, and none of the tested calls in a signal time had one
   Strike reading  the change in OI and the price at the money say the same side now and ten minutes ago as well (three five-minute candles)
   Smart money     the call and put buildup is on the side, and it is a clear one (at least 2% of the open interest near the money, as in all 128 tested trades)
   Seven checks    none against it, three or more for it
@@ -16,6 +17,7 @@ from insights.expiry import entry_check as EC, reasons as RE, stops as ST, timin
 
 TOOLS = ('Expiry tool', 'Strike reading', 'Smart money', 'Seven checks')
 NEED_YES = 3
+ROOM = .08                              # a stop closer than this part of the option's price is no entry: ordinary swings reach it (agree_study.py)
 TESTED = dict(
     NIFTY='Made money in both test periods on past NIFTY options, after costs: +4.6% a trade (47 trades, to Nov 2025) and +9.5% (27, the year after) at these times. Few trades, so a lead, not proof. About a third of them won.',
     OTHER='This rule could be tested on NIFTY only, where it made money in both periods (74 trades at these times). On this index it is not tested.',
@@ -42,7 +44,8 @@ def view(r, sides=None, now=None, closes=None, strike=None):
     other = 'PE' if side == 'CE' else 'CE'
     gates = [g for g in card.get('gates') or [] if not g.startswith(CLOSED)]
     lv, trig = card.get('levels'), card.get('trigger')
-    rows = [_row(TOOLS[0], True if lv and trig and not gates else False if gates else None, side, RE.expiry_tool(side, gates, trig, lv))]
+    near = round(100*(1-lv['stop']/lv['entry']), 1) if lv and lv.get('entry') and lv.get('stop') is not None and lv['stop'] > lv['entry']*(1-ROOM) else None
+    rows = [_row(TOOLS[0], False if gates else True if lv and trig and near is None else None, side, RE.expiry_tool(side, gates, trig, lv, near))]
     last = sides[-1] if sides else None
     rows.append(_row(TOOLS[1], True if sides and len(sides) >= 3 and all(s == side for s in sides) else False if last == other else None, last, RE.strike_reading(side, sides, strike)))
     lean = {'BULLISH': 'CE', 'BEARISH': 'PE'}.get(built.get('side')) if built.get('available') else None

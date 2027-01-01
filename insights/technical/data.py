@@ -18,6 +18,7 @@ from zoneinfo import ZoneInfo
 import numpy as np
 import pandas as pd
 
+from insights.data_layer.transport import first, is_first
 from insights import holidays as holidays_
 from insights.config import IST
 
@@ -128,7 +129,7 @@ def frames(broker, item, now):
                 err = err or (str(exc)[:160] or type(exc).__name__)
         return 'daily', None, err, time.monotonic()-t0
 
-    with ThreadPoolExecutor(5) as pool:
+    with ThreadPoolExecutor(5, initializer=first, initargs=(is_first(),)) as pool:
         jobs = [pool.submit(get, s) for s in FETCH]+[pool.submit(day)]
         for j in jobs:
             name, frame, err, sec = j.result()

@@ -34,10 +34,13 @@ def _stop(x):
     return x if x.endswith(('.', '!', '?')) else x+'.'
 
 
-def expiry_tool(side, gates, trigger, levels):
+def expiry_tool(side, gates, trigger, levels, near=None):
+    """near: how many per cent away the stop is, when that is too close."""
     if gates:
         more = f' Also: {_stop(gates[1])}' if len(gates) > 1 else ''
         return f'It blocks the {side}: {_stop(gates[0])}{more}'
+    if trigger and levels and near is not None:
+        return f'There is an entry ({trigger}), but its stop is only {near:.1f}% away. The ordinary swings of an option reach a stop that close: below 8% these trades lost in the test, so it waits for a better entry.'
     if trigger and levels:
         what = TRIGGER.get(str(trigger).lower())
         return f'The entry is there: {what} ({trigger}).' if what else f'The entry is there: {trigger}.'

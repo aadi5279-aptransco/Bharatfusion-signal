@@ -52,6 +52,14 @@ class Together(unittest.TestCase):
         got = lambda side, word: EC.chain(dict(available=True, side=side, buildup=word), 1)['state']
         self.assertEqual([got('BULLISH', 'PUT BUILDUP HEAVY'), got('BULLISH', 'NO CLEAR BUILDUP'), got('BEARISH', 'NO CLEAR BUILDUP')], [EC.YES, EC.WAIT, EC.WAIT])
 
+    def test_a_stop_that_ordinary_swings_reach_is_no_entry(self):
+        near = analysis(card=dict(levels=dict(analysis()['card']['levels'], entry=301.6, stop=293.1, chart_stop=293.1, sl1=293.1, sl2=288., targets=[320.55, 326.05, 334.55])))      # Crude Oil live, 1 January 2027
+        v = AG.view(near, ['CE']*3, AT)
+        self.assertEqual((v['confirmed'], v['tools'][0]['state'], v['agree']), (False, 'WAIT', 3))
+        self.assertIn('only 2.8% away', v['tools'][0]['text'])
+        far = analysis(card=dict(levels=dict(analysis()['card']['levels'], entry=100., stop=91.9, chart_stop=91.9, targets=[120., 140., 160.])))
+        self.assertTrue(AG.view(far, ['CE']*3, AT)['confirmed'])
+
     def test_closed_market_and_expiry_day_never_confirm(self):
         self.assertEqual(AG.view(analysis(market='CLOSED'), ['CE']*3, AT)['status'], 'MARKET CLOSED')
         v = AG.view(analysis(expiries=['2026-12-17', '2026-12-22']), ['CE']*3, AT)
@@ -234,6 +242,32 @@ class Calls(unittest.TestCase):
         self.e.service.technical.strike.analyse = lambda n, now=None: dict(held=[], strike=25550., side=None, score=0, verdict='Wait')
         v = self.e.agree('NIFTY', self.now)
         self.assertEqual((v['confirmed'], v['tools'][1]['state'], v['tools'][1]['text'][:53]), (False, 'WAIT', 'Too few candles of today at the 25550 strike to read '))
+
+    def test_other_tools_send_a_message_only_when_the_plan_backs_them(self):
+        # 1 January 2027, 10:14: the bell announced a NIFTY CE and a SENSEX CE of an older rule while the plan said there is no call.
+        self.assertFalse(self.e.backs('NIFTY', 'CE', self.now))
+        self.e.agree('NIFTY', self.now)
+        self.assertEqual([self.e.backs(n, s, self.now) for n, s in (('NIFTY', 'CE'), ('NIFTY 50', 'LONG'), ('NIFTY', 'PE'), ('SENSEX', 'CE'), ('NIFTY', ''))], [True, True, False, False, False])
+        self.assertFalse(self.e.backs('NIFTY', 'CE', self.now+timedelta(minutes=12)))                     # an old reading backs nothing
+        from insights.event_center import EventCenter
+        row = dict(underlying='NIFTY', strategy='Opening range', state='READY', side='CE', level_basis='OPTION PREMIUM', entry=139.7, sl=120., t1=169.25, t2=188.95, strike=25250)
+        for side, want in (('CE', 1), ('PE', 0)):
+            with tempfile.TemporaryDirectory() as root:
+                page = dict(updated_at=self.now.isoformat(), premium_setups=[dict(row, side=side)], opening_setups=[dict(row, side=side, state='DIRECTION_READY', spot_entry=1, spot_sl=1, spot_t1=1, spot_t2=1)])
+                self.e.clock = lambda: self.now
+                center = EventCenter(root, SimpleNamespace(snapshot=lambda m: page if m == 'index-options' else {}, expiry=self.e))
+                center.collect(self.now.timestamp())
+                self.assertEqual(min(1, len(center.notifications()['alerts'])), want, side)
+
+    def test_one_radar_message_a_share_and_direction_a_day(self):
+        x = lambda name, side, state: dict(name=name, side=side, state=state, evidence=['why'])
+        send = lambda *radar: self.e._alerts(dict(kind='share', name='POLYCAB', card={}, radar=list(radar)), self.now)
+        send(x('FVG retest', 'bullish', 'INVALIDATED'))                                                    # its start was never told
+        send(x('Breakdown', 'bearish', 'CONFIRMED'), x('VWAP rejection', 'bearish', 'CONFIRMED'))
+        send(x('Breakdown', 'bearish', 'CONFIRMED'), x('VWAP rejection', 'bearish', 'INVALIDATED'))
+        send(x('Breakdown', 'bearish', 'INVALIDATED'), x('Sweep', 'bullish', 'CONFIRMED'))
+        send(x('Breakdown', 'bearish', 'INVALIDATED'))
+        self.assertEqual([t[1].split('POLYCAB ')[1] for t in self.told], ['Breakdown (bearish) CONFIRMED', 'Breakdown (bearish) INVALIDATED', 'Sweep (bullish) CONFIRMED'])
 
     def test_the_strike_is_read_only_when_it_matters(self):
         self.e.nearest['NIFTY'] = analysis(buildup=dict(side='BEARISH'))
