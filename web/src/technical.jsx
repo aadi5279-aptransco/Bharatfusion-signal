@@ -287,7 +287,7 @@ export default function TechnicalAnalysis(){
   const list=()=>get(ROOT).then(setSaved).catch(()=>{});
   const run=async(sym,refresh=false,quiet=false)=>{
     const s=(sym||symbol).trim().toUpperCase();if(!s)return;if(!quiet){setBusy(true);setError('');}
-    try{const d=await get(ROOT+'/'+encodeURIComponent(s)+(refresh?'?refresh=1':''));setR(d);setSymbol(d.symbol||s);list();}
+    try{const d=await get(ROOT+'/'+encodeURIComponent(s)+(refresh?'?refresh=1':quiet?'':'?kept=1'));setR(d);setSymbol(d.symbol||s);list();if(d.kept>60&&d.market==='LIVE')run(s,true,true);}      // an index read in the background is there at once; a new reading follows
     catch(x){if(!quiet)setError(x.message);}finally{if(!quiet)setBusy(false);}};
   useEffect(()=>{list();const s=sessionStorage.getItem('ta-symbol');if(s){sessionStorage.removeItem('ta-symbol');setSymbol(s);run(s);}},[]);
   useEffect(()=>{if(!auto||r?.market!=='LIVE'||!r?.symbol)return;const id=setInterval(()=>run(r.symbol,true,true),60000);return()=>clearInterval(id);},[auto,r?.market,r?.symbol]);

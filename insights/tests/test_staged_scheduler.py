@@ -31,6 +31,15 @@ class SchedulingTests(unittest.TestCase):
                 s.run_due(at(17));self.assertEqual(len(b.calls),1);self.assertEqual(s.scan_intraday.call_count,1)
                 s.run_due(at(18));self.assertEqual(s.scan_intraday.call_count,1)
                 s.run_due(at(21));self.assertEqual(s.scan_intraday.call_count,2);self.assertEqual(len(b.calls),1)
+    def test_the_dashboard_comes_first_after_a_start(self):
+        with tempfile.TemporaryDirectory() as root:
+            s,b=self.prepare(root);order=[]
+            for name in ('dashboard','scan_index_options','scan_intraday'):setattr(s,name,Mock(side_effect=lambda now,n=name:order.append(n) or {}))
+            s.refresh_liquidity=Mock(side_effect=lambda now:order.append('liquidity'))
+            with patch('insights.service._holiday_set',return_value=set()):
+                s.run_due(datetime(2026,11,12,12,16,tzinfo=IST));self.assertEqual(order,['dashboard','scan_index_options','liquidity','scan_intraday'])
+                s.run_due(datetime(2026,11,12,12,17,tzinfo=IST));self.assertEqual(order.count('dashboard'),1)
+                s.run_due(datetime(2026,11,12,12,21,tzinfo=IST));self.assertEqual(order.count('dashboard'),2)
     def test_holiday_and_overlap_do_not_request_quotes(self):
         with tempfile.TemporaryDirectory() as root:
             s,b=self.prepare(root)

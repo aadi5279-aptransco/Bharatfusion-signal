@@ -1,4 +1,4 @@
-"""Swing setups of companies whose growth is speeding up: an extra list on Swing Trades (the user, 31 December 2026).
+"""Swing setups of companies whose growth is speeding up: an extra list (the user, 31 December 2026), on Positional since 1 January 2027.
 
   1  the evening's swing setups of every liquid share, ten kinds, each with the trigger, stop, target variant and 20-session exit of
      swing_edge_study.py; near, pullback, pocket pivots, RS line highs and volume breakouts are the tab's own lists traded by the same rule

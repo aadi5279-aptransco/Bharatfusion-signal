@@ -4,7 +4,8 @@
 export const TABS = {
   'Dashboard': {
     intro: 'The market at a glance before you look at single shares.',
-    steps: ['The meters show the NIFTY and SENSEX trend from completed candles. They appear after the first candles of the session, or when you press Refresh Market Data.',
+    steps: ['Every tab works in the background from the moment the app is open: its lists, the tools and charts of all indices and Crude Oil are made ready without a click, in about two minutes after the start, and then kept fresh. Keep the app open in market hours: when it is closed, nothing is read.',
+      'The meters show the NIFTY and SENSEX trend from completed candles. They appear after the first candles of the session, or when you press Refresh Market Data.',
       'The table shows what FII, DII, Pro and Retail bought and sold in index futures, calls and puts on the last trading day, and the trend that gives. It describes positions; it is not a forecast.',
       'The arrows say what each trade means for the market: a green ▲ Up gains when NIFTY rises (bought futures, bought calls, sold puts), a red ▼ Down gains when it falls. "Together" adds the three up; ▬ Mixed means they cancel out. FII and Pro usually point the way the market went that day, Retail usually the other way. For the next day the arrows were right only half the time.',
       'When sector candles are there, Sectors today shows which sectors lead. Trade in the direction of strong sectors.',
@@ -37,6 +38,10 @@ export const TABS = {
   'Positional': {
     intro: 'Weeks-to-months trades: leaders near breakouts, trend template, multi-year breakouts and the before-the-breakout list.',
     steps: ['"Bollinger squeeze" is your own screen: a close above the upper band after a very narrow band, above the 200-day average, price to book above 0.1. The screen has no entry or stop, so the app adds them. It lost 2 to 3% a trade on past data: watch only.',
+      '"Growing faster · TTM sales growth" is the second list: companies whose sales grew faster in the last 12 months (TTM) than a year on average over 3 years, with a TTM net profit, that also have one of our buy setups now. Each share is shown once, with entry, stop-loss and targets 1 to 3.',
+      'Start with its first group, Near breakout: it made +2.9% a trade to Nov 2025 and +0.5% in the year after on such companies, on only 42 and 48 trades. The other setups together lost in the last year, so they are watch only.',
+      'The rule: buy only above the entry, within 5 sessions, not when it opens more than 3% above it; sell at the stop-loss or at the close of the 20th session.',
+      'The growth figures come from the company pages the app keeps. Shares whose page is not read yet join the list as pages are read, one every 20 seconds. "Run the same query on Chartink" gives two lines to paste into its Magic filters, because Chartink does not allow other programs to show its results.',
       'Start with "Strong stocks for positional trades" at the top: a strong business AND a lasting up-trend (stage 2, RS 70 or more). Press "Show checks" on a card to see each answer.',
       'Stop 3 average daily ranges below the entry, held up to 60 sessions.',
       'Type your capital and the risk a trade you accept (1% is a common choice): the Shares column then says how many shares keep a stopped trade at that loss, never more than 7% of the capital in one share.',
@@ -177,10 +182,6 @@ export const TABS = {
       'Buy between the two prices shown, stop 2 average daily ranges below, targets 1 to 3 at 1, 2 and 3 times the risk, out after 20 sessions at the latest.',
       'Type your capital and the risk a trade you accept (1% is a common choice): the Shares column then says how many shares keep a stopped trade at that loss, never more than 7% of the capital in one share.',
       'A share is shown once: when it also fits Positional or Multibagger, the line under the table says where it is.',
-      '"Growing faster · swing setups" is the second list: companies whose sales grew faster in the last 12 months (TTM) than a year on average over 3 years, with a TTM net profit, that also have one of our swing setups now. Each share is shown once, with entry, stop-loss and targets 1 to 3.',
-      'Start with its first group, Near breakout: it made +2.9% a trade to Nov 2025 and +0.5% in the year after on such companies, on only 42 and 48 trades. The other setups together lost in the last year, so they are watch only.',
-      'The rule: buy only above the entry, within 5 sessions, not when it opens more than 3% above it; sell at the stop-loss or at the close of the 20th session.',
-      'The growth figures come from the company pages the app keeps. Shares whose page is not read yet join the list as pages are read, one every 20 seconds. "Run the same query on Chartink" gives two lines to paste into its Magic filters, because Chartink does not allow other programs to show its results.',
       'Only the main list is on the screen. Every other list is a button under it and opens one at a time: Triple EMA, Swing setups, 25% stretch for one week, Breakout and pullback, Four guide setups, Ranked by reward, Smart money and Scan status. A number on a button counts what is in it.',
       'Swing setups are ranked by risk-to-reward and trend strength (daily + weekly). Read the entry, stop and 2R / 3R targets on each.',
       'Developing watches have no entry yet — wait for the trigger.',

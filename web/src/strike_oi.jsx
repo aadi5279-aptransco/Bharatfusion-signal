@@ -24,8 +24,8 @@ export default function StrikeOI({name:index='NIFTY'}){
   const live=useRef(null);
   const load=async(ix=index,st=strike,ex=expiry,quiet=false)=>{
     if(!quiet){setBusy(true);setMsg('');}
-    try{const q=new URLSearchParams({index:ix});if(st)q.set('strike',st);if(ex)q.set('expiry',ex);
-      const r=await call(API+'?'+q);setD(r);live.current={ix,st:String(r.strike),ex:r.expiry};if(!quiet){setStrike(String(r.strike));setExpiry(r.expiry);}}
+    try{const q=new URLSearchParams({index:ix});if(st)q.set('strike',st);if(ex)q.set('expiry',ex);if(!quiet&&!st&&!ex)q.set('kept','1');
+      const r=await call(API+'?'+q);setD(r);live.current={ix,st:String(r.strike),ex:r.expiry};if(!quiet){setStrike(String(r.strike));setExpiry(r.expiry);if(r.kept>30&&r.market==='LIVE')load(ix,'','',true);}}      // the background reading is there at once; a new one follows
     catch(x){if(!quiet)setMsg(x.message);}finally{if(!quiet)setBusy(false);}};
   // The index comes from the buttons at the top of the tab; its ATM strike is read at once.
   useEffect(()=>{load(index,'','');},[index]);

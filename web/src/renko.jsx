@@ -42,11 +42,12 @@ export default function Renko({symbol,expiry,overlays=false}) {
   const crude=symbol==='CRUDE OIL',month=crude?expiry||'':'';
   useEffect(()=>setBox(''),[symbol,month]);
   useEffect(()=>{
-    let alive=true,timer;const path=ROOT+new URLSearchParams({symbol,...(month&&{expiry:month}),...(box&&{box})});
+    let alive=true,timer,opened=false;const path=ROOT+new URLSearchParams({symbol,...(month&&{expiry:month}),...(box&&{box})});
     setState(old=>old.data?.symbol===symbol?{...old,loading:true}:{loading:true});
-    const load=()=>fetch(path,{cache:'no-store'}).then(async r=>{const d=await r.json();if(!r.ok)throw Error(d.error||'Renko chart unavailable');return d;})
-      .then(data=>{if(alive){setState({data});if(data.live)timer=setTimeout(load,(data.refresh_seconds||60)*1000);}})
-      .catch(x=>{if(alive){setState(old=>({data:old.data?.symbol===symbol?old.data:undefined,error:x.message}));timer=setTimeout(load,60000);}});
+    const load=()=>{const at=path+(opened?'':'&kept=1');opened=true;      // the chart of the background is there at once; a new one follows
+      return fetch(at,{cache:'no-store'}).then(async r=>{const d=await r.json();if(!r.ok)throw Error(d.error||'Renko chart unavailable');return [d,Number(r.headers.get('X-Kept-Seconds'))];})
+      .then(([data,old])=>{if(alive){setState({data});if(data.live)timer=setTimeout(load,old>20?50:(data.refresh_seconds||60)*1000);}})
+      .catch(x=>{if(alive){setState(old=>({data:old.data?.symbol===symbol?old.data:undefined,error:x.message}));timer=setTimeout(load,60000);}});};
     load();return()=>{alive=false;clearTimeout(timer);};
   },[symbol,month,box]);
   const d=state.data,arrows=!!d?.calls&&on.signals;

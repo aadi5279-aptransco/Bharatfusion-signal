@@ -60,11 +60,12 @@ function Signals({d}){
 export default function AnalyseChart({symbol,chartEvidence=null,plan=null,overlays=false}){
   const ref=useRef(null),view=useRef({}),[tf,setTf]=useState('5m'),[state,setState]=useState({}),[on,setOn]=useState(overlays?ALL_ON:PLAIN);
   useEffect(()=>{
-    let alive=true,timer;const path=ROOT+new URLSearchParams({symbol,tf});
+    let alive=true,timer,opened=false;const path=ROOT+new URLSearchParams({symbol,tf});
     setState(old=>old.data?.symbol===symbol&&old.data?.timeframe===tf?old:{loading:true});
-    const load=()=>fetch(path,{cache:'no-store'}).then(async r=>{const d=await r.json();if(!r.ok||d.status==='UNAVAILABLE')throw Error(d.error||'Chart unavailable');return d;})
-      .then(data=>{if(alive){setState({data,at:Date.now()});if(data.live&&data.refresh_seconds)timer=setTimeout(load,data.refresh_seconds*1000);}})
-      .catch(x=>{if(alive){setState(old=>({...old,loading:false,error:x.message}));timer=setTimeout(load,30000);}});
+    const load=()=>{const at=path+(opened?'':'&kept=1');opened=true;      // an index chart made in the background is there at once; a new one follows
+      return fetch(at,{cache:'no-store'}).then(async r=>{const d=await r.json();if(!r.ok||d.status==='UNAVAILABLE')throw Error(d.error||'Chart unavailable');return [d,Number(r.headers.get('X-Kept-Seconds'))];})
+      .then(([data,old])=>{if(alive){setState({data,at:Date.now()-1000*old});if(data.live&&data.refresh_seconds)timer=setTimeout(load,old>5?50:data.refresh_seconds*1000);}})
+      .catch(x=>{if(alive){setState(old=>({...old,loading:false,error:x.message}));timer=setTimeout(load,30000);}});};
     load();return()=>{alive=false;clearTimeout(timer);};
   },[symbol,tf]);
   const d=state.data&&state.data.symbol&&state.data.timeframe===tf?state.data:null;

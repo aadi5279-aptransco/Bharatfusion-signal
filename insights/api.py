@@ -342,11 +342,21 @@ def create_app(service=None):
     from insights.app_controls import register
     register(app)
     from insights.data_layer.transport import first
+    from insights.ready import MARK,Ready
     # What is asked for on a page goes before the requests of the background scans at Dhan.
     @app.before_request
-    def _asked_first():first(True)
+    def _asked_first():first(not request.headers.get(MARK))
     @app.teardown_request
     def _asked_done(_error=None):first(False)
+    def _a_market_is_open():
+        try:return any(service.expiry._open_now(n,datetime.now(IST)) for n in ('NIFTY','CRUDEOIL'))
+        except Exception:return True
+    ready=app.extensions['ready']=Ready(app,_a_market_is_open)
+    # The lists made ready in the background (insights/ready.py) are there at once; everything else is worked out as before.
+    @app.before_request
+    def _ready():
+        got=ready.answer(request.path,request.query_string.decode('latin-1')) if request.method=='GET' and not request.headers.get(MARK) else None
+        if got:return app.response_class(got[0],mimetype='application/json',headers={'X-Kept-Seconds':str(got[1])})
     @app.before_request
     def limit_requests():
         # Only the CSV import needs a larger body than existing endpoints.
@@ -708,7 +718,11 @@ def create_app(service=None):
 
     @app.get('/api/v1/expiry/analyse')
     def expiry_analyse():
-        try:return jsonify(service.expiry.analyse(request.args.get('name') or 'NIFTY',request.args.get('expiry') or None,
+        try:
+            if request.args.get('kept')=='1':                 # a page that just opened: the last background reading, and the page reads a new one after it
+                got=service.expiry.kept(request.args.get('name') or 'NIFTY')
+                if got:return jsonify(got)
+            return jsonify(service.expiry.analyse(request.args.get('name') or 'NIFTY',request.args.get('expiry') or None,
                                                   refresh=request.args.get('refresh')=='1'))
         except ValueError as exc:return jsonify(error=str(exc)),400
         except Exception:return jsonify(error='Dhan could not be read for this underlying just now; try again in a moment'),503
@@ -835,7 +849,11 @@ def create_app(service=None):
 
     @app.get('/api/v1/technical/strike-oi')
     def technical_strike_oi():
-        try:return jsonify(service.technical.strike.analyse(request.args.get('index'),request.args.get('strike') or None,request.args.get('expiry') or None))
+        try:
+            if request.args.get('kept')=='1':
+                got=service.technical.strike.kept(request.args.get('index'))
+                if got:return jsonify(got)
+            return jsonify(service.technical.strike.analyse(request.args.get('index'),request.args.get('strike') or None,request.args.get('expiry') or None))
         except ValueError as exc:return jsonify(error=str(exc)),400
         except Exception:return jsonify(error='Dhan could not read this strike just now; try again in a moment'),503
 
@@ -855,7 +873,11 @@ def create_app(service=None):
     @app.get('/api/v1/technical/<symbol>')
     def technical_report(symbol):
         # Read-only: completed Dhan candles for one share on every timeframe. No orders are ever placed.
-        try:return jsonify(service.technical.analyse(symbol,refresh=request.args.get('refresh')=='1'))
+        try:
+            if request.args.get('kept')=='1':
+                got=service.technical.kept(symbol)
+                if got:return jsonify(got)
+            return jsonify(service.technical.analyse(symbol,refresh=request.args.get('refresh')=='1'))
         except ValueError as exc:return jsonify(error=str(exc)),400
         except Exception as exc:return jsonify(error=f'Technical analysis failed ({type(exc).__name__}); the Dhan candles may be unavailable right now.'),503
 

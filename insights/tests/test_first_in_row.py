@@ -62,6 +62,42 @@ class FirstInRow(unittest.TestCase):
         self.assertFalse(T.is_first())
 
 
+class OneChartDoesNotHoldAnother(unittest.TestCase):
+    """Until 1 January 2027 all candle downloads shared one lock: a clicked chart waited up to 55 seconds behind the scans."""
+    def test_another_series_is_read_while_one_hangs_and_the_same_one_is_read_once(self):
+        from insights.data_layer.history import HistoryStore
+        from insights.tests.test_phase0_data import NOW, raw
+        hang, waiting, asked = threading.Event(), threading.Event(), []
+        self.addCleanup(hang.set)
+
+        def sender(method, path, payload, headers):
+            asked.append(payload['securityId'])
+            if payload['securityId'] == 'slow':
+                waiting.set()
+                hang.wait(20)
+            return dict(data=raw())
+        with tempfile.TemporaryDirectory() as root:
+            h = HistoryStore(T.Transport(root, lambda: ('made-up', 'made-up'), sender=sender, buckets={k: mock.Mock() for k in T.LIMITS}, sleep=mock.Mock()))
+            got = {}
+
+            def read(name, who):
+                got[who] = h.fetch('/charts/intraday', dict(securityId=name, exchangeSegment='NSE_EQ', instrument='EQUITY', fromDate='2026-11-16 09:15:00', toDate='2026-11-16 10:30:00',
+                                                            interval='5', oi=False), NOW)
+            slow = [threading.Thread(target=read, args=('slow', f'slow {i}')) for i in range(2)]
+            slow[0].start()
+            self.assertTrue(waiting.wait(10))
+            slow[1].start()
+            click = threading.Thread(target=read, args=('clicked', 'click'))
+            click.start()
+            click.join(10)
+            self.assertIn('click', got)
+            self.assertEqual(asked, ['slow', 'clicked'])                       # the second reader of the slow chart waits for the first one's candles
+            hang.set()
+            for t in slow:
+                t.join(10)
+            self.assertEqual((got['slow 0'], asked), (got['slow 1'], ['slow', 'clicked']))
+
+
 class Clock:
     def __init__(self):
         self.now = 0.
@@ -101,10 +137,13 @@ class SlowDown(unittest.TestCase):
 
     def test_answers_bring_the_speed_back_and_never_above_the_limit(self):
         self.b.refused()
-        for _ in range(39):
+        for _ in range(28):
             self.b.answered()
-        self.assertLess(self.b.speed, 4.)
-        for _ in range(5):
+        self.assertAlmostEqual(self.b.speed, 3.4)                      # soon just below the speed that was refused
+        for _ in range(100):
+            self.b.answered()
+        self.assertTrue(3.4 < self.b.speed < 3.5)                      # from there only very slowly: minutes of scans, not 20 seconds
+        for _ in range(1000):
             self.b.answered()
         self.assertEqual(self.b.speed, 4.)
         self.b.acquire()

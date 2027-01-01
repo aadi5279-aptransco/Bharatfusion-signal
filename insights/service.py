@@ -315,7 +315,7 @@ class InsightsService:
         return swing_edge.snapshot(self.root/'smart_money',self.broker,now,live=live)
 
     def growth_swing(self):
-        """Swing setups of companies whose sales growth is speeding up (insights/smart_money/growth_swing.py)."""
+        """Setups of companies whose sales growth is speeding up, on Positional (insights/smart_money/growth_swing.py)."""
         from insights.smart_money import growth_swing as GS
         home=self.root/'smart_money';now=datetime.now(IST)
         if GS.load(home) is None and (home/'panel.npz').exists() and not self._growth_build:
@@ -325,7 +325,7 @@ class InsightsService:
                              stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0)|getattr(subprocess,'BELOW_NORMAL_PRIORITY_CLASS',0))
         try:fno=self.fno_symbols() or set()
         except Exception:fno=set()
-        try:strong={r['symbol'] for r in self.strong.tab('swing')['rows']}
+        try:strong={r['symbol'] for r in self.strong.tab('positional')['rows']}
         except Exception:strong=set()
         return GS.snapshot(home,self.book,self.strong.table(),self.broker,now,live=is_market_session(now,self.smart_money.holidays()),fno=fno,strong=strong)
 
@@ -570,7 +570,7 @@ class InsightsService:
                 if session.empty:continue
                 change=round((float(session.close.iloc[-1])/float(session.open.iloc[0])-1)*100,2)
                 metadata=dict(session_change=change,session_date=last.date().isoformat(),
-                              asof=last.isoformat())
+                              asof=(last+pd.Timedelta(minutes=5)).isoformat())      # when the candle closed, not when it began
                 # Day change against the previous session's close (the gap is included). The official close of an index
                 # (Dhan's daily candle, as NSE and brokers show it) differs from its last five-minute candle: NIFTY closed at
                 # 25,666.7 on 16 Dec 2026 while its 15:25 candle closed at 25,652.2. The candle is used only if the daily
@@ -588,7 +588,7 @@ class InsightsService:
                     result=index_bias(f,item['symbol']);result.update(metadata)
                     result['trend']=dashboard_trend(f)
                     result['session_points']=round(float(session.close.iloc[-1])-float(session.open.iloc[0]),2)
-                    result['not_live']=(last.date()!=now.date() or not is_market_session(now,_holiday_set()) or (pd.Timestamp(now)-last).total_seconds()>900)
+                    result['not_live']=(last.date()!=now.date() or not is_market_session(now,_holiday_set()) or (pd.Timestamp(now)-last).total_seconds()>900)      # from the start of the candle
                     indices.append(result)
                     if _norm(item['symbol']) in ('BANKNIFTY','NIFTYBANK'):
                         sectors.append(dict(symbol=item['symbol'],sector='Bank',**metadata))
@@ -606,7 +606,7 @@ class InsightsService:
         candle_at=pd.Timestamp(reference['asof']) if reference else None
         age_minutes=(pd.Timestamp(now)-candle_at).total_seconds()/60 if candle_at is not None else None
         not_live=(candle_at is None or candle_at.date()!=now.date()
-                  or not is_market_session(now,_holiday_set()) or age_minutes>15)
+                  or not is_market_session(now,_holiday_set()) or age_minutes>10)
         status=('HISTORICAL SNAPSHOT — NOT LIVE' if not_live else 'READY — SESSION DATA') if indices else 'NO VERIFIED INDEX DATA'
         payload=dict(indices=indices,sectors=sectors,status=status,
                      coverage=dict(indices=len(indices),sectors=len(sectors)),
@@ -1896,6 +1896,14 @@ class InsightsService:
                 self._start_premarket_rebuild(local,'the list was from '+str(pm.get('previous_session'))+', not '+want)
             # Catch up once in every five-minute bucket, even at 09:31/09:36.
             # Run the small mapped-index universe before broad stock discovery.
+            # The Dashboard comes before all of them: after a start it used to wait for the liquidity scan, over two minutes (1 January 2027).
+            if (now.hour,now.minute)>=(9,20) and (date,'dashboard') not in self._done:
+                try:
+                    self._breathe('dashboard')
+                    self.dashboard(now);completed.append('dashboard')
+                    self._done|={(date,'dashboard'),(date,'dashboard-refresh',(now.hour*60+now.minute)//5)}
+                except (BrokerUnavailable,ValueError,KeyError,TypeError) as exc:
+                    with self._lock:self._last_error='dashboard: '+str(exc)[:160]
             if (now.hour,now.minute)>=(9,20):
                 index_key=(date,'index-options-monitor',(now.hour*60+now.minute)//5)
                 if index_key not in self._done:

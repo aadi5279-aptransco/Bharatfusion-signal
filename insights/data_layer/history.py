@@ -113,11 +113,18 @@ def session_expected(start, stop, period, limit):
 
 class HistoryStore:
     def __init__(self,transport):
-        self.transport=transport;self.lock=threading.RLock();self.last_quality={};self._rechecked={}
+        self.transport=transport;self.lock=threading.Lock();self.last_quality={};self._rechecked={};self._busy={}
         with transport.db() as db:
             db.executescript('''CREATE TABLE IF NOT EXISTS history_chunks(key TEXT PRIMARY KEY, payload TEXT NOT NULL, fetched REAL NOT NULL);
             CREATE TABLE IF NOT EXISTS quarantine(id INTEGER PRIMARY KEY, at TEXT, reason TEXT, request_key TEXT, payload TEXT);
             CREATE TABLE IF NOT EXISTS data_quality(key TEXT PRIMARY KEY, at TEXT, report TEXT);''');db.commit()
+    def _one(self,path,payload):
+        """The lock of one series (instrument and interval): the same candles are downloaded once, and another chart does not wait for them. Until
+        1 January 2027 one lock served all: a chart that was clicked waited up to 55 seconds behind the scans, and one slow answer held everything."""
+        name=chunk_key(path,payload,'')
+        with self.lock:
+            if len(self._busy)>5000:self._busy={k:v for k,v in self._busy.items() if v.locked()}
+            return self._busy.setdefault(name,threading.Lock())
     def fetch(self,path,payload,now=None):
         """Validated history on one price basis.
 
@@ -179,7 +186,7 @@ class HistoryStore:
         anchor=pd.Timestamp(now).normalize()+pd.Timedelta(hours=9,minutes=15)
         cutoff=(anchor+pd.Timedelta(minutes=((pd.Timestamp(now)-anchor).total_seconds()//(period*60))*period)).timestamp() if period<1440 else pd.Timestamp(limit,unit='s',tz='UTC').tz_convert(IST).normalize().timestamp()
         start_epoch, end_epoch = start.timestamp(), end.timestamp()
-        with self.lock:
+        with self._one(path,payload):
             while cursor<end:
                 stop=cursor+pd.offsets.MonthBegin(1)
                 stop=min(stop,end)

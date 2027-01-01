@@ -24,13 +24,15 @@ def main():
 def serve(app,host,port):
     from werkzeug.serving import make_server
     server=make_server(host,port,app,threaded=True)
-    service=app.extensions['insights_service']
+    service=app.extensions['insights_service'];ready=app.extensions.get('ready')
     app.extensions['shutdown_server']=server.shutdown
     try:
         service.start()
+        if ready:ready.start()                           # the lists of every tab, before it is opened (insights/ready.py)
         print(f'BharatSignal Market Insights: http://{host}:{port}  [READ-ONLY]')
         server.serve_forever()
     finally:
+        if ready:ready.stop()
         try:service.stop()
         finally:server.server_close()
 

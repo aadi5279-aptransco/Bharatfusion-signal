@@ -18,6 +18,9 @@ from insights.technical.strike_oi import StrikeOI
 SYMBOL = re.compile(r'^[A-Z0-9][A-Z0-9&_ .-]{0,39}$')
 
 
+QUICK = ('NIFTY', 'NIFTY 50', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'SENSEX', 'CRUDEOIL', 'CRUDE OIL')      # read in the background, so their report is kept
+
+
 class TechnicalTab:
     def __init__(self, service, holidays=None):
         self.service = service
@@ -26,6 +29,7 @@ class TechnicalTab:
         self._lock = threading.Lock()
         self._busy = {}
         self._cache = {}
+        self.last = {}
         self.paper = PaperBook(service.root, service.broker, self._open_now, notify=self._tell)
         self.paper.resume()
         self.tickets = StockTickets(service, self.paper, self._open_now)
@@ -133,8 +137,19 @@ class TechnicalTab:
             with self._lock:
                 self._cache = {k: v for k, v in self._cache.items() if time.monotonic()-v[0] < 600}
                 self._cache[out['symbol']] = self._cache[s] = (time.monotonic(), out)
+                if s in QUICK:
+                    self.last[s] = self.last[out['symbol']] = out
             self._save(out)
             return out
+
+    def kept(self, symbol, now=None):
+        """The last report of an index or Crude Oil, which the strike reading has made in the background, or None when it is too old."""
+        from insights.ready import usable
+        with self._lock:
+            r = self.last.get(str(symbol or '').strip().upper())
+        now = (now or datetime.now(IST)).astimezone(IST)
+        age = usable(r.get('built'), r.get('market'), self._open_now(dict(kind='commodity' if 'CRUDE' in r['symbol'].upper() else 'index'), now), now, 600) if r else None
+        return None if age is None else dict(r, kept=age)
 
     def _save(self, r):
         if not r.get('timeframes') and not (r.get('overview') or {}).get('available'):

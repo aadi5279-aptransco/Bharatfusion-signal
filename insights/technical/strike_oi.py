@@ -211,7 +211,8 @@ class StrikeOI:
         self.service, self.tab, self.is_open = service, tab, is_open
         self.clock = clock or (lambda: datetime.now(IST))
         self.lock = threading.Lock()
-        self.cache, self.ta, self.ta_running = {}, {}, set()
+        self.cache, self.ta, self.ta_running, self.last = {}, {}, set(), {}
+        self.ta_gate = threading.Lock()                              # one index after the other: six at once would hold up the page
         self.home = Path(service.root)/'technical'
 
     # Technical Analysis of the index runs in the background; the latest result is used when it is ready.
@@ -227,7 +228,8 @@ class StrikeOI:
 
     def _run_ta(self, symbol):
         try:
-            r = self.tab.analyse(symbol)
+            with self.ta_gate:
+                r = self.tab.analyse(symbol)
             plan = next((p for p in r.get('plans') or [] if p.get('style') == 'intraday'), {}) or {}
             d = r.get('decision') or {}
             summary = dict(side=plan.get('side'), status=plan.get('status'), entry=plan.get('entry'), stop=plan.get('stop'),
@@ -382,7 +384,20 @@ class StrikeOI:
         with self.lock:
             self.cache = {k: v for k, v in self.cache.items() if time.monotonic()-v[0] < 600}
             self.cache[key] = (time.monotonic(), out)
+            if strike is None and expiry is None or want == atm and expiry == next((x for x in expiries if x > now.date().isoformat()), expiries[0]):
+                self.last[name] = out
         return out
+
+    def kept(self, index, now=None):
+        """The last reading at the ATM strike, made every five minutes in the background, or None when it is too old."""
+        from insights.ready import usable
+        now = (now or self.clock()).astimezone(IST)
+        crude = ''.join(c for c in str(index or '').upper() if c.isalnum()) in CRUDE
+        item = dict(kind='commodity') if crude else index_item(index)
+        with self.lock:
+            r = self.last.get('CRUDEOIL' if crude else item['symbol']) if item else None
+        age = usable(r['built'], r['market'], self.is_open(item, now), now, 400) if r else None
+        return None if age is None else dict(r, kept=age)
 
     def _crude(self, now, expiry=None):
         """The MCX future behind the chosen crude options."""

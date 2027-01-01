@@ -279,8 +279,8 @@ export default function Expiry({tab='index',name:fixed=''}){
   const cur=useRef(null);
   const load=async(nm=name,ex=expiry,quiet=false,refresh=false)=>{
     if(!nm)return;if(!quiet){setBusy(true);setMsg('');}
-    try{const q=new URLSearchParams({name:nm});if(ex)q.set('expiry',ex);if(refresh)q.set('refresh','1');
-      const r=await call(API+'/analyse?'+q);setD(r);cur.current={nm,ex};if(!quiet){setExpiry(r.expiry);}}
+    try{const q=new URLSearchParams({name:nm});if(ex)q.set('expiry',ex);if(refresh)q.set('refresh','1');else if(!quiet&&!ex)q.set('kept','1');
+      const r=await call(API+'/analyse?'+q);setD(r);cur.current={nm,ex};if(!quiet){setExpiry(r.expiry);if(r.kept>45&&r.market==='LIVE')load(nm,ex,true);}}      // the background reading is there at once; a new one follows
     catch(x){if(!quiet)setMsg(x.message);}finally{if(!quiet)setBusy(false);}};
   useEffect(()=>{if(fixed){load(fixed,'');return;}if(!stocks){load('NIFTY','');const go=()=>call(API+'/summary').then(setSum).catch(()=>{});go();const id=setInterval(go,60000);return()=>clearInterval(id);}},[]);
   // While the market is open the analysis refreshes every 60 seconds (the server reuses reads younger than 45 seconds).

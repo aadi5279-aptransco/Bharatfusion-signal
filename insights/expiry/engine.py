@@ -715,6 +715,15 @@ class ExpiryEngine:
                         dict(r.get('buildup') or {}, name=name, expiry=r['expiry'], built=r['built'], market=r['market']))
         return dict(rows=rows, tested=BU.TESTED, stop_rule=ST.TEXT, disclaimer=NOTE, now=self.clock().isoformat(timespec='seconds'))
 
+    def kept(self, name):
+        """For a page that just opened: the last background reading of the nearest expiry, or None when it is too old."""
+        from insights.ready import usable
+        now, key = self.clock().astimezone(IST), _norm(name)
+        key = 'CRUDEOIL' if key == 'CRUDE' else key
+        r = self.nearest.get(key)
+        age = usable(r['built'], r['market'], self._open_now(key, now), now, 400) if r else None
+        return None if age is None else dict(r, kept=age)
+
     def recent(self, name, max_age=330):
         """For the AI Chart Reader: the last read when it is fresh (or the market is closed), else a new one is started in the
         background and the answer says so. A chart asks again with every picture, so it must never cost a read each time."""
@@ -904,7 +913,7 @@ class ExpiryEngine:
         now = (now or self.clock()).astimezone(IST)
         if not self.service.broker.configured():
             return []
-        done = []
+        done, tried = [], set()
         m = now.hour*60+now.minute
         day = now.date().isoformat()
         nse = DA.market_open(now, self.holidays(), dict(segment='IDX_I'))
@@ -918,9 +927,10 @@ class ExpiryEngine:
                 self._done.add(key)
                 was = first(True)                        # before the share scans at Dhan: a call may hang on it
                 for name in INDICES:
+                    tried.add(name)
                     try:
                         self.analyse(name, now=now, refresh=True, alert=True)
-                        self.agree(name, now, ask=self.desk.on_screen(name))
+                        self.agree(name, now, ask=True)        # every index, so its tools are ready before it is picked
                         done.append(name)
                     except Exception as exc:
                         log.info('Expiry %s skipped (%s)', name, type(exc).__name__)
@@ -928,14 +938,27 @@ class ExpiryEngine:
         # Before the F&O stock scan, which takes minutes: crude used to wait behind it.
         if mcx and m % 5 >= 2 and (day, 'crude', slot) not in self._done:
             self._done.add((day, 'crude', slot))
+            tried.add('CRUDEOIL')
             was = first(True)
             try:
                 self.analyse('CRUDEOIL', now=now, refresh=True, alert=True)
-                self.agree('CRUDEOIL', now, ask=self.desk.on_screen('CRUDEOIL'))
+                self.agree('CRUDEOIL', now, ask=True)
                 done.append('CRUDEOIL')
             except Exception as exc:
                 log.info('Expiry crude skipped (%s)', type(exc).__name__)
             first(was)
+        # Right after the start every market is read at once, and a closed one once after its close, so the tools are there when the tab is opened.
+        for name in INDICES+('CRUDEOIL',):
+            r = self.nearest.get(name)
+            if r and ((mcx if name == 'CRUDEOIL' else nse) or r['market'] != 'LIVE') or name in tried or (day, 'rest', name, m//15) in self._done:
+                continue
+            self._done.add((day, 'rest', name, m//15))
+            try:
+                self.analyse(name, now=now, refresh=True)
+                self.agree(name, now, ask=True)
+                done.append(name+' read')
+            except Exception as exc:
+                log.info('Expiry %s skipped (%s)', name, type(exc).__name__)
         if nse and m >= 9*60+20 and m % 5 >= 2:
             if m >= 9*60+25 and (day, 'stocks', m//10) not in self._done:
                 self._done.add((day, 'stocks', m//10))

@@ -2,7 +2,7 @@ import React,{useEffect,useState} from 'react';
 import {Tested} from './compact.jsx';
 import {open as openTab} from './strong_stocks.jsx';
 
-// Swing Trades: swing setups of companies whose sales growth is speeding up (server: insights/smart_money/growth_swing.py). Nothing here places an order.
+// Positional: setups of companies whose sales growth is speeding up (server: insights/smart_money/growth_swing.py). Nothing here places an order.
 const ok=Number.isFinite;
 const num=(v,d=2)=>ok(v)?v.toLocaleString('en-IN',{maximumFractionDigits:d}):'—';
 const money=v=>ok(v)?'₹'+num(v):'—';
@@ -54,9 +54,9 @@ export default function GrowthSwing(){
     load();return()=>{alive=false;clearTimeout(id);};},[]);
   const rows=d?.rows||[],count=k=>k==='done'?(d?.done||[]).length:rows.filter(GROUPS.find(g=>g[0]===k)[2]).length;
   const group=picked||(GROUPS.find(g=>g[2]&&rows.some(g[2]))||GROUPS[0])[0],test=GROUPS.find(g=>g[0]===group)[2],shown=test?rows.filter(test):[];
-  return <section className="section strong growth" aria-label="Growing faster: swing setups">
-    <h3>Growing faster · swing setups <span className="badge warning">watch only</span></h3>
-    <p className="small muted">TTM sales growth above the 3-year rate, TTM net profit, and one of our swing setups now.</p>
+  return <section className="section strong growth" aria-label="Growing faster: TTM sales growth">
+    <h3>Growing faster · TTM sales growth <span className="badge warning">watch only</span></h3>
+    <p className="small muted">TTM sales growth above the 3-year rate, TTM net profit, and one of our buy setups now. Held for up to {d?.hold||20} sessions.</p>
     {error&&<p className="notice warning small" role="alert">{error}</p>}
     {!d&&!error&&<p className="muted">Loading…</p>}
     {d?.note&&<p className="notice small">{d.note}</p>}

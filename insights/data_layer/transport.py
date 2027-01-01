@@ -68,21 +68,22 @@ class Bucket:
     """So many requests a second. A thread marked with first() is served before all others: on 1 January 2027 a report the user asked for waited 137 seconds
     among the requests of a scan, which takes 7 seconds alone.
 
-    When Dhan says "too many requests", everyone waits together and goes on at half the speed; each answer makes it a little faster again. On 1 January 2027
-    the scans kept asking at full speed after a refusal, and the refusals went on for three minutes."""
-    PAUSE=2.;LONGEST=30.;SLOWEST=.25;ANSWERS=80
+    When Dhan says "too many requests", everyone waits together and goes on at half the speed; each answer makes it a little faster again, soon up to just
+    below the speed that was refused and from there only very slowly. On 1 January 2027 the scans kept asking at full speed after a refusal, and the refusals
+    went on for three minutes."""
+    PAUSE=2.;LONGEST=30.;SLOWEST=.25;ANSWERS=80;BELOW=.85;CREEP=6000
     def __init__(self,rate,clock=time.monotonic,sleep=time.sleep):
         self.rate=rate;self.clock=clock;self.sleep=sleep;self.tokens=1.;self.last=clock();self.lock=threading.Lock();self.count=threading.Lock();self.front=0
-        self.speed=rate;self.until=self.last
+        self.speed=self.top=rate;self.until=self.last
     def refused(self,wait=0.):
         """Dhan refused. True when this starts a new pause; the answers to requests that were already on their way change nothing."""
         with self.count:
             now=self.clock()
             if now<self.until:return False
-            self.speed=max(self.rate*self.SLOWEST,self.speed/2);self.until=now+min(self.LONGEST,max(self.PAUSE,wait));return True
+            self.top=max(self.rate*self.SLOWEST,self.speed*self.BELOW);self.speed=max(self.rate*self.SLOWEST,self.speed/2);self.until=now+min(self.LONGEST,max(self.PAUSE,wait));return True
     def answered(self):
         if self.speed<self.rate:
-            with self.count:self.speed=min(self.rate,self.speed+self.rate/self.ANSWERS)
+            with self.count:self.speed=min(self.top,self.speed+self.rate/self.ANSWERS) if self.speed<self.top else min(self.rate,self.speed+self.rate/self.CREEP)
     def acquire(self):
         if not is_first():
             while True:
