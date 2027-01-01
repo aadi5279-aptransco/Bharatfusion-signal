@@ -233,9 +233,13 @@ def snapshot(home, broker=None, now=None, live=False, every=60):
             _QUOTES['at'] = time.monotonic()
             items = [dict(segment='NSE_EQ', id=r['id'], kind='stock', symbol=r['symbol']) for r in rows if r['state'] in ('WAITING', 'IN TRADE') and r.get('id')]
             try:
-                _QUOTES['data'] = broker.market_quotes(items, now) if items else {}
-            except Exception:                                      # the last prices stay, and the evening's states
-                pass
+                got = broker.market_quotes(items, now) if items else {}
+            except Exception:
+                got = {}
+            if got:
+                _QUOTES['data'] = got
+            elif items:                                            # refused or empty: the last prices stay, and it is asked again soon
+                _QUOTES['at'] = time.monotonic()-every+10
         rows = [OS.today(r, _QUOTES['data'].get(str(r.get('id'))) or {}) if r['state'] in ('WAITING', 'IN TRADE') else r for r in rows]
     done = [r for w in d.get('earlier') or [] for r in w['rows'] if r.get('net') is not None]
     return dict(base, status='OK', week=d['week'], made=d.get('made'), asof=d['asof'], live=live, rows=rows, earlier=d.get('earlier') or [],

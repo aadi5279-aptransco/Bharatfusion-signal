@@ -11,7 +11,6 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 import json
 import logging
-import os
 from pathlib import Path
 import sqlite3
 import threading
@@ -24,6 +23,7 @@ import pandas as pd
 from insights import gap_rule, gap_study as study
 from insights.config import IST, backoff
 from insights.data_layer.transport import DataError
+from insights.files import swap
 from insights.exchange_calendar import session_kind, special_sessions
 
 NOON, HOUR, DECIDE, TOO_LATE, EVENING = 12*60, 13*60+50, 14*60+50, 15*60+15, 18*60
@@ -93,7 +93,7 @@ class GapFinder:
 
     def write(self, name, value):
         path=self.path(name);tmp=path.with_name(path.name+'.tmp')
-        tmp.write_text(json.dumps(value,allow_nan=False),'utf-8');os.replace(tmp,path)
+        tmp.write_text(json.dumps(value,allow_nan=False),'utf-8');swap(tmp,path)
 
     def read(self, name):
         try:
@@ -172,7 +172,7 @@ class GapFinder:
                     if bar:
                         daily=pd.concat([daily,pd.DataFrame([{k:bar[k] for k in daily.columns if k in bar}],index=[before])])
                 tmp=path.with_suffix('.tmp.npz')
-                np.savez_compressed(tmp,day=np.asarray(daily.index,dtype='U10'),**{k:daily[k].to_numpy() for k in daily});os.replace(tmp,path)
+                np.savez_compressed(tmp,day=np.asarray(daily.index,dtype='U10'),**{k:daily[k].to_numpy() for k in daily});swap(tmp,path)
             if not len(daily):
                 return
             if daily.index[-1]<before:

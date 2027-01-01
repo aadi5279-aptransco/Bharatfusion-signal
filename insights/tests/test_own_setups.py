@@ -146,6 +146,21 @@ class Lists(unittest.TestCase):
         for x in s['setups']+p['setups']:
             self.assertIn('watch only', x['tested'])
 
+    def test_an_empty_answer_keeps_the_last_prices_and_asks_again_soon(self):
+        row = dict(symbol='UP', id='UP1', setup='inside', state='WAITING', trigger=100., entry=100., stop=95., wide=92., close=99., left=4, better=False, why=[], listed='2026-12-31', target1=105., target2=110., target3=115.)
+        answers = [{'UP1': dict(last_price=99.5)}, {}]
+        broker = SimpleNamespace(market_quotes=lambda items, now: answers.pop(0))
+        now = datetime(2027, 1, 1, 10, 0, tzinfo=IST)
+        with tempfile.TemporaryDirectory() as home:
+            (Path(home)/OS.FILE).write_text(json.dumps(dict(asof='2026-12-31', built='x', rows=[row])), 'utf-8')
+            OS._QUOTES.update(at=-1e9, data={})
+            price = lambda: OS.snapshot(home, 'swing', None, broker, now, live=True)['rows'][0].get('price')
+            self.assertEqual(price(), 99.5)
+            OS._QUOTES['at'] = -1e9
+            self.assertEqual((price(), answers), (99.5, []))
+            from time import monotonic
+            self.assertLess(OS._QUOTES['at'], monotonic()-45)
+
     def test_sl2_is_wider_than_sl1_in_a_built_list(self):
         t, industry = sectors(2.)
         days, symbols = np.array(t['x']['c'].index), np.array(t['x']['c'].columns)

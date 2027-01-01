@@ -303,9 +303,13 @@ def snapshot(home, tab, book=None, broker=None, now=None, live=False, every=60):
             items = {r['id']: dict(segment='NSE_EQ', id=r['id'], kind='stock', symbol=r['symbol']) for r in d['rows'] if r['state'] in ('WAITING', 'IN TRADE') and r.get('id')}
             _QUOTES['at'] = monotonic()
             try:
-                _QUOTES['data'] = broker.market_quotes(list(items.values())[:500], now) if items else {}
-            except Exception:                                      # the last prices stay, and the evening's states
-                pass
+                got = broker.market_quotes(list(items.values())[:500], now) if items else {}
+            except Exception:
+                got = {}
+            if got:
+                _QUOTES['data'] = got
+            elif items:                                            # refused or empty: the last prices stay, and it is asked again soon
+                _QUOTES['at'] = monotonic()-every+10
         rows = [today(r, _QUOTES['data'].get(str(r.get('id'))) or {}) if r['state'] in ('WAITING', 'IN TRADE') else r for r in rows]
     pages = book.rows() if book is not None and 'squeeze' in names else {}
     out = []

@@ -11,7 +11,6 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 import json
 import logging
-import os
 from pathlib import Path
 import threading
 import time
@@ -22,6 +21,7 @@ import pandas as pd
 from insights import holidays as nse_list, option_math as om, option_retest_results as results
 from insights.config import IST, backoff
 from insights.data_layer.transport import DataError
+from insights.files import swap
 from insights.gap_finder import minute, step, trading
 from insights.gap_study import frame
 from insights.expiry import timing
@@ -103,7 +103,7 @@ class OptionRetest:
 
     def write(self, name, value):
         path=self.path(name);tmp=path.with_name(path.name+'.tmp')
-        tmp.write_text(json.dumps(value,allow_nan=False),'utf-8');os.replace(tmp,path)
+        tmp.write_text(json.dumps(value,allow_nan=False),'utf-8');swap(tmp,path)
 
     def read(self, name):
         try: return json.loads((self.home/name).read_text('utf-8'))
@@ -178,7 +178,7 @@ class OptionRetest:
             old=f[f.index<start];new=f[f.index>=start]
             if len(old):
                 path=self.path('min5',key+'.npz');tmp=path.with_suffix('.tmp.npz')
-                np.savez_compressed(tmp,day=today.isoformat(),time=old.index.tz_convert('UTC').as_unit('s').asi8,**{k:old[k].to_numpy() for k in old});os.replace(tmp,path)
+                np.savez_compressed(tmp,day=today.isoformat(),time=old.index.tz_convert('UTC').as_unit('s').asi8,**{k:old[k].to_numpy() for k in old});swap(tmp,path)
         else:
             old=old[old.index<start];new=self.ask(item,today,today+timedelta(days=1))
         if new is not None: new=new[(new.index>=start)&(new.index<=pd.Timestamp(now)-pd.Timedelta(minutes=5))]

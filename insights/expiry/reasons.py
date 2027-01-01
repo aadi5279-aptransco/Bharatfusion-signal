@@ -48,7 +48,7 @@ def strike_reading(side, sides, strike=None):
     at = f' at the {strike:g} strike' if isinstance(strike, (int, float)) else ''
     other = 'PE' if side == 'CE' else 'CE'
     if sides is None:
-        return 'Not read for this index yet.'
+        return 'Not read yet. It is read when this index is on the screen, or as soon as the other three tools agree.'
     if not sides:
         return f'Too few candles of today{at} to read it. It needs the first 20 to 30 minutes.'
     n = sum(s == side for s in sides)
