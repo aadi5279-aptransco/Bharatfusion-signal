@@ -587,6 +587,8 @@ class Desk:
                 price = q['last'] if q else near.get('spot')
                 if not live and q and near.get('spot') and abs(price/near['spot']-1) > .005:      # before the open Dhan quotes an older close of Crude Oil
                     price = near['spot']
+                elif not live and n == 'CRUDEOIL' and not near.get('spot'):      # its candles are not read yet: no price is better than an old one
+                    price = None
                 rows.append(dict(name=n, market='LIVE' if live else 'CLOSED', price=price, change_pct=round(100*(q['last']/q['close']-1), 2) if live and q and q.get('close') else None, age=age,
                                  at=q['at'].isoformat(timespec='seconds') if q else near.get('built'), stale=bool(live and (age is None or age > STALE)), word=active['side'] if active else 'WAIT' if live else 'CLOSED',
                                  call=active, calls=[c for c in calls if c['status'] != 'SKIPPED'], skipped=[c for c in calls if c['status'] == 'SKIPPED'], sides=(st or {}).get('sides'), candle=(st or {}).get('candle'),

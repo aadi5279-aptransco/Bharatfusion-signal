@@ -211,6 +211,15 @@ class DeskTest(unittest.TestCase):
     def given(self):
         return [c for c in self.d.calls.get('CRUDEOIL', []) if c['status'] != 'SKIPPED']
 
+    def test_closed_crude_shows_the_candles_price_or_none_but_never_an_old_quote(self):
+        self.d.engine._open_now = lambda name, now: False
+        self.b.now = self.close
+        self.d.quotes["CRUDEOIL"] = dict(last=7225., at=self.b.now, close=7100.)
+        price = lambda: next(r for r in self.d.board('CRUDEOIL', self.b.now)['rows'] if r['name'] == 'CRUDEOIL')['price']
+        self.assertIsNone(price())
+        self.d.engine.nearest['CRUDEOIL'] = dict(spot=7592.)
+        self.assertEqual(price(), 7592.)
+
     def test_one_call_with_two_stops_and_three_targets_that_never_change(self):
         run(self.d, self.b, self.close-timedelta(minutes=40), self.close)
         self.assertEqual(self.given(), [])

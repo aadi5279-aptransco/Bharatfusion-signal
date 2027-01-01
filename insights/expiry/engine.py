@@ -521,6 +521,8 @@ class ExpiryEngine:
             try:
                 strike = self.service.technical.strike.analyse(name, now=now)
                 v = AG.view(r, strike.get('held'), now, closes)
+                if not strike.get('held'):
+                    v['tools'][1]['text'] = f"Too few candles of today at {strike['strike']:g} to read it"
                 v['strike_read'] = dict(strike=strike['strike'], side=strike['side'], score=strike['score'], verdict=strike['verdict'])
             except Exception as exc:
                 v['tools'][1]['text'] = str(exc)[:120] if isinstance(exc, ValueError) else f'Could not be read just now ({type(exc).__name__})'

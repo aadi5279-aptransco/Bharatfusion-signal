@@ -177,6 +177,11 @@ class Calls(unittest.TestCase):
         self.assertEqual((c['status'], c['why']), ('CLOSED', 'TRAIL'))
         self.assertGreater(c['result_pct'], 20)
 
+    def test_a_strike_without_candles_of_today_says_so(self):
+        self.e.service.technical.strike.analyse = lambda n, now=None: dict(held=[], strike=25550., side=None, score=0, verdict='Wait')
+        v = self.e.agree('NIFTY', self.now)
+        self.assertEqual((v['confirmed'], v['tools'][1]['state'], v['tools'][1]['text']), (False, 'WAIT', 'Too few candles of today at 25550 to read it'))
+
     def test_the_strike_is_read_only_when_it_matters(self):
         self.e.nearest['NIFTY'] = analysis(buildup=dict(side='BEARISH'))
         self.e.service.technical.strike.analyse = mock.Mock(side_effect=AssertionError('not asked'))
