@@ -73,6 +73,23 @@ SCHEDULED_WAIT=30.   # Seconds a scheduled scan waits for the Dhan scan lock (in
 LATE_START=20.                                             # seconds
 
 
+class Beside:
+    """One scan that runs beside the round of the others. Asked for while it is still at work, it goes on with what it has: the next round asks again."""
+    def __init__(self,job,stop,failed):
+        self.job=job;self.stop=stop;self.failed=failed;self.now=None;self.wake=threading.Event();self.busy=False
+        threading.Thread(target=self._loop,name='FnoScan',daemon=True).start()
+    def ask(self,now):
+        if self.busy or self.now is not None:return False
+        self.now=now;self.wake.set();return True
+    def _loop(self):
+        while not self.stop.is_set():
+            if not self.wake.wait(1):continue
+            self.wake.clear();now,self.busy,self.now=self.now,True,None
+            try:self.job(now)
+            except Exception as exc:self.failed(exc)
+            finally:self.busy=False
+
+
 class InsightsService:
     def __init__(self,broker=None,root=None):
         self.broker=broker or DhanReadOnly();self.root=Path(root or ROOT)
@@ -150,7 +167,7 @@ class InsightsService:
         self.gap_finder=GapFinder(self.broker,self.root,_holiday_set)
         self.triple_ema=TripleEma(self.broker,self.root,_holiday_set,busy=self._job_lock.locked)
         self.option_retest=OptionRetest(self.broker,self.root,_holiday_set,busy=self._job_lock.locked,notify=self.event_center.publish,backs=self.expiry.backs)
-        self._done=set();self._thread=None;self._stop=threading.Event()
+        self._done=set();self._thread=None;self._stop=threading.Event();self._beside=None
         self._shortlist_date=None
         self._shortlist_finalized=False
         self._shortlist=[]
@@ -548,6 +565,20 @@ class InsightsService:
         except Exception:value=None
         if value:cache[key]=value
         return value
+
+    def _beside_failed(self,exc):
+        with self._lock:self._last_error='fo-liquidity-monitor: '+(str(exc)[:160] if isinstance(exc,(BrokerUnavailable,ValueError,KeyError,TypeError)) else type(exc).__name__)
+
+    def keep_dashboard(self,now):
+        """The Dashboard once for every five-minute candle of the session, ten seconds after it closed. True when it was made now."""
+        now=now.astimezone(IST);minute=now.hour*60+now.minute;date=now.date().isoformat()
+        keys={(date,'dashboard'),(date,'dashboard-refresh',minute//5)}
+        if minute<560 or minute>=935 or minute%5==0 and now.second<10 or keys<=self._done or not self.broker.configured() or not is_market_session(now.replace(hour=12),_holiday_set() or ()):return False
+        self._done|=keys                                   # the round of the scans leaves it out
+        try:self.dashboard(now)
+        except Exception:
+            self._done-=keys;raise
+        return True
 
     def dashboard(self,now):
         """Snapshot the most recent *completed* Dhan session, not assumed live prices."""
@@ -1818,7 +1849,7 @@ class InsightsService:
         # Waits for the lock (background batches step aside) instead of giving up while a long batch runs.
         if not self._job_lock.acquire(timeout=SCHEDULED_WAIT,priority=True):
             return dict(status='SCAN ALREADY RUNNING')
-        self._tick_holds=True
+        self._tick_holds=True;self._tick_thread=threading.get_ident()
         if morning:
             try:
                 key=(local.date().isoformat(),'premarket-8am')
@@ -1963,6 +1994,10 @@ class InsightsService:
                     monitor_key=(date,name,minute//5)
                     if monitor_key in self._done:continue
                     self._done.add(monitor_key)
+                    if name=='fo-liquidity-monitor' and self._beside:
+                        # Thirty option lists at one in three seconds: the other scans do not wait for that.
+                        if self._beside.ask(now):completed.append(name+' (beside)')
+                        continue
                     try:
                         self._breathe(name)
                         job(now);completed.append(name)
@@ -2000,6 +2035,7 @@ class InsightsService:
         """Between two scheduled jobs, let a waiting background batch (Positional, the 09:30 follow-up, index order flow)
         make one request, then take the lock back with priority. A tick held the lock through every job, 2.5 of every 5
         minutes and over 4 minutes after a mid-session start, and the Positional scan got no turn all session (21 Dec 2026)."""
+        if getattr(self,'_tick_thread',None) not in (None,threading.get_ident()):return      # a scan beside the round does not hold the lock
         lock=self._job_lock
         lock.doing=doing                       # shown in the health report's scan_lock, to find a job that holds it long
         if not getattr(self,'_tick_holds',False) or not callable(getattr(lock,'others_waiting',None)) or not lock.others_waiting():
@@ -2030,6 +2066,16 @@ class InsightsService:
                     self._last_error='Dashboard context: '+type(exc).__name__
                 self._stop.wait(60)
         threading.Thread(target=context_worker,name='MarketContext',daemon=True).start()
+        self._beside=Beside(self.scan_fo,self._stop,self._beside_failed)
+        def dashboard_worker():
+            # Its own rhythm: in the round of the scans, which take longer than five minutes together, the Dashboard came late (1 January 2027).
+            from insights.data_layer.transport import first
+            first()
+            while not self._stop.wait(5):
+                try:self.keep_dashboard(datetime.now(IST))
+                except Exception as exc:
+                    with self._lock:self._last_error='dashboard: '+type(exc).__name__
+        threading.Thread(target=dashboard_worker,name='DashboardRounds',daemon=True).start()
         threading.Thread(target=holidays.keep,args=(self._stop,self.event_center.publish),name='Holidays',daemon=True).start()
         self.event_center.start()
         self.option_retest.start()

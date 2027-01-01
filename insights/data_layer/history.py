@@ -71,6 +71,16 @@ def chunk_key(path, payload, month, late_daily_close=False):
     return hashlib.sha256(json.dumps(identity,sort_keys=True).encode()).hexdigest()
 
 
+def has_newest(cache, fetched, period, cutoff, clock):
+    """Is the newest finished candle in the saved ones already? Then nothing new can be had before the next one closes. Until 1 January 2027 every request with
+    a later clock downloaded the running month again, hourly and daily candles too. `cutoff`: when the newest finished candle closed (daily: its day)."""
+    times=cache['data']['timestamp']
+    if not times:return False
+    if period==1440:return cache.get('closed_cutoff')==cutoff and 0<=clock-fetched<1800      # the same finished days: every half hour is enough for a correction
+    # Dhan can still correct a candle in the first seconds after its close: only candles read later than that are final.
+    return times[-1]>=cutoff-60*period and fetched>=cutoff+20 and clock-fetched<60*period+60
+
+
 class _Rebased(Exception):
     """The provider now reports this instrument's past prices on a different basis."""
 
@@ -199,7 +209,8 @@ class HistoryStore:
                 # Historical months refresh every day to detect provider corrections.
                 covered=cache is not None and pd.Timestamp(cache['until'])>=stop and (stop<now-timedelta(days=2) or cache.get('closed_cutoff',0)>=cutoff)
                 clock=pd.Timestamp(time.time(),unit='s',tz='UTC').tz_convert(IST)
-                if covered and (cached[1]>=checked_since(stop,clock) if stop<now-timedelta(days=2) else time.time()-cached[1]<45):raw=cache['data'];quality=cache['quality']
+                if cache is not None and stop>=now-timedelta(days=2) and has_newest(cache,cached[1],period,cutoff,time.time()):raw=cache['data'];quality=cache['quality']
+                elif covered and (cached[1]>=checked_since(stop,clock) if stop<now-timedelta(days=2) else time.time()-cached[1]<45):raw=cache['data'];quality=cache['quality']
                 else:
                     if cache and cache['data']['timestamp'] and stop>=now-timedelta(days=2):
                         overlap=pd.Timestamp(cache['data']['timestamp'][-1],unit='s',tz='UTC').tz_convert(IST).normalize()-pd.Timedelta(days=1)

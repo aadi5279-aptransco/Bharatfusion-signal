@@ -3,7 +3,8 @@ import json,logging,math,random,sqlite3,threading,time,re
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 from datetime import datetime
-from urllib.request import Request,build_opener,HTTPRedirectHandler
+from http.client import HTTPSConnection
+from urllib.request import Request,build_opener,HTTPRedirectHandler,HTTPSHandler
 from urllib.error import HTTPError,URLError
 from insights.config import IST
 
@@ -54,6 +55,19 @@ class ReadOnlyViolation(DataError):pass
 class NoRedirect(HTTPRedirectHandler):
     def redirect_request(self,*args,**kwargs):raise DataError('Redirect blocked; credentials were not forwarded')
 
+class _Connection(HTTPSConnection):
+    """Waits at most four seconds for the connection, then as long as allowed for the answer. Now and then a connection to Dhan is not taken up (measured on
+    1 January 2027, from another program too: 21 seconds until Windows gives up); a new try gets through at once."""
+    CONNECT=4.
+    def connect(self):
+        allowed=self.timeout
+        if isinstance(allowed,(int,float)):self.timeout=min(self.CONNECT,allowed)
+        try:super().connect()
+        finally:self.timeout=allowed
+        self.sock.settimeout(allowed if isinstance(allowed,(int,float)) else None)
+class SoonAgain(HTTPSHandler):
+    def https_open(self,req):return self.do_open(_Connection,req)
+
 _ROW=threading.local()
 def first(on=True):
     """This thread's requests go before those of the background scans: what the user clicked, and the live index readings. Returns what it was."""
@@ -68,22 +82,24 @@ class Bucket:
     """So many requests a second. A thread marked with first() is served before all others: on 1 January 2027 a report the user asked for waited 137 seconds
     among the requests of a scan, which takes 7 seconds alone.
 
-    When Dhan says "too many requests", everyone waits together and goes on at half the speed; each answer makes it a little faster again, soon up to just
-    below the speed that was refused and from there only very slowly. On 1 January 2027 the scans kept asking at full speed after a refusal, and the refusals
+    When Dhan says "too many requests", everyone waits together and goes on at half the speed; while answers come it is faster again in about 15 seconds, up to
+    just below the speed that was refused, and from there only very slowly (by time, not by answers: option lists get only one in three seconds). On 1 January 2027 the scans kept asking at full speed after a refusal, and the refusals
     went on for three minutes."""
-    PAUSE=2.;LONGEST=30.;SLOWEST=.25;ANSWERS=80;BELOW=.85;CREEP=6000
+    PAUSE=2.;LONGEST=30.;SLOWEST=.25;BELOW=.85;BACK=40.;CREEP=2000.;GAP=10.
     def __init__(self,rate,clock=time.monotonic,sleep=time.sleep):
         self.rate=rate;self.clock=clock;self.sleep=sleep;self.tokens=1.;self.last=clock();self.lock=threading.Lock();self.count=threading.Lock();self.front=0
-        self.speed=self.top=rate;self.until=self.last
+        self.speed=self.top=rate;self.until=self.tuned=self.last
     def refused(self,wait=0.):
         """Dhan refused. True when this starts a new pause; the answers to requests that were already on their way change nothing."""
         with self.count:
             now=self.clock()
             if now<self.until:return False
-            self.top=max(self.rate*self.SLOWEST,self.speed*self.BELOW);self.speed=max(self.rate*self.SLOWEST,self.speed/2);self.until=now+min(self.LONGEST,max(self.PAUSE,wait));return True
+            self.top=max(self.rate*self.SLOWEST,self.speed*self.BELOW);self.speed=max(self.rate*self.SLOWEST,self.speed/2);self.until=self.tuned=now+min(self.LONGEST,max(self.PAUSE,wait));return True
     def answered(self):
         if self.speed<self.rate:
-            with self.count:self.speed=min(self.top,self.speed+self.rate/self.ANSWERS) if self.speed<self.top else min(self.rate,self.speed+self.rate/self.CREEP)
+            with self.count:
+                now=self.clock();passed=min(self.GAP,max(0.,now-self.tuned));self.tuned=max(now,self.tuned)
+                self.speed=min(self.top,self.speed+self.rate*passed/self.BACK) if self.speed<self.top else min(self.rate,self.speed+self.rate*passed/self.CREEP)
     def acquire(self):
         if not is_first():
             while True:
@@ -100,7 +116,7 @@ class Bucket:
             now=self.clock()
             if now<self.until:self.tokens=0.;self.last=self.until;self.sleep(self.until-now);continue
             self.tokens=min(1.,self.tokens+max(0.,now-self.last)*self.speed);self.last=now
-            if self.tokens>=1:self.tokens-=1;return
+            if self.tokens>=1-1e-9:self.tokens=max(0.,self.tokens-1);return
             self.sleep((1-self.tokens)/self.speed)
 
 _BUCKETS={k:Bucket(v) for k,v in LIMITS.items()}
@@ -154,7 +170,7 @@ class Transport:
         if environment not in origins or ((method,path) not in ALLOWED and not sandbox_identity):
             raise ReadOnlyViolation('Blocked Dhan destination or operation')
         req=Request(origins[environment]+path,data=json.dumps(payload).encode() if payload is not None else None,headers=headers,method=method)
-        with build_opener(NoRedirect()).open(req,timeout=patience() or 20) as response:
+        with build_opener(NoRedirect(),SoonAgain()).open(req,timeout=patience() or 10) as response:
             raw=response.read(20_000_001)
         if len(raw)>20_000_000:raise DataError('Oversized Dhan response')
         if not raw.strip():raise DataError('Empty Dhan response', code='EMPTY_RESPONSE')

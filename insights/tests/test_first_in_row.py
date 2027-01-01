@@ -7,6 +7,8 @@ from io import BytesIO
 from unittest import mock
 from urllib.error import HTTPError
 
+import pandas as pd
+
 from insights.data_layer import transport as T
 
 
@@ -98,6 +100,77 @@ class OneChartDoesNotHoldAnother(unittest.TestCase):
             self.assertEqual((got['slow 0'], asked), (got['slow 1'], ['slow', 'clicked']))
 
 
+class ConnectionThatIsNotTakenUp(unittest.TestCase):
+    def test_it_is_given_up_after_four_seconds_and_an_answer_may_take_longer(self):
+        seen = []
+
+        def connect(self):
+            seen.append(self.timeout)
+            if len(seen) > 1:
+                raise TimeoutError()
+            self.sock = mock.Mock()
+        with mock.patch('http.client.HTTPSConnection.connect', connect):
+            c = T._Connection('made-up.test', timeout=10)
+            c.connect()
+            self.assertEqual((seen, c.timeout), ([4.], 10))
+            c.sock.settimeout.assert_called_once_with(10)
+            with self.assertRaises(TimeoutError):
+                T._Connection('made-up.test', timeout=2).connect()
+            self.assertEqual(seen, [4., 2])
+
+
+class NothingNewIsNotAskedFor(unittest.TestCase):
+    """The running month was downloaded again for every request with a later clock, although no candle had closed since."""
+    def test_a_chart_is_read_again_only_after_its_next_candle_has_closed(self):
+        from insights.data_layer.history import has_newest
+        at = lambda hm, sec=0: pd.Timestamp(f'2026-11-16 {hm}', tz='Asia/Kolkata').timestamp()+sec
+        cache = dict(data=dict(timestamp=[at('10:00'), at('10:15')]), closed_cutoff=7.)
+        whole = lambda read, now, cutoff='10:30': has_newest(cache, read, 15, at(cutoff), now)
+        self.assertTrue(whole(at('10:30', 25), at('10:34')))
+        self.assertFalse(whole(at('10:30', 9), at('10:34')))                                 # read seconds after the close: Dhan can still correct it
+        self.assertFalse(whole(at('10:30', 25), at('10:46'), '10:45'))                       # the next candle has closed
+        self.assertFalse(has_newest(dict(data=dict(timestamp=[at('10:00')])), at('10:31'), 15, at('10:30'), at('10:32')))      # the newest one is missing
+        self.assertFalse(has_newest(dict(data=dict(timestamp=[])), at('10:31'), 15, at('10:30'), at('10:32')))
+        self.assertTrue(has_newest(cache, 1000., 1440, 7., 2700.))                           # daily: the same finished days
+        self.assertFalse(has_newest(cache, 1000., 1440, 7., 2900.))
+        self.assertFalse(has_newest(cache, 1000., 1440, 8., 1100.))
+
+
+class OneOptionListDoesNotHoldTheRest(unittest.TestCase):
+    def test_candles_come_while_an_option_list_hangs_and_the_same_list_is_read_once(self):
+        """The wait for an option list used to hold the lock of the whole broker: every chart and scan stood still."""
+        from insights.brokers.dhan import DhanReadOnly
+        from insights.tests.test_phase0_data import raw
+        hang, waiting, asked = threading.Event(), threading.Event(), []
+        self.addCleanup(hang.set)
+
+        def sender(method, path, payload, headers):
+            asked.append(path)
+            if path == '/optionchain':
+                waiting.set()
+                hang.wait(20)
+                return dict(status='success', data=dict(last_price=1., oc={'1.0': {}}))
+            return dict(data=raw())
+        with tempfile.TemporaryDirectory() as root, mock.patch('insights.brokers.dhan.ROOT', root):
+            wire = T.Transport(root, lambda: ('made-up', 'made-up'), sender=sender, buckets={k: mock.Mock() for k in T.LIMITS}, sleep=mock.Mock())
+            b, got = DhanReadOnly('made-up', 'made-up', transport=wire), []
+            item = dict(id='13', segment='IDX_I', instrument='INDEX', kind='index', symbol='NIFTY')
+            slow = [threading.Thread(target=lambda: got.append(b.option_chain(item, '2026-11-17'))) for _ in range(2)]
+            for t in slow:
+                t.start()
+            self.assertTrue(waiting.wait(10))
+            chart = threading.Thread(target=lambda: b.history(dict(item, segment='NSE_EQ', instrument='EQUITY', kind='stock'), pd.Timestamp('2026-11-16 10:30', tz='Asia/Kolkata').to_pydatetime(), minutes=5, lookback_days=1))
+            chart.start()
+            chart.join(10)
+            self.assertFalse(chart.is_alive())
+            self.assertIn('/charts/intraday', asked)
+            self.assertEqual(got, [])
+            hang.set()
+            for t in slow:
+                t.join(10)
+            self.assertEqual((len(got), asked.count('/optionchain')), (2, 1))
+
+
 class Clock:
     def __init__(self):
         self.now = 0.
@@ -137,17 +210,29 @@ class SlowDown(unittest.TestCase):
 
     def test_answers_bring_the_speed_back_and_never_above_the_limit(self):
         self.b.refused()
+        self.c.now = self.b.until
         for _ in range(28):
+            self.c.now += .5
             self.b.answered()
-        self.assertAlmostEqual(self.b.speed, 3.4)                      # soon just below the speed that was refused
-        for _ in range(100):
+        self.assertAlmostEqual(self.b.speed, 3.4)                      # after 14 seconds just below the speed that was refused
+        for _ in range(60):
+            self.c.now += .5
             self.b.answered()
-        self.assertTrue(3.4 < self.b.speed < 3.5)                      # from there only very slowly: minutes of scans, not 20 seconds
-        for _ in range(1000):
+        self.assertTrue(3.4 < self.b.speed < 3.5)                      # from there only very slowly: five minutes
+        for _ in range(700):
+            self.c.now += .5
             self.b.answered()
         self.assertEqual(self.b.speed, 4.)
         self.b.acquire()
         self.assertAlmostEqual(self.rate(), 4.)
+
+    def test_option_lists_are_fast_again_too_although_few_answers_come(self):
+        b = T.Bucket(1/3.1, self.c.time, self.c.sleep)                 # on 1 January 2027 they stayed at one in ten seconds for minutes
+        b.refused()
+        for _ in range(4):
+            b.acquire()
+            b.answered()
+        self.assertGreater(b.speed, .8*b.rate)
 
     def test_refused_again_and_again_it_never_stops_asking_and_never_waits_for_ever(self):
         for _ in range(9):
@@ -171,7 +256,7 @@ class SlowDown(unittest.TestCase):
             self.assertEqual(len(said_so.output), 2)
             self.assertIn('too many requests (/charts/intraday)', said_so.output[0])
             self.assertNotIn('made-up', ''.join(said_so.output))
-            self.assertAlmostEqual(self.b.speed, 1.+4/80)
+            self.assertTrue(1. <= self.b.speed < 1.2)
 
 
 class ShortPatience(unittest.TestCase):
@@ -197,7 +282,7 @@ class ShortPatience(unittest.TestCase):
                     t = threading.Thread(target=go, args=(fast,))
                     t.start()
                     t.join()
-            self.assertEqual(asked, [8.]*2+[20]*4)
+            self.assertEqual(asked, [8.]*2+[10]*4)
             self.assertEqual(left, ['CONNECTION_UNAVAILABLE']*2)
             self.assertIsNone(T.patience())                            # only the thread that asked for it
 

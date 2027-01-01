@@ -222,10 +222,9 @@ class PositionalScanner:
             elif 'INTRADAY' in r['timeframe'] and (now.hour,now.minute)>(14,30) and r['status'].startswith('READY'):r['status']='ENTRY WINDOW CLOSED'
         return saved
     def _call(self,fn):
-        while not self._stop.is_set() and time.monotonic()<self._deadline:
-            if self.job_lock.acquire(timeout=.2):
-                try:return fn()
-                finally:self.job_lock.release()
+        # Beside the scheduled scans, not in their queue: the pace at Dhan is kept by data_layer/transport.Bucket for everybody. In the queue this scan held up
+        # the Swing and Intraday rounds for 169 of 300 seconds on 1 January 2027, and got no turn itself on 21 December 2026.
+        if not self._stop.is_set() and time.monotonic()<self._deadline:return fn()
         raise TimeoutError('Scan cancelled or 240-second budget exhausted; remaining stocks retry next cycle')
     def request(self,now=None):
         now=now or datetime.now(IST);slot=int(now.timestamp())//300

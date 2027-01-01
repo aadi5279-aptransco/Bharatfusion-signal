@@ -1,7 +1,9 @@
 """Strong stocks (30 Dec 2026): fundamentals and technicals together, one row a share. Every company and price is made up."""
 import json
+import os
 import tempfile
 import unittest
+from unittest import mock
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -104,6 +106,22 @@ class BookTests(unittest.TestCase):
     def done(self, b):
         if b._worker:
             b._worker.join(10)
+
+    def test_the_figures_are_kept_for_the_next_start_and_made_again_after_a_change(self):
+        put(self.tmp.name, 'ACME', company())
+        put(self.tmp.name, 'BETA', company(roce=8.))
+        first = self.book().rows()
+        with mock.patch.object(BK.Book, '_row', side_effect=AssertionError('worked out again')):
+            self.assertEqual(self.book().rows(), first)
+        put(self.tmp.name, 'BETA', company(roce=31.), day='2026-12-30')
+        os.utime(Path(self.tmp.name)/'pages'/'BETA.json', ns=(5, 5))
+        again = self.book().rows()
+        self.assertEqual((again['ACME'], again['BETA']['read']), (first['ACME'], '2026-12-30'))
+        with mock.patch.object(BK.Book, '_rules', staticmethod(lambda: 'newer code')), mock.patch.object(BK.Book, '_row', side_effect=ValueError()) as made:
+            self.assertEqual(self.book().rows(), {})                          # an update of the app never shows old figures
+            self.assertEqual(made.call_count, 2)
+        (Path(self.tmp.name)/'pages_figures.json').write_text('{"half', 'utf-8')
+        self.assertEqual(set(self.book().rows()), {'ACME', 'BETA'})
 
     def test_missing_pages_are_read_once_and_kept(self):
         b = self.book()

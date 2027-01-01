@@ -6,6 +6,7 @@ lists ask for them, one every 20 seconds together with the scorecard shortlists 
 any refusal stops reading for 6 hours."""
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import threading
@@ -13,6 +14,7 @@ import time
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+from insights import files
 from insights.config import IST
 from insights.fundamentals import growth as G, strength as X
 
@@ -50,6 +52,7 @@ class Book:
         self._lock = threading.Lock()
         self._rows, self._stamps, self._worker = {}, {}, None
         self._read = (None, 0)
+        self._loaded, self._written = False, -1e9
 
     @property
     def folder(self):
@@ -74,10 +77,48 @@ class Book:
         row['growing'] = G.measure(st)
         return row
 
+    # The finished figures are kept in one file: working them out again for every company took 20 to 30 seconds at each start of the app, when it has most to do.
+    @property
+    def _file(self):
+        return Path(self.fa.home)/'pages_figures.json'
+
+    @staticmethod
+    def _rules():
+        """Changes with the code that makes the figures, so an update never shows old ones."""
+        return hashlib.sha256(b''.join(Path(m).read_bytes() for m in (__file__, G.__file__, X.__file__))).hexdigest()
+
+    def _load(self):
+        self._loaded = True
+        try:
+            d = json.loads(self._file.read_text('utf-8'))
+            if d['rules'] == self._rules():
+                self._stamps = {s: x[0] for s, x in d['rows'].items()}
+                self._rows = {s: x[1] for s, x in d['rows'].items()}
+        except (OSError, ValueError, KeyError, TypeError, IndexError):
+            self._stamps, self._rows = {}, {}
+
+    def _keep(self):
+        self._written = time.monotonic()
+        rows = {}
+        for s, r in self._rows.items():
+            try:
+                if self._stamps.get(s) and json.loads(json.dumps(r)) == r:                # only what comes back exactly as it was
+                    rows[s] = [self._stamps[s], r]
+            except (TypeError, ValueError):
+                continue
+        try:
+            tmp = self._file.with_suffix(f'.{os.getpid()}.tmp')
+            tmp.write_text(json.dumps(dict(rules=self._rules(), rows=rows)), 'utf-8')
+            files.swap(tmp, self._file)
+        except OSError:
+            pass                                      # they are worked out again at the next start
+
     def rows(self):
         """symbol -> its fundamentals, read again only when a page changed."""
         with self._lock:
-            seen = set()
+            if not self._loaded:
+                self._load()
+            seen, new = set(), 0
             for path in (self.folder.glob('*.json') if self.folder.exists() else ()):
                 try:
                     stamp = path.stat().st_mtime_ns
@@ -86,12 +127,15 @@ class Book:
                         continue
                     self._rows[path.stem] = self._row(path)
                     self._stamps[path.stem] = stamp
+                    new += 1
                 except (OSError, ValueError, KeyError, TypeError, IndexError):
                     self._stamps[path.stem] = None
                     self._rows.pop(path.stem, None)
             for s in set(self._rows)-seen:
                 self._rows.pop(s, None)
                 self._stamps.pop(s, None)
+            if new and time.monotonic()-self._written > 300:
+                self._keep()
             return dict(self._rows)
 
     def missing(self, symbols):

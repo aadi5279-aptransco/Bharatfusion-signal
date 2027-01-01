@@ -87,8 +87,7 @@ class DhanReadOnly:
         self._token=token or os.getenv('DHAN_ACCESS_TOKEN','')
         self._client=None
         self._lock=threading.RLock()
-        self._option_last=0.0
-        self._option_cache={}
+        self._option_cache={};self._chain_gates={}
         self._expiry_cache={}
         self._history_cache={}
         self._renewal_error=''
@@ -265,17 +264,16 @@ class DhanReadOnly:
 
     def option_chain(self,item,expiry):
         key=(str(item['segment']),str(item['id']),str(expiry))
-        # Global serialization is deliberately more conservative than Dhan's unique-request limit.
-        with self._lock:
-            cached=self._option_cache.get(key)
+        # One chain of a kind at a time. The pace (one request in 3.1 seconds, for the whole account) is kept by transport.Bucket, which also puts a click
+        # before the scans. Until 1 January 2027 the wait and the request held the lock of the whole broker: every chart and scan stood still meanwhile.
+        with self._lock:gate=self._chain_gates.setdefault(key,threading.Lock())
+        with gate:
+            with self._lock:cached=self._option_cache.get(key)
             if cached and time.monotonic()-cached[0]<30:return cached[1]
-            wait=max(0.0,3.1-(time.monotonic()-self._option_last))
-            if wait:time.sleep(wait)
-            self._option_last=time.monotonic()
             data=self._unwrap_sdk_data(self._check(self._sdk().option_chain(int(item['id']),item['segment'],expiry)))
             if not isinstance(data,dict) or not isinstance(data.get('oc'),dict) or not data['oc']:
                 raise BrokerUnavailable('Invalid Dhan option chain')
-            self._option_cache[key]=(time.monotonic(),data)
+            with self._lock:self._option_cache[key]=(time.monotonic(),data)
             return data
 
     def market_quotes(self, items, now=None):

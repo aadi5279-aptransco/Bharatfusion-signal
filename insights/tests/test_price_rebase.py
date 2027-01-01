@@ -172,6 +172,8 @@ class NoDataMonthTests(ClockCase):
         self.assertEqual(self.store.last_quality['no_data_months'], ['2026-06', '2026-07', '2026-08'])
         self.months()
         self.closes('2026-11-26 10:05')
+        self.assertEqual(self.months(), [])           # No day has ended since: the saved candles are the newest ones.
+        self.closes('2026-11-26 10:31')
         self.assertEqual(self.months(), ['2026-11'])
 
     def test_a_hole_between_months_is_still_an_error(self):
