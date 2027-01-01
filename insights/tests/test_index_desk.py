@@ -1,5 +1,7 @@
 """The ten sweep-and-retest conditions (insights/expiry/sweep.py) and the Index Options desk (live.py) on made-up prices. No Dhan calls."""
 import tempfile
+import threading
+import time
 import unittest
 from datetime import datetime, timedelta
 from types import SimpleNamespace
@@ -278,6 +280,28 @@ class DeskTest(unittest.TestCase):
         d.tick(b.now+timedelta(seconds=30))
         self.assertEqual((c['status'], c['why'], c['stage']), ('CLOSED', 'T3', 3))
         self.assertGreater(c['result_pct'], 0)
+
+    def test_a_hanging_candle_request_does_not_hold_the_prices_of_an_open_call(self):
+        """1 January 2027, 12:55: one slow answer stopped all prices for two minutes. The stop must be seen all the same."""
+        c, hang, asked = self.open_call(), threading.Event(), threading.Event()
+        self.addCleanup(hang.set)
+        self.b.now = self.close+timedelta(minutes=7)
+
+        def slow(*a, **k):
+            asked.set()
+            hang.wait(20)
+            raise RuntimeError('too late')
+        self.b.history = slow
+        with mock.patch.object(LV, 'EVERY', .05):
+            self.d.start()
+            self.addCleanup(self.d.stop)
+            self.assertTrue(asked.wait(10))                                          # the candles hang from here on
+            self.b.px[c['security_id']] = c['sl1']-.1
+            until = time.monotonic()+10                                              # two rounds: a round waits two seconds at least
+            while c['status'] == 'OPEN' and time.monotonic() < until:
+                time.sleep(.02)
+            self.assertEqual((c['status'], c['why'], c['last']), ('CLOSED', 'TRAIL', round(c['sl1']-.1, 2)))   # target 1 was reached before, so the stop was the entry
+            self.assertTrue(self.d._turn.locked())                                   # and the candle request is still hanging
 
     def test_an_old_setup_is_history_not_a_call(self):
         run(self.d, self.b, self.close+timedelta(minutes=11), self.close+timedelta(minutes=12))

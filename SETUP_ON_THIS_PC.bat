@@ -226,6 +226,10 @@ echo luck, so it is watch-only ^(insights\weekly_watch_study.py^). On Index Opti
 echo To open the app from now on, double-click START.bat: nothing to type and no black window that stays open. It opens the page when the
 echo app is ready, and only the page when the app is already running. To stop the app press Exit at the top of its page.
 echo START_INSIGHTS.bat still works, with its window. The old desktop scanner is now START_OLD_SCANNER.bat.
+echo Index Options: the prices of an open call have their own line to Dhan now.
+echo A slow candle request no longer holds them up, and the whole app asks
+echo more slowly for a while when Dhan says "too many requests".
+echo.
 echo Paper trades are kept in %USERPROFILE%\.bharatsignal-insights\technical\paper_options.json and survive this setup.
 echo.
 echo SETUP COMPLETE.

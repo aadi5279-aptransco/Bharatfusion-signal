@@ -26,7 +26,7 @@ import pandas as pd
 
 from insights import holidays as HOL
 from insights.config import IST
-from insights.data_layer.transport import first
+from insights.data_layer.transport import first, quick
 from insights.expiry import agree as AG, chain as CH, setup as SU, stops as ST, sweep as SW, timing as TM
 from insights.technical import data as DA, options as OPT
 
@@ -95,8 +95,8 @@ class Desk:
         self.charts_until, self.refused = 0., 0
         self.quoted_at = None
         self.failed = 0
-        self._stop, self._thread = threading.Event(), None
-        self._turn = threading.Lock()
+        self._stop, self._thread, self._priced = threading.Event(), None, threading.Event()
+        self._turn, self._pricing, self._naming = threading.Lock(), threading.Lock(), threading.RLock()
 
     # ------------------------------------------------------------------ what is read
     def _names(self, now):
@@ -105,13 +105,14 @@ class Desk:
 
     def _item(self, name, now):
         """(item, kind, exchange, future, lot) for today; looked up once a day."""
-        if self.day != now.date():
-            self.day, self.items, self.seen, self.states, self.notes = now.date(), {}, {}, {}, {}
-            self.calls = {}
-        if name not in self.items:
-            item, kind, _, exchange, fut, lot = self.engine.resolve(name, now)
-            self.items[name] = (item, kind, exchange, fut, lot)
-        return self.items[name]
+        with self._naming:                                   # the prices and the candles are read by two threads
+            if self.day != now.date():
+                self.day, self.items, self.seen, self.states, self.notes = now.date(), {}, {}, {}, {}
+                self.calls = {}
+            if name not in self.items:
+                item, kind, _, exchange, fut, lot = self.engine.resolve(name, now)
+                self.items[name] = (item, kind, exchange, fut, lot)
+            return self.items[name]
 
     def _quote(self, wanted):
         """{(segment, id): dict(last, bid, ask, volume, close, high, low)} in one request; {} when Dhan does not answer."""
@@ -486,10 +487,11 @@ class Desk:
         return tab, spot, years
 
     # ------------------------------------------------------------------ the 30-second round
-    def tick(self, now=None):
+    def prices(self, now=None):
+        """The prices of every market and of the open calls, and nothing else. (open markets, whether Dhan answered)."""
         now = (now or self.engine.clock()).astimezone(IST)
-        if not self.service.broker.configured() or not self._turn.acquire(blocking=False):
-            return []
+        if not self.service.broker.configured() or not self._pricing.acquire(blocking=False):
+            return [], False
         try:
             from insights.expiry.engine import INDICES
             open_, names, closed = self._names(now), [], []
@@ -501,9 +503,20 @@ class Desk:
                     (names if n in open_ else closed).append(n)
                 except Exception as exc:
                     self.notes[n] = str(exc) if isinstance(exc, ValueError) else f'Not available from Dhan now ({type(exc).__name__}).'
-            if not names and not closed:
+            return names, bool(names or closed) and self._read_prices(names+closed, now)
+        finally:
+            self._pricing.release()
+
+    def tick(self, now=None, names=None):
+        """One round: the prices, then candles, calls and the option list. With `names` the prices were read already."""
+        now = (now or self.engine.clock()).astimezone(IST)
+        if not self.service.broker.configured() or not self._turn.acquire(blocking=False):
+            return []
+        try:
+            if names is None:
+                names = self.prices(now)[0]
+            if not names:
                 return []
-            self._read_prices(names+closed, now)
             on = [n for n in names if time.monotonic()-self.watched.get(n, -1e9) < WATCHED]
             for n in sorted(names, key=lambda n: n not in on):
                 try:
@@ -525,20 +538,39 @@ class Desk:
             return
         self._stop.clear()
 
-        def loop():
+        # Two threads. On 1 January 2027 one slow answer held the prices for two minutes while a call was open: its stop could have been missed.
+        names = []
+
+        def prices():
             first()                                      # the live prices and calls do not wait behind the share scans at Dhan
+            quick()
             while not self._stop.is_set():
                 t = time.monotonic()
                 try:
-                    self.tick()
+                    names[:] = self.prices()[0]
+                except Exception as exc:
+                    log.warning('Live prices delayed (%s)', type(exc).__name__)
+                self._priced.set()
+                self._stop.wait(max(2., EVERY-(time.monotonic()-t)))
+
+        def loop():
+            first()
+            while not self._stop.is_set():
+                self._priced.wait(EVERY)
+                self._priced.clear()
+                if self._stop.is_set():
+                    return
+                try:
+                    self.tick(names=list(names))
                 except Exception as exc:
                     log.warning('Index Options round delayed (%s)', type(exc).__name__)
-                self._stop.wait(max(2., EVERY-(time.monotonic()-t)))
+        threading.Thread(target=prices, name='IndexPrices', daemon=True).start()
         self._thread = threading.Thread(target=loop, name='IndexDesk', daemon=True)
         self._thread.start()
 
     def stop(self):
         self._stop.set()
+        self._priced.set()
 
     # ------------------------------------------------------------------ the screen
     def _shown(self, c):

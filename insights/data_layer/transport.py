@@ -1,5 +1,5 @@
 """Exact endpoint allow-list, conservative token buckets and durable quota accounting."""
-import json,math,random,sqlite3,threading,time,re
+import json,logging,math,random,sqlite3,threading,time,re
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 from datetime import datetime
@@ -13,6 +13,7 @@ ALLOWED={('GET','/profile'):'profile',('GET','/RenewToken'):'profile',
  ('POST','/marketfeed/quote'):'quote'}
 LIMITS={'data':4.0,'quote':.9,'chain':1/3.1,'profile':2.0}
 SANDBOX_IDENTITY_READ = ('GET', '/fundlimit')
+log=logging.getLogger(__name__)
 
 
 def provider_code(obj):
@@ -58,12 +59,30 @@ def first(on=True):
     """This thread's requests go before those of the background scans: what the user clicked, and the live index readings. Returns what it was."""
     was=getattr(_ROW,'first',False);_ROW.first=bool(on);return was
 def is_first():return getattr(_ROW,'first',False)
+def quick(seconds=8.):
+    """This thread's requests are given up after so many seconds and tried twice, not four times. For live prices: a new request is better than a late answer."""
+    _ROW.seconds=seconds
+def patience():return getattr(_ROW,'seconds',None)
 
 class Bucket:
     """So many requests a second. A thread marked with first() is served before all others: on 1 January 2027 a report the user asked for waited 137 seconds
-    among the requests of a scan, which takes 7 seconds alone."""
+    among the requests of a scan, which takes 7 seconds alone.
+
+    When Dhan says "too many requests", everyone waits together and goes on at half the speed; each answer makes it a little faster again. On 1 January 2027
+    the scans kept asking at full speed after a refusal, and the refusals went on for three minutes."""
+    PAUSE=2.;LONGEST=30.;SLOWEST=.25;ANSWERS=80
     def __init__(self,rate,clock=time.monotonic,sleep=time.sleep):
         self.rate=rate;self.clock=clock;self.sleep=sleep;self.tokens=1.;self.last=clock();self.lock=threading.Lock();self.count=threading.Lock();self.front=0
+        self.speed=rate;self.until=self.last
+    def refused(self,wait=0.):
+        """Dhan refused. True when this starts a new pause; the answers to requests that were already on their way change nothing."""
+        with self.count:
+            now=self.clock()
+            if now<self.until:return False
+            self.speed=max(self.rate*self.SLOWEST,self.speed/2);self.until=now+min(self.LONGEST,max(self.PAUSE,wait));return True
+    def answered(self):
+        if self.speed<self.rate:
+            with self.count:self.speed=min(self.rate,self.speed+self.rate/self.ANSWERS)
     def acquire(self):
         if not is_first():
             while True:
@@ -77,9 +96,11 @@ class Bucket:
             with self.count:self.front-=1
     def _take(self):
         while True:
-            now=self.clock();self.tokens=min(1.,self.tokens+(now-self.last)*self.rate);self.last=now
+            now=self.clock()
+            if now<self.until:self.tokens=0.;self.last=self.until;self.sleep(self.until-now);continue
+            self.tokens=min(1.,self.tokens+max(0.,now-self.last)*self.speed);self.last=now
             if self.tokens>=1:self.tokens-=1;return
-            self.sleep((1-self.tokens)/self.rate)
+            self.sleep((1-self.tokens)/self.speed)
 
 _BUCKETS={k:Bucket(v) for k,v in LIMITS.items()}
 class Guard:
@@ -132,7 +153,7 @@ class Transport:
         if environment not in origins or ((method,path) not in ALLOWED and not sandbox_identity):
             raise ReadOnlyViolation('Blocked Dhan destination or operation')
         req=Request(origins[environment]+path,data=json.dumps(payload).encode() if payload is not None else None,headers=headers,method=method)
-        with build_opener(NoRedirect()).open(req,timeout=20) as response:
+        with build_opener(NoRedirect()).open(req,timeout=patience() or 20) as response:
             raw=response.read(20_000_001)
         if len(raw)>20_000_000:raise DataError('Oversized Dhan response')
         if not raw.strip():raise DataError('Empty Dhan response', code='EMPTY_RESPONSE')
@@ -151,17 +172,20 @@ class Transport:
             if paused:
                 message,code,http_status=paused
                 self.last_error=message;raise DataError(message,code=code,http_status=http_status)
-        attempts=1 if self.pause_after and guard.failures>=self.pause_after else 4
+        attempts=1 if self.pause_after and guard.failures>=self.pause_after else 2 if patience() else 4
+        gate=self.buckets[category]
         for attempt in range(attempts):
-            self.buckets[category].acquire();self.reserve(category)
+            gate.acquire();self.reserve(category);began=time.monotonic()
             try:
-                obj=self.sender(method,path,payload,headers)
+                try:obj=self.sender(method,path,payload,headers)
+                finally:
+                    if time.monotonic()-began>=8:log.info('Dhan took %.0f s for %s',time.monotonic()-began,path)
                 if not isinstance(obj,dict) or not obj:raise DataError('Empty or invalid Dhan response',code='EMPTY_RESPONSE')
                 if str(obj.get('status','')).lower() in ('failure','error') or obj.get('errorCode') or obj.get('errorMessage') or obj.get('errorType'):
                     code=provider_code(obj) or 'DATA_ERROR'
                     if code in ('805','DH-805','429'):raise HTTPError('',429,'rate limit',{},None)
                     raise DataError('Dhan rejected request; check token, subscription and instrument mapping',code=code)
-                guard.worked();self.last_error='';self.last_success=datetime.now(IST).isoformat();return obj
+                guard.worked();gate.answered();self.last_error='';self.last_success=datetime.now(IST).isoformat();return obj
             except HTTPError as exc:
                 try:
                     upstream_code = http_provider_code(exc)
@@ -186,6 +210,7 @@ class Transport:
                 # A very long server cooldown terminates the operation so a worker
                 # never blocks indefinitely or retries earlier than requested.
                 if not math.isfinite(delay) or delay>120:retry=False
+                if exc.code==429 and gate.refused(delay if math.isfinite(delay) else 0.) is True:log.info('Dhan: too many requests (%s); all of them wait, then go on at %.1f a second',path,gate.speed)
             except (URLError,TimeoutError,OSError):retry=True;message='Dhan connection timeout/unavailable';delay=0;error_code='CONNECTION_UNAVAILABLE';http_status=None
             except DataError as exc:self.last_error=str(exc);raise
             if not retry or attempt==attempts-1:
