@@ -57,7 +57,7 @@ class ScreenTests(unittest.TestCase):
         desk = (SRC/'index_desk.jsx').read_text('utf-8')
         self.assertTrue(desk.index('<Plan p=') < desk.index('Tools for {') < desk.index('<DeskCharts '), 'the tools are above the charts (the user, 1 January 2027)')
         self.assertIn('{open[1](name)}', desk)
-        self.assertIn('<Plan p={row.together}/>', desk)
+        self.assertIn('<Plan p={row.together} ch={ch}/>', desk)
         self.assertIn('<DeskCharts symbol=', desk)
         charts = (SRC/'desk_charts.jsx').read_text('utf-8')
         self.assertIn('{open.candle&&', charts)                    # a closed chart is not drawn, so it asks for no candles
