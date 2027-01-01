@@ -141,6 +141,9 @@ class InsightsService:
         self.liquidity=LiquidityShortlist(self.broker,self.root,universe=self.nifty500)
         self.premarket_followthrough=PremarketFollowthrough(self,_holiday_set)
         self.event_center=EventCenter(self.root,self)
+        from insights.smart_money.weekly_watch import Weekly
+        self.weekly=Weekly(self.root,lambda:self.smart_money.daily().get('asof'),self.smart_money.building,lambda *a:self.event_center.publish(*a))
+        self.smart_money.jobs.append(self.weekly.tick)          # the weekly watchlist, on Saturday or Sunday
         self.gap_finder=GapFinder(self.broker,self.root,_holiday_set)
         self.triple_ema=TripleEma(self.broker,self.root,_holiday_set,busy=self._job_lock.locked)
         self.option_retest=OptionRetest(self.broker,self.root,_holiday_set,busy=self._job_lock.locked,notify=self.event_center.publish)
@@ -322,6 +325,15 @@ class InsightsService:
         try:strong={r['symbol'] for r in self.strong.tab('swing')['rows']}
         except Exception:strong=set()
         return GS.snapshot(home,self.book,self.strong.table(),self.broker,now,live=is_market_session(now,self.smart_money.holidays()),fno=fno,strong=strong)
+
+    def weekly_watch(self):
+        """The weekly Super Trend, EMA 34 band and MACD watchlist of Swing Trades (insights/smart_money/weekly_watch.py), made at the weekend."""
+        from insights.smart_money import weekly_watch as WW
+        now=datetime.now(IST);out=WW.snapshot(self.root/'smart_money',self.broker,now,live=is_market_session(now,self.smart_money.holidays()))
+        try:fno=self.fno_symbols() or set()
+        except Exception:fno=set()
+        for r in out['rows']:r['fno']=_norm(r['symbol']) in fno
+        return out
 
     def own_setups(self,tab):
         """The user's own strategies: inside candle and 9-21 EMA pullback (swing), Bollinger squeeze (positional); insights/smart_money/own_setups.py."""

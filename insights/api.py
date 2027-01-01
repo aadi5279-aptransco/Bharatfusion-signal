@@ -869,6 +869,12 @@ def create_app(service=None):
         try:return jsonify(service.growth_swing())
         except Exception as exc:return jsonify(error=f'The growth list could not be made: {type(exc).__name__}'),503
 
+    @app.get('/api/v1/market-insights/weekly-watch')
+    def weekly_watch():
+        # The weekly watchlist of Swing Trades, made on Saturday or Sunday. Research only; nothing is ordered.
+        try:return jsonify(service.weekly_watch())
+        except Exception as exc:return jsonify(error=f'The list could not be read: {type(exc).__name__}'),503
+
     @app.get('/api/v1/market-insights/own-setups/<tab>')
     def own_setups(tab):
         # The user's own strategies for Swing Trades and Positional. Research only; nothing is ordered.

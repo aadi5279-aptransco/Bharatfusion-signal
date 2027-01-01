@@ -32,6 +32,7 @@ import SectorFlow from './sector_flow.jsx';
 import SwingSetups from './swing_setups.jsx';
 import GrowthSwing from './growth_swing.jsx';
 import OwnSetups from './own_setups.jsx';
+import WeeklyWatch from './weekly_watch.jsx';
 import StretchSwing from './stretch_swing.jsx';
 import FundamentalAnalysis from './fundamental.jsx';
 import TechnicalAnalysis from './technical.jsx';
@@ -1084,7 +1085,7 @@ function App(){
   'BTST':()=>e(React.Fragment,null,e(BTSTClosingStrength,{confirmed:true}),e(GapFinder),
     e(Tools,{tools:[['Closing strength',()=>e(BTSTClosingStrength)],['Rule candidates',()=>scanned(e(Section,{title:'Rule-based candidates'},e(Signals,{items:data.signals||[],empty:data.status||'No qualifying signals.'}))),count(data.signals)],evidence(),scan()]})),
   'Swing Trades':()=>e(React.Fragment,null,e(StrongStocks,{tab:'swing'}),e(GrowthSwing),
-    e(Tools,{tools:[['Inside candle',()=>e(OwnSetups,{tab:'swing',setup:'inside'})],['9-21 EMA pullback',()=>e(OwnSetups,{tab:'swing',setup:'pullback'})],['Triple EMA',()=>e(TripleEma)],['Swing setups',()=>e(SwingSetups)],['25% stretch, one week',()=>e(StretchSwing)],['Breakout and pullback',()=>scanned(e(SwingOpportunityFinder,{data})),count(data.opportunity_ready)],
+    e(Tools,{tools:[['Weekly watchlist',()=>e(WeeklyWatch)],['Inside candle',()=>e(OwnSetups,{tab:'swing',setup:'inside'})],['9-21 EMA pullback',()=>e(OwnSetups,{tab:'swing',setup:'pullback'})],['Triple EMA',()=>e(TripleEma)],['Swing setups',()=>e(SwingSetups)],['25% stretch, one week',()=>e(StretchSwing)],['Breakout and pullback',()=>scanned(e(SwingOpportunityFinder,{data})),count(data.opportunity_ready)],
      ['Four guide setups',()=>scanned(e(SwingGuideLayer,{data})),count(data.guide_layer)],['Ranked by reward',()=>scanned(e(SwingTrades,{data})),count(data.signals)],smart(),evidence(),scan()]})),
   'Positional':()=>e(React.Fragment,null,e(StrongStocks,{tab:'positional'}),
     e(Tools,{tools:[['Bollinger squeeze',()=>e(OwnSetups,{tab:'positional',setup:'squeeze'})],['Positional scan',()=>e(PositionalPanel)],['Scorecard',()=>e(ScorecardShortlist,{style:'positional',onOpen:openFundamental})],smart()]})),

@@ -112,6 +112,8 @@ export default function IndexDesk({tools=[]}){
       {row.market==='LIVE'&&<Times t={row.timing} bars={row.profile}/>}
       {row.call?<Call c={row.call} paper={n=>post('/api/v1/technical/paper/call',{name:n})} busy={busy}/>
         :<Plan p={row.together}/>}
+      <div className="dk-tools"><span className="small muted">Tools for {NAMES[name]}:</span>{tools.map(([label])=><button key={label} type="button" className={'shortlist-chip'+(tool===label?' on':'')} aria-expanded={tool===label} onClick={()=>setTool(tool===label?'':label)}>{label}</button>)}</div>
+      {open&&<div className="dk-tool" key={tool+name}>{open[1](name)}</div>}
       <DeskCharts symbol={name==='CRUDEOIL'?'CRUDE OIL':name} plan={lines(row)}/>
       {ch&&<dl className="dk-market">
         <div><dt>Trend (15 min, 1 hour)</dt><dd>{row.now.trend||'—'}</dd></div><div><dt>VWAP</dt><dd>{n0(row.now.vwap)}</dd></div>
@@ -122,7 +124,5 @@ export default function IndexDesk({tools=[]}){
       <Done row={row}/>
     </>}
     {book?.open?.length>0&&<PaperTrades book={{...book,closed:[]}} bare onClose={id=>post('/api/v1/technical/paper/'+id+'/close',{})} busy={busy}/>}
-    <div className="dk-tools"><span className="small muted">Tools for {NAMES[name]}:</span>{tools.map(([label])=><button key={label} type="button" className={'shortlist-chip'+(tool===label?' on':'')} aria-expanded={tool===label} onClick={()=>setTool(tool===label?'':label)}>{label}</button>)}</div>
-    {open&&<div className="dk-tool" key={tool+name}>{open[1](name)}</div>}
   </section>;
 }

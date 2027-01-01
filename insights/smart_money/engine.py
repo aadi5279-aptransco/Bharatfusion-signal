@@ -227,6 +227,12 @@ def build(root, now=None, log=print, fetch=P.fetch_bhavcopy, pause=1.5, with_mod
     except Exception as exc:                           # The user's own strategies keep the last evening's setups.
         log(f'own setups skipped: {type(exc).__name__}: {exc}')
     try:
+        from insights.sector_flow import industry_map
+        from insights.smart_money import weekly_watch
+        weekly_watch.build(t, pn, dhan, home, industry_map(root), now)
+    except Exception as exc:                           # The weekly watchlist keeps its last states.
+        log(f'weekly watchlist skipped: {type(exc).__name__}: {exc}')
+    try:
         from insights.smart_money import strong_tech
         strong_tech.build(t, day, dhan, home, {n: [r['symbol'] for r in rows] for n, rows in out['lists'].items()})
     except Exception as exc:                           # The Strong stocks lists wait for the next evening.

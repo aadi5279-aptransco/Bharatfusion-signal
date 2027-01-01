@@ -31,7 +31,7 @@ class ScreenTests(unittest.TestCase):
             'Pre-Market 8 AM': ['PreOpenImbalance', 'PremarketWatch', 'PremarketFollowthrough'],
             'Intraday': ['StrongStocks', 'Stretch0930', 'OpeningTop5', 'PreOpenImbalance', 'SectorFlow', 'IntradaySignals', 'smart()', 'evidence()', 'scan()'],
             'BTST': ['GapFinder', 'BTSTClosingStrength', 'Signals', 'evidence()', 'scan()'],
-            'Swing Trades': ['StrongStocks', 'GrowthSwing', "setup:'inside'", "setup:'pullback'", 'TripleEma', 'SwingSetups', 'StretchSwing', 'SwingOpportunityFinder', 'SwingGuideLayer', 'SwingTrades', 'smart()', 'scan()'],
+            'Swing Trades': ['StrongStocks', 'GrowthSwing', 'WeeklyWatch', "setup:'inside'", "setup:'pullback'", 'TripleEma', 'SwingSetups', 'StretchSwing', 'SwingOpportunityFinder', 'SwingGuideLayer', 'SwingTrades', 'smart()', 'scan()'],
             'Positional': ['StrongStocks', "setup:'squeeze'", 'PositionalPanel', 'ScorecardShortlist', 'smart()'],
             'Multibagger': ['StrongStocks', 'QGLPPanel', 'ScorecardShortlist', 'MultibaggerResearch', 'smart()'],
             'Index Options': ['IndexDesk', 'StrikeOI', 'Buildup', 'EntryCheck', 'Expiry', 'OptionRetest', 'IndexPremium', 'IndexOrderFlowPanel'],
@@ -55,6 +55,7 @@ class ScreenTests(unittest.TestCase):
         self.assertEqual(tools.count("n=>"), 7)
         self.assertNotIn('()=>e(StrikeOI', tools)
         desk = (SRC/'index_desk.jsx').read_text('utf-8')
+        self.assertTrue(desk.index('<Plan p=') < desk.index('Tools for {') < desk.index('<DeskCharts '), 'the tools are above the charts (the user, 1 January 2027)')
         self.assertIn('{open[1](name)}', desk)
         self.assertIn('<Plan p={row.together}/>', desk)
         self.assertIn('<DeskCharts symbol=', desk)
