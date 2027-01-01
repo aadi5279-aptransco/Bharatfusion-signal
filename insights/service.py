@@ -323,6 +323,21 @@ class InsightsService:
         except Exception:strong=set()
         return GS.snapshot(home,self.book,self.strong.table(),self.broker,now,live=is_market_session(now,self.smart_money.holidays()),fno=fno,strong=strong)
 
+    def own_setups(self,tab):
+        """The user's own strategies: inside candle and 9-21 EMA pullback (swing), Bollinger squeeze (positional); insights/smart_money/own_setups.py."""
+        from insights.smart_money import own_setups as OS
+        home=self.root/'smart_money';now=datetime.now(IST)
+        if OS.load(home) is None and (home/'panel.npz').exists() and not getattr(self,'_own_build',False):
+            self._own_build=True                       # The first time after an update; from then on the evening build writes it.
+            import subprocess,sys
+            subprocess.Popen([sys.executable,'-m','insights.smart_money.own_setups'],cwd=str(Path(__file__).resolve().parent.parent),env=dict(os.environ,BHARATSIGNAL_INSIGHTS_HOME=str(self.root)),
+                             stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0)|getattr(subprocess,'BELOW_NORMAL_PRIORITY_CLASS',0))
+        out=OS.snapshot(home,tab,self.book,self.broker,now,live=is_market_session(now,self.smart_money.holidays()))
+        try:fno=self.fno_symbols() or set()
+        except Exception:fno=set()
+        for r in out['rows']:r['fno']=_norm(r['symbol']) in fno
+        return out
+
     def _qglp_map(self):
         try:
             snap=self.qglp_research.snapshot()

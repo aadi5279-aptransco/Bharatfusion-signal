@@ -9,7 +9,7 @@ from insights import holidays as holidays_
 from insights.config import IST, is_market_session
 from insights.brokers.dhan import BrokerUnavailable
 from insights import analyse_engine,atm_recommendation,renko,renko_signals,smc_expert
-from insights import zones as zone_finder
+from insights import chart_layers, zones as zone_finder
 from insights.scanner_quality import NSE_CANDLES
 from insights.strategies import options
 
@@ -300,7 +300,7 @@ def renko_chart(service,symbol,now,expiry,calendar,box=None):
         rows.append(dict(time=at,minute=int(epoch[i]),open=round(low if side>0 else high,2),close=round(high if side>0 else low,2),low=round(low,2),high=round(high,2)))
     lines=[dict(x,last=rows[x['last']]['minute']) for x in renko.levels(found,size,last)]
     past=[dict(name=name,price=round(float(v),2)) for name,v in (('Previous day high',before.high[before.index.date==days[-2]].max()),('Previous day low',before.low[before.index.date==days[-2]].min()))] if len(days)>1 else []
-    is_open=market_open(item,now,calendar)
+    is_open=market_open(item,now,calendar);five=five_minutes(f)
     try:calls=renko_signals.recent(whole,item.get('kind'),multiple.get(size,1),is_open and f.index[-1].date()==now.date(),fixed=None if size in multiple else size)
     except Exception as exc:                        # The chart must stay readable without them.
         log.warning('Renko signals failed (%s)',type(exc).__name__);calls=None
@@ -309,7 +309,7 @@ def renko_chart(service,symbol,now,expiry,calendar,box=None):
         trend='Up' if found[-1][1]>0 else 'Down',run=next((n for n,b in enumerate(reversed(found)) if b[1]!=found[-1][1]),len(found)),bricks_today=today,
         day=days[-1].isoformat(),sessions=len(days),asof=ended.isoformat(),calls=calls,live=is_open and (pd.Timestamp(now)-ended).total_seconds()<240,
         reverses_at=round((found[-1][2]-size) if found[-1][1]>0 else (found[-1][3]+size),2),source='Dhan one-minute candles',
-        fixed=[v for v in choices if v not in multiple],zones=_zones(five_minutes(f)),refresh_seconds=20 if is_open else None)
+        fixed=[v for v in choices if v not in multiple],zones=_zones(five),layers=chart_layers.read(five,'5m',item.get('kind')=='stock'),refresh_seconds=20 if is_open else None)
 
 
 # ---------------------------------------------------------------- price chart of any timeframe
@@ -394,7 +394,7 @@ def price_chart(service,symbol,tf,now,calendar):
     shown=f.tail(SHOW[tf])
     result=dict(symbol=item['symbol'],timeframe=tf,
         candles=[dict(time=int(t.timestamp()),open=round(float(b.open),2),high=round(float(b.high),2),low=round(float(b.low),2),close=round(float(b.close),2)) for t,b in shown.iterrows()],
-        forming=forming,calls=calls,zones=_zones(f,{'1d':'daily','60m':'1-hour'}.get(tf,tf.replace('m','-minute'))),
+        forming=forming,calls=calls,zones=_zones(f,{'1d':'daily','60m':'1-hour'}.get(tf,tf.replace('m','-minute'))),layers=chart_layers.read(f,tf,item.get('kind')=='stock'),
         live=bool(is_open),refresh_seconds=REFRESH.get(tf) if is_open else None,
         asof=(f.index[-1]+pd.Timedelta(minutes=STEP.get(tf,0))).isoformat(),note=note,source='Dhan candles')
     _charts[key]=(time.monotonic(),result)

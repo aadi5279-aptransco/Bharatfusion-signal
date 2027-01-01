@@ -7,6 +7,8 @@ Candles    five-minute candles are asked for once after each candle closes. When
 Chain      the option chain of the index on the screen every 30 seconds.
 Call       sweep.py decides on completed candles only. A call that was given is written down and never changes: same side, strike,
            entry, SL1, SL2 and targets until it is over. While it is open no other call is given on that index, on either side.
+Tools      a call is also given when all four tools of the tab agree in a movement time (agree.py); it is out at SL1 with everything, as tested. Both kinds
+           of call wait for the movement times of the index (timing.py): in the quiet hours a bought option mostly loses time value.
 Following  on the option's own live price: half out at SL1 and at T1, the rest at SL2; after T1 the stop is the entry, after T2 it is T1.
 Nothing here places an order.
 """
@@ -24,7 +26,7 @@ import pandas as pd
 
 from insights import holidays as HOL
 from insights.config import IST
-from insights.expiry import chain as CH, setup as SU, stops as ST, sweep as SW
+from insights.expiry import agree as AG, chain as CH, setup as SU, stops as ST, sweep as SW, timing as TM
 from insights.technical import data as DA, options as OPT
 
 log = logging.getLogger(__name__)
@@ -292,6 +294,38 @@ class Desk:
         for x in fresh:
             self._issue(name, x, b, now)
 
+    def on_screen(self, name):
+        return time.monotonic()-self.watched.get(name, -1e9) < WATCHED
+
+    def give(self, name, r, v, now):
+        """A call from the tools: all four agree, in a movement time. The same rules as the other calls: one open call an index, a few a day, never changed."""
+        now = now.astimezone(IST)
+        item, kind, exchange, fut, fixed = self._item(name, now)
+        given = [c for c in self._today(name, now) if c['status'] != 'SKIPPED']
+        bar, lv = slot(datetime.fromisoformat(r['built'])), v['levels']
+        cid = f"{name}|{now.date()}|{v['side']}|{bar.strftime('%H:%M')}|tools"
+        if any(c['status'] == 'OPEN' for c in given) or len(given) >= LIMIT[kind] or any(c['id'] == cid for c in given) or not self.engine._open_now(name, now):
+            return None
+        if given and (now-datetime.fromisoformat(given[-1].get('closed') or given[-1]['given'])).total_seconds() < 1800:
+            return None                                       # the same setup again, right after its stop or target
+        t, e = lv['targets'], lv['entry']
+        if not v.get('lot') or not v.get('security_id') or not lv['sl2'] < lv['sl1'] < e < t[0] < t[1] < t[2]:
+            return None
+        u = v['underlying']
+        call = dict(id=cid, name=name, side=v['side'], bar=bar.isoformat(), given=now.isoformat(timespec='seconds'), status='OPEN', kind=kind, exchange=exchange, segment=SEGMENT[exchange], source='tools',
+                    level=dict(name=v['trigger'], price=u['entry'], extreme=u['stop']), zone=None, underlying=dict(entry=u['entry'], sl1=u['stop'], sl2=u['stop'], targets=u['targets']), volume=None,
+                    steps=[dict(n=i+1, name=f"{x['name']}: {x['text']}", at=now.strftime('%H:%M')) for i, x in enumerate(v['tools'])], events=[], reason=None, expiry=v['expiry'], strike=v['strike'],
+                    security_id=str(v['security_id']), lot=v['lot'], contract=v['contract'], entry=e, no_chase=lv.get('no_chase') or ST.tick(e+.3*(t[0]-e)), sl1=lv['sl1'], sl2=lv['sl2'], targets=t,
+                    cost_per_lot=lv['cost_per_lot'], note=None, iv=None, delta=None, risk_per_lot=[lv['risk_per_lot'], lv['risk2_per_lot']], reward_per_lot=lv['reward_per_lot'],
+                    stage=0, half=False, left=1., booked=0., last=e, worst=e, best=e)
+        call['events'].append(dict(at=now.strftime('%H:%M'), text=f"Call given: all four tools agree on the {v['side']}. Buy {call['contract']} near ₹{e:,.2f}"))
+        with self.lock:
+            self._today(name, now).append(call)
+        self.store.save_call(call)
+        self._tell(call, 'given', f"{name}: BUY {call['contract']}", f"Entry ₹{e:,.2f}, SL1 ₹{call['sl1']:,.2f}, SL2 ₹{call['sl2']:,.2f}, targets " + ' / '.join(f'₹{x:,.2f}' for x in t)
+                   + '. All four tools agree in a movement time. Watch only; no order is placed.')
+        return call
+
     def _blocked(self, name, x, b, now):
         """Why a completed setup is not given as a call, or None."""
         kind, got = self._item(name, now)[1], self._today(name, now)
@@ -300,6 +334,8 @@ class Desk:
             return 'a call is already open on this index'
         if len(given) >= LIMIT[kind]:
             return f'{LIMIT[kind]} calls were already given today'
+        if not TM.signal_time(name, now):
+            return 'it came in the quiet time of this index, when a bought option mostly loses time value'
         if given and pd.Timestamp(given[-1]['bar']) >= b['index'][x['sweep']]:
             return 'its sweep started before the last call was given'
         return None
@@ -392,18 +428,25 @@ class Desk:
             s = 1 if c['side'] == 'CE' else -1
             stop = c['sl2'] if c['stage'] == 0 else e if c['stage'] == 1 else t[0]
             gone = c['stage'] == 0 and u and s*(u['last']-c['underlying']['sl2']) <= 0
-            if c['stage'] == 0 and not c['half'] and px <= c['sl1']:
+            whole = c.get('source') == 'tools'                # as tested: everything out at SL1, nothing sold before target 3
+            if whole and c['stage'] == 0:
+                stop = c['sl1']
+            if c['stage'] == 0 and not c['half'] and not whole and px <= c['sl1']:
                 c['half'] = True
                 self._book(c, .5, px, f'SL1 reached at ₹{px:,.2f}: half out (with one lot, all out)', now)
                 self._tell(c, 'sl1', f"{c['name']}: SL1 on {c['contract']}", f'₹{px:,.2f}: half out; with one lot, all out. SL2 is ₹{c["sl2"]:,.2f}. Watch only.')
             if px <= stop or gone:
-                word = 'SL2 reached' if px <= stop and c['stage'] == 0 else 'The sweep level broke' if gone else 'Back at the entry after target 1' if c['stage'] == 1 else 'Back at target 1'
-                self._close(c, px, 'SL2' if c['stage'] == 0 else 'TRAIL', f'{word} at ₹{px:,.2f}', now)
+                word = ('SL1 reached' if whole else 'SL2 reached') if px <= stop and c['stage'] == 0 else 'The sweep level broke' if gone else 'Back at the entry after target 1' if c['stage'] == 1 else 'Back at target 1'
+                self._close(c, px, 'TRAIL' if c['stage'] else 'SL1' if whole and not gone else 'SL2', f'{word} at ₹{px:,.2f}', now)
             else:
                 while c['status'] == 'OPEN' and c['stage'] < 3 and px >= t[c['stage']]:
                     c['stage'] += 1
                     if c['stage'] == 3:
                         self._close(c, px, 'T3', f'Target 3 reached at ₹{px:,.2f}', now)
+                    elif whole:
+                        now_stop = e if c['stage'] == 1 else t[0]
+                        c['events'].append(dict(at=now.strftime('%H:%M'), text=f"Target {c['stage']} reached at ₹{px:,.2f}: stop now ₹{now_stop:,.2f}"))
+                        self._tell(c, f"t{c['stage']}", f"{c['name']}: target {c['stage']} on {c['contract']}", f'₹{px:,.2f}. Stop is now ₹{now_stop:,.2f}. Watch only.')
                     else:
                         self._book(c, c['left']*.5, px, f"Target {c['stage']} reached at ₹{px:,.2f}: half of the rest out, stop now ₹{(e if c['stage'] == 1 else t[0]):,.2f}", now)
                         self._tell(c, f"t{c['stage']}", f"{c['name']}: target {c['stage']} on {c['contract']}", f"₹{px:,.2f}. Stop is now ₹{(e if c['stage'] == 1 else t[0]):,.2f}. Watch only.")
@@ -498,18 +541,33 @@ class Desk:
     # ------------------------------------------------------------------ the screen
     def _shown(self, c):
         keep = ('id', 'name', 'side', 'given', 'status', 'contract', 'expiry', 'strike', 'lot', 'entry', 'no_chase', 'sl1', 'sl2', 'targets', 'risk_per_lot', 'reward_per_lot', 'stage', 'half', 'last', 'at',
-                'closed', 'why', 'result_pct', 'reason', 'level', 'zone', 'underlying', 'steps', 'events', 'volume', 'note')
+                'closed', 'why', 'result_pct', 'reason', 'level', 'zone', 'underlying', 'steps', 'events', 'volume', 'note', 'source')
         out = {k: c.get(k) for k in keep}
         if c['status'] == 'OPEN':
             e = c['entry']
             out['now_pct'] = round(100*(c['last']/e-1), 1)
-            out['stop_now'] = c['sl2'] if c['stage'] == 0 else e if c['stage'] == 1 else c['targets'][0]
+            out['stop_now'] = (c['sl1'] if c.get('source') == 'tools' else c['sl2']) if c['stage'] == 0 else e if c['stage'] == 1 else c['targets'][0]
             late = c['last'] > c['no_chase']
             out['todo'] = (f"SL1 was reached: keep half at most. All out at ₹{c['sl2']:,.2f}." if c['half'] and not c['stage'] else
                            f"Target {c['stage']} is done. Keep the rest, stop at ₹{out['stop_now']:,.2f}." if c['stage'] else
                            f"Too late to enter above ₹{c['no_chase']:,.2f}. If you are in, hold." if late else
                            'Buy only up to the "not above" price. If you are in, hold.')
         return out
+
+    def _hours(self, name, now):
+        """(holiday name when nothing more trades today, 'Opens at ...' while a session is still to come) of a closed market."""
+        m, day = now.hour*60+now.minute, now.date()
+        if name != 'CRUDEOIL':
+            closed = HOL.name(day, 'NSE')
+            return closed, None if closed or day.weekday() > 4 or m >= 555 else 'Opens at 09:15.'
+        morning, evening = HOL.mcx_sessions(day)
+        if day.weekday() > 4:
+            return None, None
+        if morning and m < 540:
+            return None, 'Opens at 09:00.' if evening else 'Opens at 09:00 and closes at 17:00 today: there is no evening session.'
+        if evening and m < HOL.EVENING:
+            return None, 'Opens at 17:00: there is no morning session today.'
+        return HOL.name(day, 'MCX'), None
 
     def board(self, name=None, now=None):
         from insights.expiry.engine import INDICES, NOTE
@@ -527,11 +585,14 @@ class Desk:
                 active = next((c for c in calls if c['status'] == 'OPEN'), None)
                 age = round((now-q['at']).total_seconds()) if q else None
                 price = q['last'] if q else near.get('spot')
+                if not live and q and near.get('spot') and abs(price/near['spot']-1) > .005:      # before the open Dhan quotes an older close of Crude Oil
+                    price = near['spot']
                 rows.append(dict(name=n, market='LIVE' if live else 'CLOSED', price=price, change_pct=round(100*(q['last']/q['close']-1), 2) if live and q and q.get('close') else None, age=age,
                                  at=q['at'].isoformat(timespec='seconds') if q else near.get('built'), stale=bool(live and (age is None or age > STALE)), word=active['side'] if active else 'WAIT' if live else 'CLOSED',
                                  call=active, calls=[c for c in calls if c['status'] != 'SKIPPED'], skipped=[c for c in calls if c['status'] == 'SKIPPED'], sides=(st or {}).get('sides'), candle=(st or {}).get('candle'),
                                  built=(st or {}).get('built') or 0, earlier=[x for x in (st or {}).get('earlier') or [] if not any(c['side'] == x['side'] and pd.Timestamp(c['bar'])+FIVE == pd.Timestamp(x['at']) for c in self._today(n, now))],
-                                 note=self.notes.get(n), tested=TESTED.get(n), holiday=HOL.name(now.date(), 'MCX' if n == 'CRUDEOIL' else 'NSE') if not live else None,
+                                 note=self.notes.get(n), tested=TESTED.get(n), together=self.engine.agreement(n, now) if n == name else None, timing=TM.state(n, now, DA.mcx_close(now.date()) if n == 'CRUDEOIL' else None),
+                                 profile=TM.profile(n) if n == name else None, holiday=None if live else self._hours(n, now)[0], opens=None if live else self._hours(n, now)[1],
                                  now=dict(trend=(near.get('price') or {}).get('htf_word'), vwap=((st or {}).get('levels') or {}).get('vwap'), chain=ch and dict(ch, at=ch['at'].isoformat(timespec='seconds')),
                                           futures=(((near.get('futures') or {}).get('day') or {}).get('label')) if near.get('futures') else None)))
         open_ = [r for r in rows if r['market'] == 'LIVE']

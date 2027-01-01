@@ -67,7 +67,7 @@ class Book:
         m = X.measure(st)
         top = st.get('top') or {}
         row = dict(symbol=path.stem, name=st.get('name') or path.stem, sector=st.get('sector'), industry=st.get('industry'), read=d['day'], url=d.get('url'),
-                   mcap=top.get('Market Cap'), pe=top.get('Stock P/E'), page_price=top.get('Current Price'), figures=m, **X.judge(m))
+                   mcap=top.get('Market Cap'), pe=top.get('Stock P/E'), page_price=top.get('Current Price'), book_value=top.get('Book Value'), figures=m, **X.judge(m))
         g = (m or {}).get('profit3')
         row['peg'] = round(row['pe']/g, 2) if X._f(row['pe']) and X._f(g) and g > 0 and row['pe'] > 0 else None
         row['compounder'] = X.compounder(m, row['peg'])

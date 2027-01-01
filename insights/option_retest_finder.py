@@ -24,6 +24,7 @@ from insights.config import IST, backoff
 from insights.data_layer.transport import DataError
 from insights.gap_finder import minute, step, trading
 from insights.gap_study import frame
+from insights.expiry import timing
 from insights.strategies import break_retest as rule
 
 INDEX, CRUDE, SHARE = 'index','crude','share'
@@ -316,7 +317,8 @@ class OptionRetest:
         if rec['live'] and rec['state']=='NEW':
             if item['group']==SHARE:
                 with self.lock: self.news.append(rec)
-            else: self.tell('option-retest:'+name,f"Index Options — BUY {self.called(rec)} — {rec['title']}"+(' — AVOID, likely fake breakout' if (rec.get('fake') or {}).get('avoid') else ''),self.terms(rec)+f". {item['symbol']} stop {rec['stop']:,.2f}. Research signal; no order placed.",'Index Options')
+            # An index only messages in its movement times (expiry/timing.py); the signal itself stays in the list, with a note.
+            elif timing.signal_time(item['symbol'],now): self.tell('option-retest:'+name,f"Index Options — BUY {self.called(rec)} — {rec['title']}"+(' — AVOID, likely fake breakout' if (rec.get('fake') or {}).get('avoid') else ''),self.terms(rec)+f". {item['symbol']} stop {rec['stop']:,.2f}. Research signal; no order placed.",'Index Options')
         return rec
 
     @staticmethod
@@ -348,6 +350,7 @@ class OptionRetest:
         if r.get('room') is not None and r['room']<rule.T1: out.append('Another level stands before target 1')
         if not r['trend']: out.append('Against the larger trend')
         if r.get('rvol') is not None and r['rvol']<1: out.append('The breakout candle had less volume than usual')
+        if rec['group']!=SHARE and not timing.signal_time(rec['symbol'],datetime.fromisoformat(rec['at'])): out.append('It came in the quiet time of this index, when a bought option mostly loses time value: do not enter on it')
         return out
 
     # -------------------------------------------------------------- following

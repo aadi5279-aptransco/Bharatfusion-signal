@@ -221,6 +221,12 @@ def build(root, now=None, log=print, fetch=P.fetch_bhavcopy, pause=1.5, with_mod
     except Exception as exc:                           # The growth list of Swing Trades keeps the last evening's setups.
         log(f'growth swing setups skipped: {type(exc).__name__}: {exc}')
     try:
+        from insights.sector_flow import industry_map
+        from insights.smart_money import own_setups
+        own_setups.build(t, pn, dhan, home, industry_map(root))
+    except Exception as exc:                           # The user's own strategies keep the last evening's setups.
+        log(f'own setups skipped: {type(exc).__name__}: {exc}')
+    try:
         from insights.smart_money import strong_tech
         strong_tech.build(t, day, dhan, home, {n: [r['symbol'] for r in rows] for n, rows in out['lists'].items()})
     except Exception as exc:                           # The Strong stocks lists wait for the next evening.

@@ -2,6 +2,7 @@ import React,{useEffect,useRef,useState} from 'react';
 import {CandlestickSeries,createChart,createSeriesMarkers} from 'lightweight-charts';
 import {Tested} from './compact.jsx';
 import {drawZones,zoneText,ZONE_NOTE} from './zones.js';
+import {drawSMC,smcText,trapMarks} from './smc_layer.js';
 
 const ROOT='/api/v1/market-insights/analyse/chart?';
 const FRAMES=[['1m','1 minute'],['3m','3 minutes'],['5m','5 minutes'],['15m','15 minutes'],['60m','1 hour'],['1d','1 day']];
@@ -10,6 +11,15 @@ const number=v=>Number.isFinite(v)?v.toLocaleString('en-IN',{maximumFractionDigi
 const move=v=>Number.isFinite(v)?(v>0?'+':'')+v.toFixed(2)+'%':'—';
 const tone=v=>v>0?'positive-text':v<0?'negative-text':'';
 const UP='#159879',DOWN='#dd5265',GREY='#8b93a1';
+// What can be drawn over a chart, and which of it is on. Shared by the candle and the Renko chart.
+export const LAYERS=[['zones','Buy and sell zones'],['signals','BUY and SELL'],['smc','Smart Money Concepts'],['traps','Traps']];
+export function LayerBoxes({on,set}){return <div className="chart-layers" role="group" aria-label="Shown on the chart">{LAYERS.map(([k,t])=><label key={k}><input type="checkbox" checked={on[k]} onChange={e=>set({...on,[k]:e.target.checked})}/> {t}</label>)}</div>;}
+export const ALL_ON={zones:true,signals:true,smc:true,traps:true},PLAIN={zones:true,signals:true,smc:false,traps:false};
+export function LayerNotes({d,on}){
+  const t=d.layers?.traps;
+  return <>{on.smc&&<p className="small"><b>Smart Money Concepts:</b> {smcText(d.layers?.smc)}</p>}
+    {on.traps&&<p className="small"><b>Traps:</b> {t?.waiting?.length?t.waiting.map(w=>`${w.kind.toLowerCase()} at ${number(w.level)}: it is one if price closes back within ${w.candles_left} more candle${w.candles_left===1?'':'s'}`).join('; ')+'. ':''}{t?.rows?.length?`Last: ${t.rows.at(-1).kind.toLowerCase()} at ${number(t.rows.at(-1).level)} (${t.rows.at(-1).grade.toLowerCase()}).`:'None lately.'}</p>}</>;
+}
 const over=r=>r.state==='CLOSED'||r.state==='MISSED';
 const avoid=r=>!!r.fake?.avoid;
 
@@ -47,8 +57,8 @@ function Signals({d}){
   </section>;
 }
 
-export default function AnalyseChart({symbol,chartEvidence=null,plan=null}){
-  const ref=useRef(null),view=useRef({}),[tf,setTf]=useState('5m'),[state,setState]=useState({});
+export default function AnalyseChart({symbol,chartEvidence=null,plan=null,overlays=false}){
+  const ref=useRef(null),view=useRef({}),[tf,setTf]=useState('5m'),[state,setState]=useState({}),[on,setOn]=useState(overlays?ALL_ON:PLAIN);
   useEffect(()=>{
     let alive=true,timer;const path=ROOT+new URLSearchParams({symbol,tf});
     setState(old=>old.data?.symbol===symbol&&old.data?.timeframe===tf?old:{loading:true});
@@ -69,9 +79,11 @@ export default function AnalyseChart({symbol,chartEvidence=null,plan=null}){
     const bars=d.candles.map(c=>({...c}));
     if(d.forming&&d.forming.time>bars.at(-1).time) bars.push({...d.forming,color:'rgba(139,147,161,.55)',wickColor:GREY});
     series.setData(bars);
-    drawZones(series,d.zones);
-    const marks=[],shown=new Set(bars.map(b=>b.time));
-    for(const r of d.calls?.rows||[]){
+    if(on.zones)drawZones(series,d.zones);
+    const marks=[],shown=new Set(bars.map(b=>b.time)),first=bars[0].time,at=t=>shown.has(t)?t:t<first?null:bars.findLast(b=>b.time<=t)?.time??null;
+    if(on.smc)marks.push(...drawSMC(chart,series,d.layers?.smc,t=>t<first?first:at(t)).filter(m=>m.time>first));
+    if(on.traps)marks.push(...trapMarks(d.layers?.traps,at));
+    for(const r of on.signals?d.calls?.rows||[]:[]){
       if(!shown.has(r.time)) continue;
       const buy=r.side==='BUY';
       marks.push({time:r.time,position:buy?'belowBar':'aboveBar',shape:buy?'arrowUp':'arrowDown',color:avoid(r)?GREY:buy?'#0d7f63':'#c4304a',
@@ -84,10 +96,10 @@ export default function AnalyseChart({symbol,chartEvidence=null,plan=null}){
       }
     }
     if(marks.length) createSeriesMarkers(series,marks.sort((a,b)=>a.time-b.time));
-    const live=(d.calls?.rows||[]).filter(r=>!over(r)),open=live.find(r=>!r.weak.length&&!avoid(r))||live[0];
+    const live=(on.signals?d.calls?.rows||[]:[]).filter(r=>!over(r)),open=live.find(r=>!r.weak.length&&!avoid(r))||live[0];
     if(open) for(const [name,value,color] of [['entry',open.entry,'#4688bb'],['stop',open.stop,'#c43d55'],['target 1',open.t1,'#12805f'],['target 2',open.t2,'#12805f']])
       if(Number.isFinite(value)) series.createPriceLine({price:value,color,lineWidth:2,lineStyle:0,axisLabelVisible:true,title:(avoid(open)?'Avoid ':'')+open.side+' '+name});
-    if(d.timeframe==='5m'&&plan&&!open) for(const [label,v] of Object.entries({Entry:plan.entry,SL:plan.sl,T1:plan.t1,T2:plan.t2}))
+    if(d.timeframe==='5m'&&plan&&!open) for(const [label,v] of Object.entries({Entry:plan.entry,SL:plan.sl,T1:plan.t1,T2:plan.t2,T3:plan.t3}))
       if(Number.isFinite(v)&&v>0) series.createPriceLine({price:v,color:label==='SL'?'#db5969':'#168b75',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:'Plan '+label});
     // Keep the reader's zoom across live updates; follow the newest candle when they were already at the right edge.
     const key=d.symbol+'|'+d.timeframe,saved=view.current[key],count=bars.length;
@@ -96,15 +108,17 @@ export default function AnalyseChart({symbol,chartEvidence=null,plan=null}){
       chart.timeScale().setVisibleLogicalRange({from:saved.range.from+shift,to:saved.range.to+shift});
     } else chart.timeScale().setVisibleLogicalRange({from:Math.max(0,count-120),to:count+8});
     return()=>{try{view.current[key]={range:chart.timeScale().getVisibleLogicalRange(),count};}catch(err){}chart.remove();};
-  },[d,chartEvidence,plan]);
+  },[d,chartEvidence,plan,on]);
   const updated=state.at?new Date(state.at).toLocaleTimeString('en-IN',{...zone,hour:'2-digit',minute:'2-digit',second:'2-digit'}):null;
   return <div className="analyse-chart">
     <div className="oi-tools"><label>Timeframe<select aria-label="Timeframe" value={tf} onChange={e=>setTf(e.target.value)}>{FRAMES.map(([v,t])=><option key={v} value={v}>{t}</option>)}</select></label>
       {d&&<p role="status">{d.live?<><span className="live-dot" aria-hidden="true"/>Live · updates every {d.refresh_seconds} seconds · last update {updated}</>:'Market closed · last completed candle '+new Date(d.asof).toLocaleString('en-IN',{...zone,dateStyle:'medium',timeStyle:'short'})}</p>}</div>
+    <LayerBoxes on={on} set={setOn}/>
     {state.error&&<p role="alert" className="notice warning">{state.error}{d?' · showing the last update':''}</p>}
     {!d&&state.loading&&<p className="muted">Loading candles…</p>}
     <div ref={ref} className="renko-canvas" style={{display:d?undefined:'none'}} role="img" aria-label={'Price chart of '+symbol+', '+tf}/>
-    {d&&<><Signals d={d}/>{d.zones?.length?<ul className="zone-list" aria-label="Buy and sell zones">{d.zones.map(z=><li key={z.side+z.low} className={z.side==='BUY'?'positive-text':'negative-text'}>{zoneText(z)}</li>)}</ul>
+    {d&&<LayerNotes d={d} on={on}/>}
+    {d&&<>{overlays?<details><summary>Signals, zones and how they did on past data</summary><Signals d={d}/></details>:<Signals d={d}/>}{d.zones?.length?<ul className="zone-list" aria-label="Buy and sell zones">{d.zones.map(z=><li key={z.side+z.low} className={z.side==='BUY'?'positive-text':'negative-text'}>{zoneText(z)}</li>)}</ul>
         :<p className="small muted">No open buy or sell zone near the price on this timeframe.</p>}
       <Tested line="zones held no more often than any other price (46% against 48%). Use them to place stops, not as a reason to trade."><p>Shaded bands are buy zones (green: the quiet base before a strong move up) and sell zones (red: the base before a strong move down). They stay until a candle closes through them and are dropped after three returns. {ZONE_NOTE}{d.forming?' The grey candle is still forming and is not used by any signal.':''}</p></Tested></>}
   </div>;

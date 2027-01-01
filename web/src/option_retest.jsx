@@ -65,12 +65,12 @@ function state(r) {
 const reasons={STOPPED:'Stopped','TARGET 2':'Both targets','BACK TO ENTRY':'Target 1, then back to the buying price',TIME:'Closed at the end of the day',MISSED:'Missed',LOST:'Not followed to the end'};
 
 function Card({r,show}) {
-  const o=r.option||{},live=r.now?.bid,change=o.buy&&live?100*(live/o.buy-1):NaN,up=r.side>0;
+  const o=r.option||{},x=o.t2?levels(o):{},live=r.now?.bid,change=o.buy&&live?100*(live/o.buy-1):NaN,up=r.side>0;
   return <article className={'retest-card '+(up?'up':'down')} aria-label={'Signal '+called(r)}>
     <header><b>BUY {called(r)}</b><span className={'retest-state '+(r.state==='NEW'?'new':'')}>{state(r)}</span></header>
     {o.t2?<dl>
-      <div><dt>Buy near</dt><dd>{rupees(o.buy)}</dd></div><div><dt>Stop loss</dt><dd className="negative-text">{rupees(o.stop)}</dd></div>{Number.isFinite(o.buy)&&o.buy*.85>o.stop&&<div><dt>Smallest stop (15%)</dt><dd className="negative-text">{rupees(Math.round(o.buy*.85*20)/20)}</dd></div>}
-      <div><dt>Target 1</dt><dd className="positive-text">{rupees(o.t1)}</dd></div><div><dt>Target 2</dt><dd className="positive-text">{rupees(o.t2)}</dd></div>
+      <div><dt>Buy near</dt><dd>{rupees(o.buy)}</dd></div><div><dt>SL1</dt><dd className="negative-text">{rupees(x.sl1)}</dd></div><div><dt>SL2</dt><dd className="negative-text">{rupees(x.sl2)}</dd></div>
+      <div><dt>Target 1</dt><dd className="positive-text">{rupees(o.t1)}</dd></div><div><dt>Target 2</dt><dd className="positive-text">{rupees(o.t2)}</dd></div><div><dt>Target 3</dt><dd className="positive-text">{rupees(x.t3)}</dd></div>
       <div><dt>Price now</dt><dd>{rupees(live)} <small className={tone(change)}>{Number.isFinite(change)?signed(change):''}</small></dd></div></dl>
       :<p className="notice warning">{o.error||'Option price unavailable'}. Use the {r.symbol} levels below.</p>}
     <p className="small">{r.symbol} now {number(r.now?.price)} · signal at {number(r.entry)} · <b>stop {number(r.stop)}</b> · targets {number(r.t1)} and {number(r.t2)}</p>
@@ -83,7 +83,14 @@ function Card({r,show}) {
   </article>;
 }
 
-export default function OptionRetest({tab}) {
+// The names of the tab's buttons and of the scan are written differently: CRUDEOIL and CRUDE OIL.
+const plain=s=>String(s||'').toUpperCase().replace(/[^A-Z]/g,'').replace(/^NIFTYBANK$/,'BANKNIFTY');
+// The option's own stop first, never more than 15% away; the second stop is where the setup fails, never more than 25% away. Target 3 is as far again as 2 from 1.
+function levels(o){
+  const tick=v=>Math.max(.05,Math.round(v*20)/20),sl1=tick(Math.max(o.stop,o.buy*.85)),far=o.stop<sl1-.05?o.stop:o.buy-1.6*(o.buy-sl1);
+  return {sl1,sl2:Math.min(tick(Math.max(far,o.buy*.75)),tick(sl1-.05)),t3:tick(o.t2+(o.t2-o.t1))};
+}
+export default function OptionRetest({tab,only=''}) {
   const [data,setData]=useState(null),[error,setError]=useState(''),[side,setSide]=useState('All'),[chart,setChart]=useState(null),[all,setAll]=useState(false);
   useEffect(()=>{
     let alive=true;setData(null);
@@ -91,9 +98,9 @@ export default function OptionRetest({tab}) {
       .then(d=>{if(alive){setData(d);setError('');}}).catch(x=>alive&&setError(x.message));
     load();const id=setInterval(load,15000);return()=>{alive=false;clearInterval(id);};
   },[tab]);
-  const title=tab==='index'?'Breakout and retest signals: index and Crude Oil options':'Breakout and retest signals: F&O stock options';
+  const title=only?'Breakout and retest signals · '+only:tab==='index'?'Breakout and retest signals: index and Crude Oil options':'Breakout and retest signals: F&O stock options';
   if(!data) return <section className="section option-retest" aria-label="Breakout and retest signals"><h3>{title}</h3><p className="muted">{error||'Loading…'}</p></section>;
-  const keep=rows=>rows.filter(r=>side==='All'||(r.side>0)===(side==='CE'));
+  const keep=rows=>rows.filter(r=>(!only||plain(r.symbol)===plain(only))&&(side==='All'||(r.side>0)===(side==='CE')));
   const open=keep(data.open),watch=keep(data.watch),traps=keep(data.traps),skips=keep(data.skips),closed=keep(data.closed),late=keep(data.late),live=data.live;
   const name=r=><button type="button" className="triple-name" onClick={()=>setChart(r)} title="Show the chart">{r.symbol}</button>;
   const way=r=><b className={r.side>0?'positive-text':'negative-text'}>{r.side>0?'CE':'PE'}</b>;
@@ -112,7 +119,7 @@ export default function OptionRetest({tab}) {
       <><div className="retest-cards">{(all?open:open.slice(0,FEW)).map(r=><Card key={r.key} r={r} show={setChart}/>)}</div>
         {open.length>FEW&&<button type="button" className="triple-more" onClick={()=>setAll(!all)}>{all?'Show fewer':'Show all '+open.length}</button>}</>}
     {tab==='stocks'&&open.length>1&&<p className="small muted">New signals are listed with the cheapest option to trade first. No other order did better on past data.</p>}
-    <h4>Waiting for the retest{data.watch_count>watch.length?` (${watch.length} of ${data.watch_count})`:''}</h4>
+    <h4>Waiting for the retest{!only&&data.watch_count>watch.length?` (${watch.length} of ${data.watch_count})`:''}</h4>
     <Table label="Waiting for the retest" heads={[tab==='index'?'Index':'Share','Option side','Setup','Level','Broke at','Waiting for','Price now','Against it now']} empty="No level has been broken and is waiting."
       rows={watch.map(r=>[name(r),way(r),setups[r.kind],level(r),clock(r.broke_at),r.stage==='CONFIRM'?'A candle that turns away from the level':'Price to come back to the level',number(r.price),r.blocked.length?r.blocked.join('; '):'—'])}/>
     <h4>Traps today</h4>

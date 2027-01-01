@@ -9,6 +9,7 @@ from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 import xml.etree.ElementTree as ET
 from insights.config import IST
+from insights.expiry.timing import moving
 
 SOURCES={
  'PIB':('https://pib.gov.in/RssMain.aspx?ModId=6&Lang=1&Regid=1','rss'),
@@ -160,7 +161,7 @@ CREATE TABLE IF NOT EXISTS alerts(seq INTEGER PRIMARY KEY AUTOINCREMENT,uid TEXT
                 for r in trade_rows(module,p):
                     if (r.get('tab_evidence') or {}).get('blockers'):continue
                     symbol=str(r.get('symbol') or r.get('underlying') or '');strategy=str(r.get('strategy') or r.get('setup') or 'Research ranking');side=str(r.get('direction') or r.get('side') or '')
-                    if not symbol:continue
+                    if not symbol or module=='index-options' and not moving(symbol,local):continue    # index options: only in the movement times
                     kind='watch' if r.get('notification_watch') or module=='multibagger' else 'research'
                     vals={k:r.get(k,r.get('spot_'+k)) for k in ('entry','sl','t1','t2')}
                     vals['sl']=vals['sl'] or r.get('stop');vals['t1']=vals['t1'] or r.get('target');vals['t2']=vals['t2'] or r.get('target_3r')
@@ -176,6 +177,7 @@ CREATE TABLE IF NOT EXISTS alerts(seq INTEGER PRIMARY KEY AUTOINCREMENT,uid TEXT
                 s=r.get('signal')
                 if not s:continue
                 c=r['contract'];symbol=c['symbol']
+                if not moving(c.get('underlying') or symbol,datetime.fromtimestamp(now,IST)):continue    # the movement times of the index
                 self.publish(digest('orderflow',symbol,s['confirmed_at']),f'Index Options — {symbol} — order-flow research',
                              f'{s["direction"]} · Entry {s["entry"]} · SL {s["sl"]} · T1 {s["t1"]} · T2 {s["t2"]} · {s["reason"]}. FUTURES reference levels, NOT option premiums.','Index Options','research',now)
         except Exception:pass

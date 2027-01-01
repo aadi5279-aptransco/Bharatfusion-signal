@@ -17,11 +17,16 @@ class BandRenderer {
         const top = Math.round(Math.min(z.top, z.bottom) * verticalPixelRatio);
         const height = Math.max(1, Math.round(Math.abs(z.bottom - z.top) * verticalPixelRatio));
         const edge = Math.max(1, Math.round(verticalPixelRatio));
-        context.fillStyle = FILL[z.side];
+        context.fillStyle = z.fill || FILL[z.side];
         context.fillRect(left, top, right - left, height);
-        context.fillStyle = EDGE[z.side];
+        context.fillStyle = z.edge || EDGE[z.side];
         context.fillRect(left, top, right - left, edge);
         context.fillRect(left, top + height - edge, right - left, edge);
+        if (z.label) {
+          context.font = `600 ${Math.round(10 * verticalPixelRatio)}px 'Segoe UI', sans-serif`;
+          context.textBaseline = 'middle';
+          context.fillText(z.label, left + 4 * horizontalPixelRatio, top + height / 2);
+        }
       }
     });
   }
@@ -35,7 +40,7 @@ class BandView {
     const scale = chart.timeScale();
     this.items = zones.map(z => {
       const x = z.start == null ? null : scale.timeToCoordinate(z.start);
-      return {side: z.side, left: x == null ? 0 : x, top: series.priceToCoordinate(z.high), bottom: series.priceToCoordinate(z.low)};
+      return {side: z.side, fill: z.fill, edge: z.edge, label: z.label, left: x == null ? 0 : x, top: series.priceToCoordinate(z.high), bottom: series.priceToCoordinate(z.low)};
     });
   }
   renderer() { return new BandRenderer(this); }
@@ -48,6 +53,12 @@ class Bands {
   detached() { this.chart = null; this.series = null; }
   updateAllViews() { this.views.forEach(v => v.update()); }
   paneViews() { return this.views; }
+}
+
+// Shaded boxes with their own colours and their name inside: order blocks and fair value gaps (smc_layer.js).
+export function drawBoxes(series, boxes) {
+  if (!series || !boxes?.length) return;
+  try { series.attachPrimitive(new Bands(boxes)); } catch (err) { /* The line of words under the chart still names them. */ }
 }
 
 // `fromStart` false draws every band across the whole chart (Renko bricks have no real time axis).

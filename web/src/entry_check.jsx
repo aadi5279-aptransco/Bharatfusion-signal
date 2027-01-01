@@ -12,7 +12,8 @@ const tone=w=>w==='CHECKS MET'?'up':w==='ALMOST'?'warn':w.startsWith('NO ENTRY')
 export function OptionLevels({l,lot}){
   if(!l)return <p className="small muted">The option price could not be read, so there is no entry, stop or target now.</p>;
   return <dl className="ec-levels"><div><dt>{n2(l.strike)} {l.option} · entry</dt><dd>{rs(l.entry)}</dd>{Number.isFinite(l.no_chase)&&<small className="muted">not above {rs(l.no_chase)}</small>}</div>
-    <div><dt>Stop-loss{Number.isFinite(l.stop_pct)?` (${l.stop_pct}%)`:''}</dt><dd className="down">{rs(l.stop)}</dd><small className="muted">−{rs(l.risk_per_lot)} a lot of {n0(l.lot||lot)}</small></div>
+    <div><dt>SL1{Number.isFinite(l.stop_pct)?` (${l.stop_pct}%)`:''}</dt><dd className="down">{rs(l.sl1??l.stop)}</dd><small className="muted">−{rs(l.risk_per_lot)} a lot of {n0(l.lot||lot)}</small></div>
+    {Number.isFinite(l.sl2)&&<div><dt>SL2 ({l.sl2_pct}%)</dt><dd className="down">{rs(l.sl2)}</dd><small className="muted">−{rs(l.risk2_per_lot)} a lot</small></div>}
     {(l.targets||[]).map((t,i)=><div key={i}><dt>Target {i+1}</dt><dd className="up">{rs(t)}</dd>{Number.isFinite(l.reward_per_lot?.[i])&&<small className="muted">{l.reward_per_lot[i]>=0?'+':'−'}{rs(Math.abs(l.reward_per_lot[i]))} a lot</small>}</div>)}</dl>;
 }
 
@@ -28,20 +29,18 @@ export function Side({opt,x,lot,need}){
   </article>;
 }
 
-export default function EntryCheck(){
-  const [d,setD]=useState(null),[picked,setName]=useState(''),[msg,setMsg]=useState('');
+export default function EntryCheck({name='NIFTY',levelsOnly=false}){
+  const [d,setD]=useState(null),[msg,setMsg]=useState('');
   useEffect(()=>{let on=true;const go=()=>fetch('/api/v1/expiry/entry-check',{cache:'no-store'}).then(r=>r.json()).then(x=>{if(on){setD(x);setMsg('');}}).catch(()=>on&&setMsg('The app did not answer.'));
     go();const id=setInterval(go,30000);return()=>{on=false;clearInterval(id);};},[]);
-  // Until you pick one: NIFTY, or the market that is open when NSE is closed (Crude Oil in the evening).
-  const rows=d?.rows||[],nifty=rows.find(r=>r.name==='NIFTY'),open=rows.find(r=>r.market==='LIVE');
-  const name=picked||(nifty?.market!=='LIVE'&&open?open.name:'NIFTY'),cur=rows.find(r=>r.name===name);
-  const short=x=><><span className={'ta-chip '+tone(x.word)}>{x.word}</span> {x.yes}/7</>;
+  const rows=d?.rows||[],cur=rows.find(r=>r.name===name);
+  // ATM premium: the option prices of both sides only.
+  if(levelsOnly)return <section className="section ec" aria-label="ATM option prices"><h3>ATM option prices of {name} · CE and PE</h3>{msg&&<p className="notice warning small" role="alert">{msg}</p>}
+    {cur?.available?<><p role="status" className="small muted">{n2(cur.spot)} · expiry {cur.expiry} · read {time(cur.built)}{cur.market==='LIVE'?'':' (market closed)'}</p><div className="ec-sides">{['CE','PE'].map(o=><article key={o} className={'ec-side '+o.toLowerCase()}><header><h4>{o==='CE'?'Buy CE (call)':'Buy PE (put)'}</h4></header><OptionLevels l={cur.sides[o].levels} lot={cur.lot}/><p className="small muted">{cur.sides[o].trigger?`Trigger: ${cur.sides[o].trigger}.`:'No entry trigger yet.'} {cur.sides[o].yes} of 7 checks back it.</p></article>)}</div><p className="small muted">What an entry now would cost and risk. It is not a signal: enter only when the plan at the top says CONFIRMED.</p></>:<p className="muted">{cur?.reason||'Reading…'}</p>}</section>;
   return <section className="section ec" aria-label="Seven checks before an entry">
     <h3>Seven checks before an entry <span className="badge warning">{d?.tested?.watch===false?'passed its test':'watch only'}</span></h3>
-    <p className="small muted">Market direction, option chain, FII and PRO, price action, volume, volatility and the risk plan, read every 5 minutes for the call and the put side. Pick an index.</p>
+    <p className="small muted">Market direction, option chain, FII and PRO, price action, volume, volatility and the risk plan, read every 5 minutes for the call and the put side of {name}.</p>
     {msg&&<p className="notice warning small" role="alert">{msg}</p>}
-    <div className="ec-pick" role="tablist" aria-label="Index">{rows.map(r=><button key={r.name} type="button" role="tab" aria-selected={r.name===name} className={r.name===name?'on':''} onClick={()=>setName(r.name)}>
-      <b>{r.name}</b>{r.available?<span className="small">CE {short(r.sides.CE)}<br/>PE {short(r.sides.PE)}</span>:<span className="small muted">not read yet</span>}</button>)}</div>
     {cur&&(cur.available?<><p role="status" className="small">{cur.name} {n2(cur.spot)} · expiry {cur.expiry} · read {time(cur.built)}{cur.market==='LIVE'?'':' (market closed)'}{cur.better?` · the ${cur.better} side has more checks behind it`:' · neither side leads'}</p>
       <div className="ec-sides"><Side opt="CE" x={cur.sides.CE} lot={cur.lot} need={d.need}/><Side opt="PE" x={cur.sides.PE} lot={cur.lot} need={d.need}/></div></>:<p className="notice small">{cur.name}: {cur.reason}</p>)}
     {d?.stop_rule&&<p className="small muted">{d.stop_rule}</p>}

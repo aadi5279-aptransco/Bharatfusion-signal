@@ -45,3 +45,28 @@ def small(lv, delta=None):
     if delta:
         out['index_points'] = round(risk/abs(delta), 1)
     return out
+
+
+CAP2 = .25
+
+
+def pair(entry, chart_stop):
+    """(SL1, SL2) of an option bought at `entry`. SL1 is the small stop, at most 15% away: half out (with one lot, all out). SL2 is where the
+    rest goes, at most 25% away: the setup's own stop when it is further than SL1, else 1.6 times SL1's distance."""
+    sl1 = tick(max(chart_stop, entry*(1-CAP)))
+    far = chart_stop if chart_stop < sl1-MIN_TICK else entry-1.6*(entry-sl1)
+    sl2 = tick(max(far, entry*(1-CAP2)))
+    return sl1, sl2 if sl2 < sl1 else tick(sl1-MIN_TICK)
+
+
+def two(lv):
+    """`lv` (from small()) with sl1, sl2 and the rupees at risk on one lot at each; lv['stop'] stays the small stop."""
+    if not lv or not lv.get('entry') or lv.get('stop') is None:
+        return lv
+    e, lot, cost = lv['entry'], lv.get('lot') or 1, lv.get('cost_per_lot') or 0.
+    chart = lv.get('chart_stop')
+    sl1, sl2 = pair(e, lv['stop'] if chart is None else chart)
+    sl1 = lv['stop']
+    if sl2 >= sl1:
+        sl2 = tick(sl1-MIN_TICK)
+    return dict(lv, sl1=sl1, sl2=sl2, sl1_pct=round(100*(1-sl1/e), 1), sl2_pct=round(100*(1-sl2/e), 1), risk2_per_lot=round((e-sl2)*lot+cost, 0) if lv.get('risk_per_lot') is not None else None)

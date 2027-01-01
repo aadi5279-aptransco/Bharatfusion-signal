@@ -6,7 +6,8 @@ from pathlib import Path
 from urllib.parse import urlencode
 from insights.config import IST,is_market_session
 
-SEGMENTS={2:'NSE_FNO',8:'BSE_FNO'}
+SEGMENTS={2:'NSE_FNO',5:'MCX_COMM',8:'BSE_FNO'}
+FOLLOWED=('NIFTY','NIFTY50','BANKNIFTY','NIFTYBANK','SENSEX','FINNIFTY','NIFTYFINSERVICE','NIFTYFINANCIALSERVICES','MIDCPNIFTY','NIFTYMIDCAPSELECT','NIFTYMIDSELECT')
 # Reason codes Dhan puts in its disconnect packet (code 50), from its published live-feed documentation.
 REASONS={805:'too many live-feed connections on this Dhan account (5 at most); close other feed apps',
          806:'the Data API subscription is needed for the live feed',807:'the access token has expired; renew it in .env',
@@ -165,12 +166,17 @@ class IndexOrderFlow:
         self.broker=broker;self.root=Path(root)/'index_orderflow';self.holidays=holidays;self.job_lock=job_lock
         self.lock=threading.RLock();self.stop_event=threading.Event();self.thread=None;self.ws=None
         self.engines={};self.contracts={};self.off_grid={};self.mapping_issues=[];self.status='WAITING FOR MARKET SESSION';self.stream_epoch=0;self.error='';self.recorded=0;self.recording_error=False
+    def open_for(self,segment,now):
+        if segment!='MCX_COMM':return is_market_session(now,self.holidays())
+        from insights.technical.data import market_open
+        return bool(market_open(now,None,dict(kind='commodity')))
+    def any_open(self,now):return self.open_for('NSE_FNO',now) or self.open_for('MCX_COMM',now)
     def snapshot(self):
-        now=time.time()
+        now=time.time();clock=datetime.fromtimestamp(now,IST)
         with self.lock:
             rows=[dict(contract=self.contracts[k],**e.snapshot(now)) for k,e in self.engines.items()]
-            if not is_market_session(datetime.fromtimestamp(now,IST),self.holidays()):
-                for row in rows:row['signal']=None;row['status']='MARKET CLOSED / CALENDAR REQUIRED'
+            for row in rows:
+                if not self.open_for(row['contract'].get('segment'),clock):row['signal']=None;row['status']='MARKET CLOSED / CALENDAR REQUIRED'
             return dict(status=self.status,error=self.error,recorded_packets=self.recorded,recording_error=self.recording_error,
             skipped_off_grid=sum(self.off_grid.values()),
             instruments=rows,mapping_issues=list(self.mapping_issues),
@@ -180,7 +186,7 @@ class IndexOrderFlow:
         if not self.job_lock.acquire(timeout=5):raise RuntimeError('Broker mapping busy')
         try:
             self.broker._sdk() # Existing token renewal; no credentials returned to HTTP clients.
-            indices=[x for x in self.broker.instruments() if x.get('kind')=='index' and ''.join(c for c in x['symbol'].upper() if c.isalnum()) in ('NIFTY','NIFTY50','BANKNIFTY','NIFTYBANK','SENSEX')]
+            indices=[x for x in self.broker.instruments() if x.get('kind')=='index' and ''.join(c for c in x['symbol'].upper() if c.isalnum()) in FOLLOWED]
             mapped={}
             self.mapping_issues=[]
             for item in indices:
@@ -188,6 +194,12 @@ class IndexOrderFlow:
                 if contract and contract.get('tick_size') and contract['segment'] in SEGMENTS.values():
                     k=contract['segment']+':'+str(contract['id']);mapped[k]=dict(contract,underlying=item['symbol'])
                 else:self.mapping_issues.append(item['symbol']+': no current index future with a valid tick size')
+            try:
+                from insights.expiry.engine import mcx_item
+                crude,why=mcx_item(now,'CRUDEOIL')
+                if crude:mapped['MCX_COMM:'+crude['id']]=dict(crude,underlying='CRUDEOIL',tick_size=1.)     # MCX crude moves in steps of one rupee
+                else:self.mapping_issues.append('Crude Oil: '+why)
+            except Exception as exc:self.mapping_issues.append('Crude Oil: '+type(exc).__name__)
             if not mapped:raise RuntimeError('No mapped index futures with verified tick sizes')
             return mapped
         finally:self.job_lock.release()
@@ -217,7 +229,7 @@ class IndexOrderFlow:
         def loop():
             while not self.stop_event.is_set():
                 now=datetime.now(IST)
-                if not is_market_session(now,self.holidays()):
+                if not self.any_open(now):
                     with self.lock:self.status='MARKET CLOSED / HOLIDAY CALENDAR REQUIRED'
                     self.stop_event.wait(10);continue
                 try:
@@ -238,7 +250,7 @@ class IndexOrderFlow:
                     self.ws.send(json.dumps(dict(RequestCode=21,InstrumentCount=len(contracts),InstrumentList=[dict(ExchangeSegment=c['segment'],SecurityId=str(c['id'])) for c in contracts.values()])))
                     self.ws.settimeout(1)
                     with self.lock:self.status='CONNECTED — WARMING UP'
-                    while not self.stop_event.is_set() and is_market_session(datetime.now(IST),self.holidays()):
+                    while not self.stop_event.is_set() and self.any_open(datetime.now(IST)):
                         try:message=self.ws.recv()
                         except websocket.WebSocketTimeoutException:continue
                         if not message:raise ConnectionError('Feed closed')

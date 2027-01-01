@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 
 from insights.config import IST
-from insights.expiry import live as LV, sweep as SW
+from insights.expiry import live as LV, sweep as SW, timing as TM
 from insights.expiry.engine import ExpiryEngine
 from insights.expiry.store import Store
 from insights.option_math import price as black
@@ -182,6 +182,7 @@ def desk(f, root):
     item = dict(id='77', segment='MCX_COMM', instrument='FUTCOM', symbol='CRUDEOIL', kind='commodity', expiry='2027-01-19')
     e.resolve = lambda name, now, expiry=None: (item, 'commodity', 'CRUDEOIL', 'MCX', item, 100)
     e._open_now = lambda name, now: name == 'CRUDEOIL'
+    e.agreement = lambda name, now: None                     # the tools together have their own tests, and read in the background
     d = e.desk
     d.quotes = {n: dict(last=1., at=DAY, close=1.) for n in ('NIFTY', 'BANKNIFTY', 'FINNIFTY', 'MIDCPNIFTY', 'SENSEX')}    # closed markets are not asked for again
     return d, b, told
@@ -203,6 +204,9 @@ class DeskTest(unittest.TestCase):
         self.x = calls(self.f)[0]
         self.close = self.f.index[self.x['bar']].to_pydatetime()+timedelta(minutes=5)
         self.d, self.b, self.told = desk(self.f, self.tmp.name)
+        whole_day = mock.patch.dict(TM.SIGNALS, {TM.MCX: ((540, 1435),)})             # the story plays in the morning, a quiet time of crude
+        whole_day.start()
+        self.addCleanup(whole_day.stop)
 
     def given(self):
         return [c for c in self.d.calls.get('CRUDEOIL', []) if c['status'] != 'SKIPPED']
@@ -271,6 +275,12 @@ class DeskTest(unittest.TestCase):
         self.assertEqual(self.given(), [])
         row = next(r for r in self.d.board('CRUDEOIL', self.b.now)['rows'] if r['name'] == 'CRUDEOIL')
         self.assertEqual((row['word'], [x['side'] for x in row['earlier']]), ('WAIT', ['CE']))
+
+    def test_no_call_in_the_quiet_time_of_the_index(self):
+        with mock.patch.dict(TM.SIGNALS, {TM.MCX: ((840, 900), (1110, 1350))}):
+            run(self.d, self.b, self.close, self.close+timedelta(minutes=1))
+        self.assertEqual(self.given(), [])
+        self.assertIn('quiet time', self.d.calls['CRUDEOIL'][0]['reason'])
 
     def test_expiry_day_and_wide_spreads_give_no_call(self):
         self.b.expiry_list = lambda item: ['2026-12-17', '2027-01-15']

@@ -31,8 +31,8 @@ class ScreenTests(unittest.TestCase):
             'Pre-Market 8 AM': ['PreOpenImbalance', 'PremarketWatch', 'PremarketFollowthrough'],
             'Intraday': ['StrongStocks', 'Stretch0930', 'OpeningTop5', 'PreOpenImbalance', 'SectorFlow', 'IntradaySignals', 'smart()', 'evidence()', 'scan()'],
             'BTST': ['GapFinder', 'BTSTClosingStrength', 'Signals', 'evidence()', 'scan()'],
-            'Swing Trades': ['StrongStocks', 'GrowthSwing', 'TripleEma', 'SwingSetups', 'StretchSwing', 'SwingOpportunityFinder', 'SwingGuideLayer', 'SwingTrades', 'smart()', 'scan()'],
-            'Positional': ['StrongStocks', 'PositionalPanel', 'ScorecardShortlist', 'smart()'],
+            'Swing Trades': ['StrongStocks', 'GrowthSwing', "setup:'inside'", "setup:'pullback'", 'TripleEma', 'SwingSetups', 'StretchSwing', 'SwingOpportunityFinder', 'SwingGuideLayer', 'SwingTrades', 'smart()', 'scan()'],
+            'Positional': ['StrongStocks', "setup:'squeeze'", 'PositionalPanel', 'ScorecardShortlist', 'smart()'],
             'Multibagger': ['StrongStocks', 'QGLPPanel', 'ScorecardShortlist', 'MultibaggerResearch', 'smart()'],
             'Index Options': ['IndexDesk', 'StrikeOI', 'Buildup', 'EntryCheck', 'Expiry', 'OptionRetest', 'IndexPremium', 'IndexOrderFlowPanel'],
             'F&O Stocks': ['OpenPaper', 'FnoMovers', 'FnoPaper', 'Expiry', 'Stretch0930', 'OpeningTop5', 'PreOpenImbalance', 'OptionRetest', 'PaperOpportunities', 'smart()', 'oi()', 'scan()'],
@@ -49,6 +49,18 @@ class ScreenTests(unittest.TestCase):
             shown = [x for x in re.findall(r'e\(([A-Z]\w+)', text[:text.index('e(Tools')]) if x != 'React']
             self.assertLessEqual(len(shown), 2, (tab, shown))
             self.assertNotIn('SmartMoneyPanel', shown)
+
+    def test_every_tool_of_index_options_follows_the_chosen_index(self):
+        tools = page('Index Options')
+        self.assertEqual(tools.count("n=>"), 7)
+        self.assertNotIn('()=>e(StrikeOI', tools)
+        desk = (SRC/'index_desk.jsx').read_text('utf-8')
+        self.assertIn('{open[1](name)}', desk)
+        self.assertIn('<Plan p={row.together}/>', desk)
+        self.assertIn('<DeskCharts symbol=', desk)
+        charts = (SRC/'desk_charts.jsx').read_text('utf-8')
+        self.assertIn('{open.candle&&', charts)                    # a closed chart is not drawn, so it asks for no candles
+        self.assertIn('{open.renko&&', charts)
 
     def test_warnings_stay_on_every_tab(self):
         frame = MAIN[MAIN.index("e('main',{className:'content'},\n    health.token"):]

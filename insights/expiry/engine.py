@@ -20,7 +20,7 @@ from pathlib import Path
 import pandas as pd
 
 from insights.config import IST
-from insights.expiry import buildup as BU
+from insights.expiry import agree as AG, buildup as BU
 from insights.expiry import entry_check as EC, stops as ST
 from insights.expiry import traps as TR
 from insights.expiry import chain as CH, diverge as DIV, futures as FU, price as PR, radar as RD, setup as SU
@@ -83,6 +83,7 @@ class ExpiryEngine:
         self.latest = {}
         self.nearest = {}                 # as latest, but never an expiry somebody picked by hand
         self._asked, self._why = {}, {}   # the AI Chart Reader's questions: when a read was started, why it failed
+        self.agreed, self._agreeing = {}, set()          # index -> what all the tools say together (agree.py)
         self.stocks = dict(status='Waiting for the first NSE scan', bullish=[], bearish=[], deep=[], updated_at=None)
         self._gates = {}
         self._stop = threading.Event()
@@ -506,6 +507,54 @@ class ExpiryEngine:
         except Exception as exc:
             log.warning('IV history seed skipped (%s)', type(exc).__name__)
 
+    # ------------------------------------------------------------------ all the tools together
+    def agree(self, name, now=None, ask=False):
+        """What the tools of Index Options say together about `name`, from its last read. The strike reading costs three requests: it is asked for when
+        the index is on the screen, or when everything else already agrees."""
+        r = self.nearest.get(name)
+        if not r:
+            return None
+        now = (now or self.clock()).astimezone(IST)
+        closes = DA.mcx_close(now.date()) if name in COMMODITIES else None
+        v = AG.view(r, None, now, closes)
+        if v.get('available') and (ask or AG.others_agree(v)) and not self.desk.resting():
+            try:
+                strike = self.service.technical.strike.analyse(name, now=now)
+                v = AG.view(r, strike.get('held'), now, closes)
+                v['strike_read'] = dict(strike=strike['strike'], side=strike['side'], score=strike['score'], verdict=strike['verdict'])
+            except Exception as exc:
+                v['tools'][1]['text'] = str(exc)[:120] if isinstance(exc, ValueError) else f'Could not be read just now ({type(exc).__name__})'
+        v['at'] = now.isoformat(timespec='seconds')
+        with self.lock:
+            self.agreed[name] = v
+        if v.get('confirmed'):
+            self.desk.give(name, r, v, now)
+        return v
+
+    def agreement(self, name, now):
+        """The last answer for the screen; a missing or old one is worked out in the background."""
+        v, r = self.agreed.get(name), self.nearest.get(name)
+        first = not r and not self.desk.resting() and time.monotonic()-self._asked.get('tools '+name, -1e9) > 60      # the index was just chosen: read it now
+        if first:
+            self._asked['tools '+name] = time.monotonic()
+        old = first or r and (v is None or v.get('built') != r['built'] or (v.get('available') and v['tools'][1]['side'] is None and v['tools'][1]['state'] == 'WAIT' and not v.get('asked')))
+        if old and name not in self._agreeing:
+            self._agreeing.add(name)
+
+            def run():
+                try:
+                    if not self.nearest.get(name):
+                        self.analyse(name)
+                    got = self.agree(name, ask=True)
+                    if got:
+                        got['asked'] = True
+                except Exception as exc:
+                    log.warning('The tools of %s could not be compared (%s)', name, type(exc).__name__)
+                finally:
+                    self._agreeing.discard(name)
+            threading.Thread(target=run, name='ToolsTogether', daemon=True).start()
+        return v if v and r and v.get('built') == r['built'] else AG.view(r, None, now, DA.mcx_close(now.date()) if name in COMMODITIES else None) if r else v
+
     # ------------------------------------------------------------------ dashboard
     def summary(self):
         tiles = []
@@ -849,6 +898,7 @@ class ExpiryEngine:
                 for name in INDICES:
                     try:
                         self.analyse(name, now=now, refresh=True, alert=True)
+                        self.agree(name, now, ask=self.desk.on_screen(name))
                         done.append(name)
                     except Exception as exc:
                         log.info('Expiry %s skipped (%s)', name, type(exc).__name__)
@@ -857,6 +907,7 @@ class ExpiryEngine:
             self._done.add((day, 'crude', slot))
             try:
                 self.analyse('CRUDEOIL', now=now, refresh=True, alert=True)
+                self.agree('CRUDEOIL', now, ask=self.desk.on_screen('CRUDEOIL'))
                 done.append('CRUDEOIL')
             except Exception as exc:
                 log.info('Expiry crude skipped (%s)', type(exc).__name__)

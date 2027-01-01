@@ -95,6 +95,17 @@ class ClockTests(unittest.TestCase):
 
 
 class SignalTests(Base):
+    def run(self,result=None):
+        # These stories play at 11:30, a quiet time of NIFTY in which the app sends no message (expiry/timing.py).
+        from unittest import mock
+        from insights.expiry import timing
+        quiet='quiet_time' in self._testMethodName
+        with mock.patch.dict(timing.SIGNALS,{} if quiet else {timing.NSE:((555,930),)}): return super().run(result)
+
+    def test_quiet_time_signal_is_listed_with_a_note_but_sends_no_message(self):
+        self.finder({'IDX_I-13':NIFTY});self.go('11:30:20');r=self.view()['open'][0]
+        self.assertEqual(self.told,[]);self.assertTrue(any('quiet time' in n for n in r['notes']))
+
     def test_signal_names_the_option_with_prices(self):
         f=self.finder({'IDX_I-13':NIFTY});self.go('11:29:50');self.assertEqual(self.view()['open'],[])
         self.assertTrue(any(w['side']==1 and w['names'] for w in self.view()['watch']))                  # The broken level was already on the list.

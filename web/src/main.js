@@ -31,6 +31,7 @@ import PreOpenImbalance from './preopen_imbalance.jsx';
 import SectorFlow from './sector_flow.jsx';
 import SwingSetups from './swing_setups.jsx';
 import GrowthSwing from './growth_swing.jsx';
+import OwnSetups from './own_setups.jsx';
 import StretchSwing from './stretch_swing.jsx';
 import FundamentalAnalysis from './fundamental.jsx';
 import TechnicalAnalysis from './technical.jsx';
@@ -50,6 +51,8 @@ const STRONG_TABS={'Intraday':'intraday','Swing Trades':'swing','Positional':'po
 const SMART_TABS={'Intraday':'intraday','F&O Stocks':'fno','Swing Trades':'swing','Positional':'positional','Multibagger':'multibagger'};
 const AiDashboard=React.lazy(()=>import('./ai_dashboard.jsx'));
 const e=React.createElement;
+// Names of one index are written differently by the scans: NIFTY 50, NIFTY BANK, CRUDE OIL.
+const plainName=s=>({NIFTY50:'NIFTY',NIFTYBANK:'BANKNIFTY',NIFTYFINSERVICE:'FINNIFTY',NIFTYMIDCAPSELECT:'MIDCPNIFTY',NIFTYMIDSELECT:'MIDCPNIFTY'})[String(s||'').toUpperCase().replace(/[^A-Z0-9]/g,'')]||String(s||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
 const RISK='Rule-based analytics, not investment advice. Entries and targets are not guaranteed. Trading carries risk of loss. No orders are placed.';
 const tabs=[['Dashboard','▦'],['AI Dash board','◈'],['Scanner','▤'],['Positional','◈'],['Analyse','⌕'],['Pre-Market 8 AM','☼'],['Intraday','↗'],['BTST','◷'],['FII Stock Deals','⇄'],['Index Options','⌁'],['F&O Stocks','≋'],['Swing Trades','↝'],['Multibagger','✦'],['Fundamental Analysis','§'],['Technical Analysis','⟋'],['Institutional Research','◎'],['Track Record','▤'],['Model Health','◉']];
 const NAV_GROUPS=[['Overview',['Dashboard','AI Dash board','Track Record','Model Health']],
@@ -1070,8 +1073,9 @@ function App(){
   'Fundamental Analysis':()=>e(FundamentalAnalysis),
   'Technical Analysis':()=>e(TechnicalAnalysis),
   'Institutional Research':()=>e(InstitutionalResearch),
-  'Index Options':()=>e(IndexDesk,{tools:[['Strike reading',()=>e(StrikeOI)],['Smart money',()=>e(Buildup)],['Seven checks',()=>e(EntryCheck)],['Expiry tool',()=>e(Expiry,{tab:'index'})],
-     ['Breakout and retest',()=>e(OptionRetest,{tab:'index'})],['ATM premium',()=>e(IndexPremium,{rows:data.premium_rows||[]})],['Order flow',()=>e(IndexOrderFlowPanel)]]}),
+  // Every tool is opened for the index chosen at the top, Crude Oil included.
+  'Index Options':()=>e(IndexDesk,{tools:[['Strike reading',n=>e(StrikeOI,{name:n})],['Smart money',n=>e(Buildup,{name:n})],['Seven checks',n=>e(EntryCheck,{name:n})],['Expiry tool',n=>e(Expiry,{tab:'index',name:n})],
+     ['Breakout and retest',n=>e(OptionRetest,{tab:'index',only:n})],['ATM premium',n=>{const rows=(data.premium_rows||[]).filter(x=>plainName(x.underlying)===n);return e(React.Fragment,null,e(EntryCheck,{name:n,levelsOnly:true}),rows.length?e(IndexPremium,{rows}):null);}],['Order flow',n=>e(IndexOrderFlowPanel,{name:n})]]}),
   'Pre-Market 8 AM':()=>e(React.Fragment,null,e(PreOpenImbalance,{tab:'pre-market'}),e(PremarketWatch,{data}),
     e(Tools,{tools:[['Live breaks from 09:30',()=>e(PremarketFollowthrough)],evidence(),['Last session’s movers',()=>e(PremarketWatch,{data,details:true})]]})),
   'Intraday':()=>e(React.Fragment,null,e(StrongStocks,{tab:'intraday'}),
@@ -1080,10 +1084,10 @@ function App(){
   'BTST':()=>e(React.Fragment,null,e(BTSTClosingStrength,{confirmed:true}),e(GapFinder),
     e(Tools,{tools:[['Closing strength',()=>e(BTSTClosingStrength)],['Rule candidates',()=>scanned(e(Section,{title:'Rule-based candidates'},e(Signals,{items:data.signals||[],empty:data.status||'No qualifying signals.'}))),count(data.signals)],evidence(),scan()]})),
   'Swing Trades':()=>e(React.Fragment,null,e(StrongStocks,{tab:'swing'}),e(GrowthSwing),
-    e(Tools,{tools:[['Triple EMA',()=>e(TripleEma)],['Swing setups',()=>e(SwingSetups)],['25% stretch, one week',()=>e(StretchSwing)],['Breakout and pullback',()=>scanned(e(SwingOpportunityFinder,{data})),count(data.opportunity_ready)],
+    e(Tools,{tools:[['Inside candle',()=>e(OwnSetups,{tab:'swing',setup:'inside'})],['9-21 EMA pullback',()=>e(OwnSetups,{tab:'swing',setup:'pullback'})],['Triple EMA',()=>e(TripleEma)],['Swing setups',()=>e(SwingSetups)],['25% stretch, one week',()=>e(StretchSwing)],['Breakout and pullback',()=>scanned(e(SwingOpportunityFinder,{data})),count(data.opportunity_ready)],
      ['Four guide setups',()=>scanned(e(SwingGuideLayer,{data})),count(data.guide_layer)],['Ranked by reward',()=>scanned(e(SwingTrades,{data})),count(data.signals)],smart(),evidence(),scan()]})),
   'Positional':()=>e(React.Fragment,null,e(StrongStocks,{tab:'positional'}),
-    e(Tools,{tools:[['Positional scan',()=>e(PositionalPanel)],['Scorecard',()=>e(ScorecardShortlist,{style:'positional',onOpen:openFundamental})],smart()]})),
+    e(Tools,{tools:[['Bollinger squeeze',()=>e(OwnSetups,{tab:'positional',setup:'squeeze'})],['Positional scan',()=>e(PositionalPanel)],['Scorecard',()=>e(ScorecardShortlist,{style:'positional',onOpen:openFundamental})],smart()]})),
   'Multibagger':()=>e(React.Fragment,null,e(StrongStocks,{tab:'multibagger'}),
     e(Tools,{tools:[['Quality and growth (QGLP)',()=>e(QGLPPanel)],['Scorecard',()=>e(ScorecardShortlist,{style:'multibagger',onOpen:openFundamental})],['Score breakdown',()=>scanned(e(MultibaggerResearch,{data})),count(data.candidates)],smart(),evidence()]})),
   'F&O Stocks':()=>e(React.Fragment,null,e(OpenPaper),e(FnoMovers),

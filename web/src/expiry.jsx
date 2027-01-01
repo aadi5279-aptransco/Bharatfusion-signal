@@ -65,10 +65,11 @@ function Card({d,busy,paper}){
     </div>
     {lv?<><div className="ta-levels">
         <div><span>Entry zone</span><b>{money(lv.entry_low)}–{n2(lv.entry_high)}</b><small>do not chase above {money(lv.no_chase)}</small></div>
-        <div className="stop"><span>Stop-loss (premium)</span><b>{money(lv.stop)}</b><small>risk {rs(lv.risk_per_lot)}/lot{Number.isFinite(lv.stop_pct)?` · ${lv.stop_pct}% of the price`:''}</small></div>
+        <div className="stop"><span>SL1</span><b>{money(lv.sl1??lv.stop)}</b><small>risk {rs(lv.risk_per_lot)}/lot{Number.isFinite(lv.stop_pct)?` · ${lv.stop_pct}%`:''}</small></div>
+        {Number.isFinite(lv.sl2)&&<div className="stop"><span>SL2</span><b>{money(lv.sl2)}</b><small>risk {rs(lv.risk2_per_lot)}/lot · {lv.sl2_pct}%</small></div>}
         {lv.targets.map((t,i)=><div key={i} className="target"><span>T{i+1} (premium)</span><b>{money(t)}</b><small>{rs(lv.reward_per_lot[i])}/lot · RR {lv.rr_net?.[i]}</small></div>)}
       </div>
-      <p className="small muted">Trigger: <b>{lv.trigger}</b>. The stop is the smallest that still works: at most 15% of the option price. Targets are the next index levels. The setup itself fails at {d.name} {n2(lv.underlying_stop)}. RR is after about {rs(lv.cost_per_lot)}/lot of costs.</p>
+      <p className="small muted">Trigger: <b>{lv.trigger}</b>. SL1 is the smallest stop that still works, at most 15% of the option price; SL2 at most 25%. Targets are the next index levels. The setup itself fails at {d.name} {n2(lv.underlying_stop)}. RR is after about {rs(lv.cost_per_lot)}/lot of costs.</p>
       {buy&&<div className="ta-paper-row"><button type="button" className="refresh-btn" disabled={busy||d.market!=='LIVE'||!o.lot} onClick={paper}>Paper trade 1 lot ({o.lot||'—'})</button>
         <span className="small muted">{d.market!=='LIVE'?'Paper trades start only while the market is open.':'Records a paper BUY at the live ask; live profit and loss shows below. No order is placed.'}</span></div>}</>
       :<><p className="small muted">{buy?'The option has no usable price yet.':'No entry trigger yet, so this is not a trade. For reference, an entry at the present price would be:'}</p>
@@ -270,9 +271,9 @@ function StockRadar({pick}){
   </div>;
 }
 
-export default function Expiry({tab='index'}){
+export default function Expiry({tab='index',name:fixed=''}){
   const stocks=tab==='stocks';
-  const [name,setName]=useState(stocks?'':'NIFTY'),[expiry,setExpiry]=useState(''),[view,setView]=useState('card');
+  const [name,setName]=useState(stocks?'':fixed||'NIFTY'),[expiry,setExpiry]=useState(''),[view,setView]=useState('card');
   const [d,setD]=useState(null),[sum,setSum]=useState(null),[busy,setBusy]=useState(false),[msg,setMsg]=useState('');
   const [book,setBook]=usePaperBook();
   const cur=useRef(null);
@@ -281,7 +282,7 @@ export default function Expiry({tab='index'}){
     try{const q=new URLSearchParams({name:nm});if(ex)q.set('expiry',ex);if(refresh)q.set('refresh','1');
       const r=await call(API+'/analyse?'+q);setD(r);cur.current={nm,ex};if(!quiet){setExpiry(r.expiry);}}
     catch(x){if(!quiet)setMsg(x.message);}finally{if(!quiet)setBusy(false);}};
-  useEffect(()=>{if(!stocks){load('NIFTY','');const go=()=>call(API+'/summary').then(setSum).catch(()=>{});go();const id=setInterval(go,60000);return()=>clearInterval(id);}},[]);
+  useEffect(()=>{if(fixed){load(fixed,'');return;}if(!stocks){load('NIFTY','');const go=()=>call(API+'/summary').then(setSum).catch(()=>{});go();const id=setInterval(go,60000);return()=>clearInterval(id);}},[]);
   // While the market is open the analysis refreshes every 60 seconds (the server reuses reads younger than 45 seconds).
   useEffect(()=>{if(d?.market!=='LIVE')return;const id=setInterval(()=>{const c=cur.current;if(c)load(c.nm,c.ex,true);},60000);return()=>clearInterval(id);},[d?.market,d?.name,d?.expiry]);
   const pick=nm=>{setName(nm);setExpiry('');load(nm,'');};
@@ -290,11 +291,11 @@ export default function Expiry({tab='index'}){
   return <section className="section xp" aria-label="Expiry tool">
     <div className="ta-paper-head"><h3>Expiry tool · institutional read of {stocks?'F&O stock':'index and crude'} options</h3>
       <span className="small muted">Price action on 1m–daily, SMC, volume divergence, futures OI and the option chain, scored out of 100. Read-only; no order is placed.</span></div>
-    {!stocks&&<Tiles sum={sum} pick={pick} active={d?.name}/>}
+    {!stocks&&!fixed&&<Tiles sum={sum} pick={pick} active={d?.name}/>}
     {stocks&&<StockRadar pick={pick}/>}
     <form className="ta-search-row" onSubmit={ev=>{ev.preventDefault();load(name.trim(),expiry,false,true);}}>
       {stocks?<input value={name} onChange={ev=>setName(ev.target.value.toUpperCase().replace(/[^A-Z0-9&-]/g,''))} placeholder="F&O stock, e.g. RELIANCE" maxLength={20} aria-label="Stock"/>
-        :<select value={name} aria-label="Underlying" onChange={ev=>pick(ev.target.value)}>{PICKS.map(([v,t])=><option key={v} value={v}>{t}</option>)}</select>}
+        :fixed?<b>{fixed}</b>:<select value={name} aria-label="Underlying" onChange={ev=>pick(ev.target.value)}>{PICKS.map(([v,t])=><option key={v} value={v}>{t}</option>)}</select>}
       {d?.expiries?.length>0&&d.name===name&&<select value={expiry} aria-label="Expiry" onChange={ev=>{setExpiry(ev.target.value);load(name,ev.target.value);}}>
         {d.expiries.map(x=><option key={x} value={x}>{new Date(x+'T00:00:00').toLocaleDateString('en-IN',{day:'numeric',month:'short',year:'2-digit'})}{x===d.built.slice(0,10)?' (expiry day)':''}</option>)}</select>}
       <button type="submit" className="refresh-btn" disabled={busy||!name}>Analyse</button>

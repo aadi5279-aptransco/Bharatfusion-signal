@@ -2,7 +2,8 @@ import React,{useEffect,useRef,useState} from 'react';
 import {CandlestickSeries,createChart,createSeriesMarkers} from 'lightweight-charts';
 import {Tested} from './compact.jsx';
 import {drawZones,zoneText,ZONE_NOTE} from './zones.js';
-import {FakeNote} from './analyse_chart.jsx';
+import {ALL_ON,FakeNote,LayerBoxes,LayerNotes,PLAIN} from './analyse_chart.jsx';
+import {drawSMC,trapMarks} from './smc_layer.js';
 
 const ROOT='/api/v1/market-insights/analyse/renko?';
 const zone={timeZone:'Asia/Kolkata'};
@@ -36,8 +37,8 @@ function Signals({d,onBox}) {
   </section>;
 }
 
-export default function Renko({symbol,expiry}) {
-  const ref=useRef(null),view=useRef({}),[state,setState]=useState({}),[box,setBox]=useState('');
+export default function Renko({symbol,expiry,overlays=false}) {
+  const ref=useRef(null),view=useRef({}),[state,setState]=useState({}),[box,setBox]=useState(''),[on,setOn]=useState(overlays?ALL_ON:PLAIN);
   const crude=symbol==='CRUDE OIL',month=crude?expiry||'':'';
   useEffect(()=>setBox(''),[symbol,month]);
   useEffect(()=>{
@@ -48,7 +49,7 @@ export default function Renko({symbol,expiry}) {
       .catch(x=>{if(alive){setState(old=>({data:old.data?.symbol===symbol?old.data:undefined,error:x.message}));timer=setTimeout(load,60000);}});
     load();return()=>{alive=false;clearTimeout(timer);};
   },[symbol,month,box]);
-  const d=state.data,arrows=!!d?.calls;
+  const d=state.data,arrows=!!d?.calls&&on.signals;
   useEffect(()=>{
     if(!ref.current||!d?.bricks?.length) return;
     const css=getComputedStyle(ref.current),real=new Map(d.bricks.map(b=>[b.time,b.minute]));
@@ -58,16 +59,20 @@ export default function Renko({symbol,expiry}) {
     const price={type:'price',precision:d.box%1?2:0,minMove:d.box%1?.05:1};
     const series=chart.addSeries(CandlestickSeries,{upColor:UP,downColor:DOWN,borderVisible:false,wickVisible:false,lastValueVisible:false,priceLineVisible:false,priceFormat:price});
     series.setData(d.bricks.map(({time,open,high,low,close})=>({time,open,high,low,close})));
-    for(const v of d.levels) series.createPriceLine({price:v.price,color:v.side==='resistance'?'#c43d55':'#12805f',lineWidth:v.grade==='Strong'?2:1,lineStyle:v.grade==='Strong'?0:2,axisLabelVisible:true,
+    for(const v of overlays?d.levels.filter(v=>v.grade==='Strong').slice(0,4):d.levels) series.createPriceLine({price:v.price,color:v.side==='resistance'?'#c43d55':'#12805f',lineWidth:v.grade==='Strong'?2:1,lineStyle:v.grade==='Strong'?0:2,axisLabelVisible:true,
       title:(v.side==='resistance'?'Resistance ':'Support ')+v.touches+'×'});
     for(const v of d.previous) series.createPriceLine({price:v.price,color:'#8892a6',lineWidth:1,lineStyle:2,axisLabelVisible:true,title:v.name});
-    drawZones(series,d.zones,{fromStart:false});
+    if(on.zones)drawZones(series,d.zones,{fromStart:false});
+    // A moment of the five-minute candles sits on the last brick made by the end of that candle.
+    const at=t=>d.bricks.findLast(b=>b.minute<=t+240)?.time??null,extra=new Map();
+    for(const m of [...(on.smc?drawSMC(chart,series,d.layers?.smc,at,{few:true}):[]),...(on.traps?trapMarks(d.layers?.traps,at).slice(-3):[])])extra.set(m.time+m.text,m);
+    if(!arrows&&extra.size)createSeriesMarkers(series,[...extra.values()].sort((a,b)=>a.time-b.time));
     if(arrows){
       const marks=new Map();                                    // One arrow on the brick that gave the signal.
       for(const r of d.calls.rows){const b=[...d.bricks].reverse().find(v=>v.minute<=r.time);
         const off=r.fake?.avoid;
         if(b&&!((r.weak.length||off)&&marks.has(b.time))) marks.set(b.time,{time:b.time,position:r.side==='BUY'?'belowBar':'aboveBar',shape:r.side==='BUY'?'arrowUp':'arrowDown',color:off?'#8b93a1':r.side==='BUY'?'#0d7f63':'#c4304a',text:off?'Avoid':r.weak.length?r.side[0]:r.side,size:r.weak.length||off?1:2});}
-      createSeriesMarkers(series,[...marks.values()].sort((a,b)=>a.time-b.time));
+      createSeriesMarkers(series,[...marks.values(),...extra.values()].sort((a,b)=>a.time-b.time));
       const open=d.calls.rows.find(r=>r.state!=='CLOSED'&&!r.weak.length&&!r.fake?.avoid)||d.calls.rows.find(r=>r.state!=='CLOSED');
       if(open) for(const [name,value,color] of [['entry',open.entry,'#4688bb'],['stop',open.stop,'#c43d55'],['target 1',open.t1,'#12805f'],['target 2',open.t2,'#12805f']])
         series.createPriceLine({price:value,color,lineWidth:2,lineStyle:0,axisLabelVisible:true,title:open.side+' '+name});
@@ -76,17 +81,20 @@ export default function Renko({symbol,expiry}) {
     if(saved&&saved.range){const shift=saved.range.to>=saved.count-1.5?count-saved.count:0;chart.timeScale().setVisibleLogicalRange({from:saved.range.from+shift,to:saved.range.to+shift});}
     else chart.timeScale().setVisibleLogicalRange({from:Math.max(0,count-fit),to:count+fit/5});
     return()=>{try{view.current[key]={range:chart.timeScale().getVisibleLogicalRange(),count};}catch(err){}chart.remove();};
-  },[d,arrows]);
+  },[d,arrows,on]);
+  const Words=()=><>{d.zones?.length>0&&<ul className="zone-list" aria-label="Renko buy and sell zones">{d.zones.map(z=><li key={z.side+z.low} className={z.side==='BUY'?'positive-text':'negative-text'}>{zoneText(z)} (5-minute candles)</li>)}</ul>}
+      {d.zones?.length>0&&<Tested line="zones held no more often than any other price (46% against 48%). Use them to place stops, not as a reason to trade."><p>{ZONE_NOTE}</p></Tested>}
+      <Signals d={d} onBox={v=>setBox(Number(v)===d.usual?'':v)}/><h4>Support and resistance</h4><div className="tablewrap"><table aria-label="Renko support and resistance"><thead><tr>{['Level','Price','Distance','Times bricks turned here','Strength'].map(h=><th key={h}>{h}</th>)}</tr></thead>
+      <tbody>{d.levels.map(v=><tr key={v.side+v.price}><td>{v.side==='resistance'?'Resistance':'Support'}</td><td><b>{number(v.price)}</b></td><td>{(v.distance_pct>0?'+':'')+v.distance_pct+'%'}</td><td>{v.touches} ({v.tops} from above, {v.bottoms} from below)</td><td>{v.grade}</td></tr>)}</tbody></table></div>
+      <p className="small muted">Built from finished one-minute candles of the last {d.sessions} trading days. Each brick is {number(d.box)} points, and turning round needs two bricks. The size is chosen so that a usual day has about 30 bricks. A level is a price where the bricks turned more than once, or the nearest single turn where there is no such price. Any level can break.</p></>;
   return <div className="renko">
     <div className="oi-tools"><label>Box size<select value={box||String(d?.usual??'')} disabled={!d} onChange={e=>setBox(Number(e.target.value)===d.usual?'':e.target.value)}>
       {(d?.choices||[]).map(v=><option key={v} value={String(v)}>{number(v)+' points'+(v===d.usual?' (chosen for '+d.symbol+')':'')+(d.fixed?.includes(v)?' (fixed size)':'')}</option>)}</select></label>
       {d&&<p role="status">{d.symbol} {number(d.last)} · bricks going <b className={d.trend==='Up'?'positive-text':'negative-text'}>{d.trend.toLowerCase()}</b>, {d.run} in a row · turns at {number(d.reverses_at)} · {d.live?'up to ':'market closed, last candle '}{new Date(d.asof).toLocaleString('en-IN',{...zone,dateStyle:'medium',timeStyle:'short'})}</p>}</div>
+    <LayerBoxes on={on} set={setOn}/>
     {state.error&&<p role="alert" className="notice warning">{state.error}</p>}{!d&&state.loading&&<p className="muted">Loading one-minute candles…</p>}
     <div ref={ref} className="renko-canvas" style={{display:d?undefined:'none'}} role="img" aria-label={'One-minute Renko chart of '+symbol}/>
-    {d&&<>{d.zones?.length>0&&<ul className="zone-list" aria-label="Renko buy and sell zones">{d.zones.map(z=><li key={z.side+z.low} className={z.side==='BUY'?'positive-text':'negative-text'}>{zoneText(z)} (5-minute candles)</li>)}</ul>}
-      {d.zones?.length>0&&<Tested line="zones held no more often than any other price (46% against 48%). Use them to place stops, not as a reason to trade."><p>{ZONE_NOTE}</p></Tested>}
-      <Signals d={d} onBox={v=>setBox(Number(v)===d.usual?'':v)}/><h4>Support and resistance</h4><div className="tablewrap"><table aria-label="Renko support and resistance"><thead><tr>{['Level','Price','Distance','Times bricks turned here','Strength'].map(h=><th key={h}>{h}</th>)}</tr></thead>
-      <tbody>{d.levels.map(v=><tr key={v.side+v.price}><td>{v.side==='resistance'?'Resistance':'Support'}</td><td><b>{number(v.price)}</b></td><td>{(v.distance_pct>0?'+':'')+v.distance_pct+'%'}</td><td>{v.touches} ({v.tops} from above, {v.bottoms} from below)</td><td>{v.grade}</td></tr>)}</tbody></table></div>
-      <p className="small muted">Built from finished one-minute candles of the last {d.sessions} trading days. Each brick is {number(d.box)} points, and turning round needs two bricks. The size is chosen so that a usual day has about 30 bricks. A level is a price where the bricks turned more than once, or the nearest single turn where there is no such price. Any level can break.</p></>}
+    {d&&<LayerNotes d={d} on={on}/>}
+    {d&&(overlays?<details><summary>Signals, zones and how they did on past data</summary>{Words()}</details>:Words())}
   </div>;
 }

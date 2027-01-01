@@ -344,7 +344,7 @@ def premium_levels(leg, strike, opt, fwd, spot, years, entry_u, stop_u, tgts, lo
                 risk_per_lot=round(risk_lot, 0), reward_per_lot=[round((t-e)*lot-cost, 0) for t in ts],
                 rr=[round((t-e)/risk, 2) for t in ts], rr_net=[round(((t-e)*lot-cost)/risk_lot, 2) for t in ts],
               cost_per_lot=cost, lot=lot, model=model)
-    return lv if chart_stop else ST.small(lv, leg.get('delta'))
+    return lv if chart_stop else ST.two(ST.small(lv, leg.get('delta')))
 
 
 def decide(name, kind, P, fut, ch, radar, trap, div_rows, data, ctx):

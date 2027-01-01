@@ -1,0 +1,186 @@
+"""The plan of Index Options: every tool on one side, in a movement time (agree.py, timing.py), and the strike reading of Crude Oil. Made-up data only."""
+import tempfile
+import unittest
+from datetime import datetime, timedelta
+from types import SimpleNamespace
+from unittest import mock
+
+import numpy as np
+import pandas as pd
+
+from insights.config import IST
+from insights.expiry import agree as AG, stops as ST, timing as TM
+from insights.expiry.engine import ExpiryEngine
+from insights.technical import strike_oi as SO
+
+AT = datetime(2026, 12, 17, 10, 2, tzinfo=IST)
+
+
+def analysis(**over):
+    levels = ST.two(ST.small(dict(entry=120., stop=95., targets=[150., 175., 200.], lot=65, cost_per_lot=70., risk_per_lot=1., underlying_entry=25540., underlying_stop=25500.,
+                                  underlying_targets=[dict(price=25600.), dict(price=25650.), dict(price=25700.)], no_chase=129.)))
+    checks = [dict(name=n, state=s, text='') for n, s in (('Market direction', 'YES'), ('Option chain', 'YES'), ('FII and PRO', 'WAIT'), ('Price action', 'YES'))]
+    r = dict(ok=True, name='NIFTY', market='LIVE', built=AT.isoformat(timespec='seconds'), expiry='2026-12-22', expiries=['2026-12-22', '2026-12-29'], spot=25540., lot=65,
+             card=dict(side='CE', trigger='FVG retest', gates=[], levels=levels, option=dict(strike=25550., symbol='NIFTY 22 DEC 25550 CE', security_id='5001', lot=65)),
+             buildup=dict(available=True, side='BULLISH', buildup='PUT BUILDUP HEAVY'), entry_check=dict(available=True, sides=dict(CE=dict(checks=checks), PE=dict(checks=[]))))
+    for k, v in over.items():
+        r[k] = dict(r[k], **v) if isinstance(v, dict) else v
+    return r
+
+
+class Together(unittest.TestCase):
+    def test_confirmed_only_when_all_four_agree_in_a_movement_time(self):
+        v = AG.view(analysis(), ['CE']*3, AT)
+        self.assertEqual((v['status'], v['agree'], v['confirmed']), ('CONFIRMED', 4, True))
+        lv = v['levels']
+        self.assertTrue(lv['sl2'] < lv['sl1'] < lv['entry'] < lv['targets'][0] < lv['targets'][1] < lv['targets'][2])
+        later = AG.view(analysis(), ['CE']*3, AT.replace(hour=12))
+        self.assertEqual((later['status'], later['agree'], later['confirmed']), ('WAIT FOR THE TIME', 4, False))
+
+    def test_one_tool_against_is_enough_for_no_entry(self):
+        for r, sides in ((analysis(), ['CE', 'CE', 'PE']), (analysis(), ['PE', 'CE', 'CE']), (analysis(), None), (analysis(buildup=dict(side='BEARISH')), ['CE']*3),
+                         (analysis(card=dict(gates=['The market is choppy'])), ['CE']*3), (analysis(card=dict(trigger=None, levels=None)), ['CE']*3),
+                         (analysis(entry_check=dict(sides=dict(CE=dict(checks=[dict(name='Volatility', state='NO', text='')]*4)))), ['CE']*3)):
+            v = AG.view(r, sides, AT)
+            self.assertFalse(v['confirmed'], v)
+            self.assertEqual(v['status'], 'DO NOT ENTER')
+
+    def test_closed_market_and_expiry_day_never_confirm(self):
+        self.assertEqual(AG.view(analysis(market='CLOSED'), ['CE']*3, AT)['status'], 'MARKET CLOSED')
+        v = AG.view(analysis(expiries=['2026-12-17', '2026-12-22']), ['CE']*3, AT)
+        self.assertEqual((v['status'], v['confirmed']), ('EXPIRY DAY', False))
+
+    def test_levels_are_shown_even_without_a_trigger(self):
+        r = analysis(card=dict(trigger=None, levels=None))
+        r['entry_check']['sides']['CE']['levels'] = ST.small(dict(entry=100., stop=70., targets=[120., 140., 160.], lot=65, cost_per_lot=60., risk_per_lot=1., strike=25550.))
+        v = AG.view(r, ['CE']*3, AT)
+        self.assertEqual((v['status'], v['levels']['sl1'], v['levels']['sl2']), ('DO NOT ENTER', 85., 75.))
+
+    def test_two_stops(self):
+        for entry, chart in ((100., 60.), (100., 80.), (100., 84.98), (100., 92.), (3., 2.9), (.2, .1)):
+            lv = ST.two(ST.small(dict(entry=entry, stop=chart, targets=[entry*1.2, entry*1.4, entry*1.6], lot=10, cost_per_lot=5., risk_per_lot=1.)))
+            self.assertTrue(0 < lv['sl2'] < lv['sl1'] < entry, lv)
+            self.assertEqual(lv['sl1'], lv['stop'])
+            self.assertGreaterEqual(lv['sl2'], min(entry*.75, lv['sl1'])-.1)
+
+
+class Times(unittest.TestCase):
+    def test_signal_times(self):
+        at = lambda h, m: datetime(2026, 12, 17, h, m, tzinfo=IST)
+        self.assertEqual([TM.signal_time('NIFTY', at(*t)) for t in ((9, 20), (9, 45), (10, 44), (10, 45), (12, 0), (14, 50))], [False, True, True, False, False, False])
+        self.assertEqual([TM.signal_time('CRUDEOIL', at(*t)) for t in ((9, 20), (14, 10), (15, 10), (19, 0), (22, 29), (23, 0))], [False, True, False, True, True, False])
+        self.assertEqual([TM.moving('NIFTY', at(*t)) for t in ((9, 20), (10, 44), (12, 0), (14, 50))], [True, True, False, True])
+        self.assertEqual(TM.state('NIFTY', at(9, 20))['word'], 'MOVING')
+        self.assertEqual(TM.state('NIFTY', at(12, 0))['word'], 'QUIET TIME')
+        self.assertEqual(TM.state('CRUDEOIL', at(15, 10))['next'], '18:30')
+
+    def test_an_early_close_ends_the_times(self):
+        s = TM.state('CRUDEOIL', datetime(2027, 1, 1, 15, 10, tzinfo=IST), 17*60)
+        self.assertIsNone(s['next'])
+        self.assertIn('No more calls today', s['text'])
+
+    def test_the_times_are_the_ones_that_move_in_both_periods(self):
+        for name in TM.PROFILE:
+            rows = TM.profile(name)
+            for p, (a, b, _) in zip(rows, TM.PROFILE[name]):
+                if p['moving'] and name != 'CRUDEOIL':
+                    self.assertGreater((a+b)/2, 1., (name, p))
+            moving, quiet = [p['size'] for p in rows if p['moving']], [p['size'] for p in rows if not p['moving']]
+            self.assertGreater(np.mean(moving), 1.2*np.mean(quiet), name)
+
+
+def option(start, step, oi0, oi_step, day='2026-12-17', n=12):
+    idx = pd.date_range(f'{day} 09:15', periods=n, freq='5min', tz=IST)
+    c = start+step*np.arange(n)
+    return pd.DataFrame(dict(open=c-step/2, high=c+abs(step), low=c-abs(step), close=c, volume=1000., oi=oi0+oi_step*np.arange(n)), index=idx)
+
+
+class Held(unittest.TestCase):
+    def test_the_last_three_readings_match_the_back_test(self):
+        from insights.technical import strike_oi_study as ST_
+        ce, pe = option(100., 1.5, 6e5, -5e3), option(110., -1.5, 6e5, 2e4)
+        before = ((98., 6.2e5), (112., 5.5e5))
+        day = ce.index[0].date()
+        got = SO.held_sides(ce, pe, before, day)
+        self.assertEqual(got, ['CE']*3)
+        a, b = ce.assign(strike=25500., spot=25500., iv=12.), pe.assign(strike=25500., spot=25500., iv=12.)
+        study = ST_.day_signals(day, a, b, {25500.: before})
+        self.assertEqual([ST_.decide(p, ST_.VARIANTS[0]) for t, k, p, *_ in study][-2:], got[-3:-1])        # the study reads candle t at t + 5 minutes
+        self.assertEqual(SO.held_sides(ce, pe, ((None, 1.), (1., 1.)), day), [])
+
+    def test_crude_oil_strike(self):
+        now = datetime(2026, 12, 17, 10, 32, tzinfo=IST)
+        fut = dict(id='77', segment='MCX_COMM', instrument='FUTCOM', symbol='CRUDEOIL', kind='commodity', expiry='2027-01-19')
+        asked = []
+
+        def history(item, at, minutes, days, oi=False):
+            asked.append((item['segment'], item['instrument']))
+            return option(7000., 1., 0, 0, n=15) if item is fut else option(200., 2., 6e3, -50, n=15) if item['id'].startswith('1') else option(220., -2., 6e3, 200, n=15)
+        leg = lambda sid, last, prev, oi, poi: dict(security_id=sid, last_price=last, previous_close_price=prev, oi=oi, previous_oi=poi, top_bid_price=last-1, top_ask_price=last+1, implied_volatility=40.)
+        oc = {f'{k}.0': dict(ce=leg(str(1000+k//50), 228., 200., 5e3, 6e3), pe=leg(str(2000+k//50), 190., 220., 9e3, 6e3)) for k in range(6700, 7400, 50)}
+        broker = SimpleNamespace(history=history, expiry_list=lambda i: ['2027-01-15'], option_chain=lambda i, e: dict(last_price=7300., oc=oc))        # the chain quotes another month
+        with tempfile.TemporaryDirectory() as root:
+            so = SO.StrikeOI(SimpleNamespace(root=root, broker=broker), SimpleNamespace(analyse=lambda s: {}), lambda item, at: True, clock=lambda: now)
+            with mock.patch('insights.expiry.engine.mcx_item', return_value=(fut, None)):
+                r = so.analyse('CRUDEOIL')
+        self.assertEqual((r['symbol'], r['atm'], r['side'], r['lot'], r['underlying_segment']), ('CRUDEOIL', 7000., 'CE', 100, 'MCX_COMM'))
+        self.assertIn(('MCX_COMM', 'OPTFUT'), asked)
+        c = r['card']
+        self.assertEqual((c['kind'], c['exchange'], c['segment'], c['square_off']), ('commodity', 'MCX', 'MCX_COMM', '23:40'))
+        lv = c['levels']
+        self.assertTrue(lv['sl2'] < lv['sl1'] < lv['entry'] < lv['targets'][0] < lv['targets'][1] < lv['targets'][2])
+        self.assertIn('Not', c['tested'].replace('not', 'Not'))
+        self.assertEqual(r['held'], ['CE']*3)
+
+
+class Calls(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.told, self.now = [], AT
+        service = SimpleNamespace(root=self.tmp.name, broker=SimpleNamespace(configured=lambda: True), event_center=SimpleNamespace(publish=lambda *a: self.told.append(a)),
+                                  technical=SimpleNamespace(strike=SimpleNamespace(analyse=lambda n, now=None: dict(held=['CE']*3, strike=25550., side='CE', score=60, verdict='Leans CE'))))
+        self.e = ExpiryEngine(service, clock=lambda: self.now)
+        self.e.resolve = lambda name, now, expiry=None: (dict(id='13', segment='IDX_I', symbol='NIFTY'), 'index', 'NIFTY', 'NSE', None, None)
+        self.e._open_now = lambda name, now: name == 'NIFTY'
+        self.e.nearest['NIFTY'] = analysis()
+
+    def test_one_call_when_all_agree_and_out_at_sl1_with_everything(self):
+        v = self.e.agree('NIFTY', self.now)
+        self.assertTrue(v['confirmed'])
+        self.e.agree('NIFTY', self.now+timedelta(minutes=1))
+        calls = self.e.desk.calls['NIFTY']
+        self.assertEqual(len(calls), 1)
+        c = calls[0]
+        self.assertEqual((c['source'], c['status'], c['sl1'], c['entry']), ('tools', 'OPEN', 102., 120.))
+        self.assertEqual(len([t for t in self.told if t[0].endswith(':given')]), 1)
+        self.e.desk._follow(c, dict(bid=101., last=101.), dict(last=25530.), self.now+timedelta(minutes=5))
+        self.assertEqual((c['status'], c['why'], c['left']), ('CLOSED', 'SL1', 0.))
+        self.assertLess(c['result_pct'], -14)
+
+    def test_the_stop_steps_up_and_nothing_is_sold_before_target_3(self):
+        self.e.agree('NIFTY', self.now)
+        c = self.e.desk.calls['NIFTY'][0]
+        for px, stage in ((151., 1), (176., 2)):
+            self.e.desk._follow(c, dict(bid=px), dict(last=25600.), self.now+timedelta(minutes=5*stage))
+            self.assertEqual((c['stage'], c['left'], c['status']), (stage, 1., 'OPEN'))
+        self.e.desk._follow(c, dict(bid=149.), dict(last=25600.), self.now+timedelta(minutes=20))
+        self.assertEqual((c['status'], c['why']), ('CLOSED', 'TRAIL'))
+        self.assertGreater(c['result_pct'], 20)
+
+    def test_the_strike_is_read_only_when_it_matters(self):
+        self.e.nearest['NIFTY'] = analysis(buildup=dict(side='BEARISH'))
+        self.e.service.technical.strike.analyse = mock.Mock(side_effect=AssertionError('not asked'))
+        v = self.e.agree('NIFTY', self.now)
+        self.assertEqual(v['status'], 'DO NOT ENTER')
+        self.assertNotIn('NIFTY', self.e.desk.calls)
+
+    def test_the_screen_carries_the_plan_and_the_times(self):
+        self.e.agree('NIFTY', self.now)
+        row = next(r for r in self.e.desk.board('NIFTY', self.now)['rows'] if r['name'] == 'NIFTY')
+        self.assertEqual((row['word'], row['call']['source'], row['together']['status'], row['timing']['word']), ('CE', 'tools', 'CONFIRMED', 'SIGNAL TIME'))
+        self.assertEqual(len(row['profile']), 13)
+
+
+if __name__ == '__main__':
+    unittest.main()

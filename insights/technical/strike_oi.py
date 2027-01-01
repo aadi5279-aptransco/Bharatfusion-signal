@@ -1,4 +1,4 @@
-"""Index + strike: change in OI and price action at one strike, live, as in the user's sheet "Change in OI and price
+"""Index or Crude Oil + strike: change in OI and price action at one strike, live, as in the user's sheet "Change in OI and price
 action at ATM" (NIFTY 25500 | 25500CE actual price beside the put OI change | 25500PE actual price beside the call OI
 change).
 
@@ -52,6 +52,11 @@ def _f(x):
     except (TypeError, ValueError):
         return None
     return v if math.isfinite(v) else None
+
+
+CRUDE = ('CRUDE', 'CRUDEOIL', 'CRUDEOILM')
+CRUDE_TESTED = ('Watch-only: not tested on Crude Oil, because Dhan keeps no prices of expired crude options. On NIFTY the strike reading alone lost money in both '
+                'periods; it did better only together with the other tools. Every verdict is saved and its live record is shown below.')
 
 
 def index_item(name):
@@ -120,6 +125,42 @@ def rows_table(ce, pe, idx, day=None):
     return out
 
 
+LIVE = dict(sheet=40, recent=20, charts=20)        # the parts that have a history, as in the back-test
+
+
+def side_of(parts, weights=LIVE, lean=LEAN):
+    """The reading's side from its parts, without the Technical Analysis of the index (strike_oi_study.decide)."""
+    used = {k: v for k, v in parts.items() if k in weights and v is not None}
+    total = sum(weights[k] for k in used)
+    if not total:
+        return None
+    score, s = 100*sum(weights[k]*v for k, v in used.items())/total, np.sign(parts.get('sheet') or 0)
+    return 'CE' if score >= lean and s >= 0 else 'PE' if score <= -lean and s <= 0 else None
+
+
+def held_sides(fce, fpe, before, day, n=3):
+    """The side on each of the last n completed five-minute candles, oldest first. before: ((CE close, CE OI), (PE close, PE OI)) of yesterday."""
+    (cc, coi), (pc, poi) = before
+    if not all((cc, pc)) or coi is None or poi is None or fce is None or fpe is None:
+        return []
+    out = []
+    times = fce.index[fce.index.date == day].intersection(fpe.index[fpe.index.date == day])[-n:]
+    for t in times:
+        c, p = fce[fce.index <= t], fpe[fpe.index <= t]
+        a, b = c[c.index.date == day], p[p.index.date == day]
+        if len(a) < 4 or len(b) < 4:
+            continue
+        parts = dict(sheet=sheet_score(float(b.oi.iloc[-1])-poi, float(a.oi.iloc[-1])-coi, 100*(float(a.close.iloc[-1])/cc-1), 100*(float(b.close.iloc[-1])/pc-1)))
+        w = a[['close', 'oi']].join(b[['close', 'oi']], lsuffix='_ce', rsuffix='_pe', how='inner').iloc[-RECENT_BARS-1:]
+        if len(w) >= 3:
+            parts['recent'] = sheet_score(w.oi_pe.iloc[-1]-w.oi_pe.iloc[0], w.oi_ce.iloc[-1]-w.oi_ce.iloc[0], 100*(w.close_ce.iloc[-1]/w.close_ce.iloc[0]-1), 100*(w.close_pe.iloc[-1]/w.close_pe.iloc[0]-1))
+        sc, sp = chart_strength(c, day)[0], chart_strength(p, day)[0]
+        if sc is not None and sp is not None:
+            parts['charts'] = (sc-sp)/2
+        out.append(side_of(parts))
+    return out
+
+
 def chart_strength(f, day=None):
     """-1..1 for one option's five-minute chart today: above VWAP, 9 EMA above 21 EMA, beyond the 09:15-09:30 range."""
     if f is None or not len(f):
@@ -162,7 +203,7 @@ def premium_levels(f, entry, lot, exchange, spread, chart_stop=False):
     if chart_stop:
         return lv
     from insights.expiry import stops as ST
-    return dict(ST.small(lv), model='smallest stop that still works: at most 15% of the premium; targets from the option\'s own chart')
+    return dict(ST.two(ST.small(lv)), model='smallest stop that still works: at most 15% of the premium; targets from the option\'s own chart')
 
 
 class StrikeOI:
@@ -199,9 +240,10 @@ class StrikeOI:
 
     def analyse(self, index, strike=None, expiry=None, now=None):
         now = (now or self.clock()).astimezone(IST)
-        item = index_item(index)
+        crude = ''.join(c for c in str(index or '').upper() if c.isalnum()) in CRUDE
+        item = self._crude(now, expiry) if crude else index_item(index)
         if item is None:
-            raise ValueError('Enter NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY or SENSEX.')
+            raise ValueError('Choose NIFTY, BANKNIFTY, FINNIFTY, MIDCPNIFTY, SENSEX or CRUDEOIL.')
         name = item['symbol']
         key = (name, _f(strike), expiry)
         with self.lock:
@@ -218,6 +260,9 @@ class StrikeOI:
         rows = OPT.chain_rows(chain)
         spot = _f((chain or {}).get('last_price'))
         strikes = sorted(rows)
+        if crude:                                                    # the chain can quote another month: the strike follows the future behind these options
+            fut = broker.history(item, now, 5, 2)
+            spot = _f(fut.close.iloc[-1]) if fut is not None and len(fut) else spot
         if not strikes or not spot:
             raise ValueError('The option chain could not be read from Dhan just now; try again.')
         atm = OM.nearest_strike(strikes, spot)
@@ -228,8 +273,9 @@ class StrikeOI:
         ce, pe = rows[want].get('CE') or {}, rows[want].get('PE') or {}
         if not ce.get('security_id') or not pe.get('security_id'):
             raise ValueError(f'The {want:g} CE or PE is missing from the chain.')
-        exchange = 'BSE' if name == 'SENSEX' else 'NSE'
-        seg = OPT.SEGMENT[exchange]
+        exchange = 'MCX' if crude else 'BSE' if name == 'SENSEX' else 'NSE'
+        seg = 'MCX_COMM' if crude else OPT.SEGMENT[exchange]
+        kind = 'OPTFUT' if crude else 'OPTIDX'
 
         def leg(x):
             last, prev = _f(x.get('last_price')), _f(x.get('previous_close_price'))
@@ -252,8 +298,8 @@ class StrikeOI:
         # Five-minute candles of the CE, the PE and the index: the sheet table, the last 30 minutes and the charts.
         table, fce, fpe = [], None, None
         try:
-            fce = broker.history(dict(segment=seg, id=c['security_id'], instrument='OPTIDX', kind='option'), now, 5, 4, oi=True)
-            fpe = broker.history(dict(segment=seg, id=p['security_id'], instrument='OPTIDX', kind='option'), now, 5, 4, oi=True)
+            fce = broker.history(dict(segment=seg, id=c['security_id'], instrument=kind, kind='option'), now, 5, 4, oi=True)
+            fpe = broker.history(dict(segment=seg, id=p['security_id'], instrument=kind, kind='option'), now, 5, 4, oi=True)
             try:
                 fidx = broker.history(item, now, 5, 2)
             except Exception:
@@ -305,9 +351,10 @@ class StrikeOI:
             side, verdict = None, 'Wait: too little trading at this strike today to read it; try a strike nearer the ATM'
         # The user's rule of 18 Dec 2026, as in the Expiry tool: on an index's expiry day no option is bought, on any expiry.
         gate = EXPIRY_DAY if expiries[0] == now.date().isoformat() else None
+        held = held_sides(fce, fpe, ((c['prev_close'], c['prev_oi']), (p['prev_close'], p['prev_oi'])), now.date()) if fpe is not None else []
         if side and gate:
             verdict = f'No trade today, expiry day: the reading leans {side}'
-        lot = self._lot(item, ce if side != 'PE' else pe, want, side or 'CE', expiry)
+        lot = OPT.CRUDE_LOT if crude else self._lot(item, ce if side != 'PE' else pe, want, side or 'CE', expiry)
         when = datetime.fromisoformat(expiry).strftime('%d %b').upper()
         card = None
         if side and not gate:
@@ -316,16 +363,16 @@ class StrikeOI:
             spread = x['ask']-x['bid'] if x['ask'] and x['bid'] else None
             lv = premium_levels(f, entry, lot or 1, exchange, spread) if f is not None and entry else None
             if lv and not lot:                                       # Rupees per lot are unknown until the lot size is.
-                lv.update(risk_per_lot=None, reward_per_lot=[None]*3, cost_per_lot=None)
+                lv.update(risk_per_lot=None, risk2_per_lot=None, reward_per_lot=[None]*3, cost_per_lot=None)
             card = dict(style='intraday', side=side, status='Selected', action=f'BUY {side}', contract=f'{name} {when} {want:g} {side}',
                         strike=want, expiry=expiry, premium=x['last'], bid=x['bid'], ask=x['ask'], iv=x['iv'], lot=lot,
-                        levels=lv, security_id=x['security_id'], segment=seg, kind='index', exchange=exchange, underlying=name,
-                        underlying_stop=None, square_off='15:15', tested=TESTED)
+                        levels=lv, security_id=x['security_id'], segment=seg, kind='commodity' if crude else 'index', exchange=exchange, underlying=name,
+                        underlying_stop=None, square_off=self._square_off(crude, now), tested=CRUDE_TESTED if crude else TESTED)
         out = dict(built=now.isoformat(timespec='seconds'), symbol=name, index=name, strike=want, atm=atm, expiry=expiry,
                    expiries=expiries[:6], spot=spot, ce=c, pe=p, day=day, table=table[-80:], parts={k: round(v, 2) for k, v in used.items()},
                    why=why, weights=WEIGHTS, score=score, lean=LEAN, side=side, verdict=verdict, gate=gate, lot=lot, card=card,
-                   options=[card] if card else [], underlying_id=item['id'], underlying_segment='IDX_I', index_ta=ta,
-                   market='LIVE' if self.is_open(item, now) else 'CLOSED', tested=TESTED,
+                   options=[card] if card else [], underlying_id=item['id'], underlying_segment=item['segment'], index_ta=ta, held=held,
+                   market='LIVE' if self.is_open(item, now) else 'CLOSED', tested=CRUDE_TESTED if crude else TESTED,
                    method=('As in the sheet: put OI change beside the CE price, call OI change beside the PE price. Put '
                            'writing with a rising CE points to the CE; call writing with a rising PE points to the PE. '
                            f'Weights: sheet since yesterday {WEIGHTS["sheet"]}, last 30 minutes {WEIGHTS["recent"]}, '
@@ -336,6 +383,25 @@ class StrikeOI:
             self.cache = {k: v for k, v in self.cache.items() if time.monotonic()-v[0] < 600}
             self.cache[key] = (time.monotonic(), out)
         return out
+
+    def _crude(self, now, expiry=None):
+        """The MCX future behind the chosen crude options."""
+        from insights.expiry.engine import mcx_item
+        load = getattr(self.service, 'instruments', None)
+        if callable(load):
+            load()
+        item, why = mcx_item(now, 'CRUDEOIL', expiry)
+        if item is None:
+            raise ValueError(why)
+        return item
+
+    @staticmethod
+    def _square_off(crude, now):
+        if not crude:
+            return '15:15'
+        from insights.technical import data as DA
+        m = DA.mcx_close(now.date())-15
+        return f'{m//60:02d}:{m % 60:02d}'
 
     def _lot(self, item, leg, strike, side, expiry):
         """Lot size from the app's instrument master, or the copy saved on disk while that one is loading; None if neither has it."""
