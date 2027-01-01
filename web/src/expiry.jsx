@@ -2,6 +2,7 @@ import React,{useEffect,useRef,useState} from 'react';
 import {PaperTrades,usePaperBook} from './paper_trades.jsx';
 import {BuildupCard} from './buildup.jsx';
 import {OptionLevels} from './entry_check.jsx';
+import {History,Intel,TopThree} from './expiry_intel.jsx';
 
 // Expiry tool (Index Options and F&O Stocks): one underlying read through price action, SMC, volume, futures OI and the
 // option chain, scored out of 100, with the Big Move Radar and trap warnings. Read-only Dhan data; nothing here places
@@ -9,7 +10,8 @@ import {OptionLevels} from './entry_check.jsx';
 const API='/api/v1/expiry';
 const PICKS=[['NIFTY','NIFTY 50'],['BANKNIFTY','BANK NIFTY'],['FINNIFTY','FINNIFTY'],['MIDCPNIFTY','MIDCAP NIFTY'],['SENSEX','SENSEX'],['CRUDEOIL','CRUDE OIL (MCX)'],['CRUDEOILM','CRUDE OIL MINI (MCX)']];
 const TFS=['1m','3m','5m','15m','30m','1h','daily'];
-const VIEWS=[['card','Signal card'],['smart','Smart money'],['chain','Option chain'],['oi','Institutional OI'],['smc','Structure (SMC)'],['radar','Big Move Radar'],['traps','Traps'],['div','Volume divergence'],['perf','Performance']];
+const VIEWS=[['intel','Signal'],['time','Timeline and replay'],['chain','Option chain'],['oi','Institutional OI'],['smc','Structure (SMC)'],['traps','Traps']];
+const MORE=[['perf','Performance'],['smart','Smart money'],['radar','Big Move Radar'],['div','Volume divergence'],['card','Nine-part checklist']];
 const n2=v=>Number.isFinite(v)?v.toLocaleString('en-IN',{maximumFractionDigits:2}):'—';
 const n0=v=>Number.isFinite(v)?Math.round(v).toLocaleString('en-IN'):'—';
 const money=v=>Number.isFinite(v)?'₹'+n2(v):'—';
@@ -155,6 +157,8 @@ function OI({d}){
   </div>;
 }
 
+const Keys=({rows})=>rows?.length?<><h5>KEY LEVELS</h5><div className="xp-grid xp-mini">{rows.map(x=><KV key={x.name} k={x.name} v={`${n2(x.level)} (${sg(x.distance_pct)}%)`}/>)}</div></>:null;
+
 function SMC({p}){
   if(!p?.available)return <p className="small ta-tested-warn">DATA UNAVAILABLE: {p?.reason}</p>;
   const s5=p.smc5||{},s15=p.smc15||{};
@@ -235,6 +239,8 @@ function Perf(){
   if(!p)return <p className="small muted">Loading…</p>;
   const bt=p.backtest;
   return <>
+    <Six x={p.six}/>
+    <details><summary className="small">The older nine-part checklist: back-test, traps and live record</summary>
     {bt?<><h5>BACK-TEST (NIFTY weekly ATM options, {bt.period})</h5>
       <div className="xp-grid xp-mini"><KV k="Trades" v={bt.trades}/><KV k="Win rate" v={bt.win_rate+'%'}/><KV k="Profit factor" v={bt.profit_factor}/><KV k="Expectancy" v={sg(bt.expectancy)+'% per trade'}/>
         <KV k="Max drawdown (1 lot)" v={rs(bt.max_dd)}/><KV k="Net on 1 lot" v={rs(bt.net_rupees_1lot)} t={tone(bt.net_rupees_1lot)}/>
@@ -245,13 +251,24 @@ function Perf(){
       <p className="small ta-tested-warn">{bt.note}</p></>
       :<p className="small ta-tested-warn">No back-test result saved yet.</p>}
     {p.traps&&<TrapStudy t={p.traps}/>}
-    <h5>LIVE RECORD OF THIS TOOL'S BUY SIGNALS</h5>
+    <h5>LIVE RECORD OF THE NINE-PART CHECKLIST</h5>
     <div className="xp-grid xp-mini"><KV k="Issued" v={p.issued}/><KV k="Closed" v={p.closed}/><KV k="Win rate" v={p.win_rate!=null?p.win_rate+'%':'—'}/><KV k="Profit factor" v={p.profit_factor??'—'}/><KV k="Expectancy" v={p.expectancy!=null?sg(p.expectancy)+'%':'—'}/></div>
     {p.rows?.length>0&&<div className="tablewrap"><table className="ta-table"><thead><tr><th>Day</th><th>Underlying</th><th>Option</th><th>Score</th><th>Entry</th><th>Stop</th><th>Result</th></tr></thead>
       <tbody>{p.rows.map(r=><tr key={r.id}><td>{r.day}</td><td>{r.underlying}</td><td>{r.card.strike} {r.card.side}</td><td>{r.card.score}</td><td>{money(r.card.entry)}</td><td>{money(r.card.stop)}</td>
         <td className={tone(r.outcome?.pct)}>{r.outcome?`${sg(r.outcome.pct)}% (${r.outcome.why})`:'open'}</td></tr>)}</tbody></table></div>}
     <p className="small muted">Live results use five-minute chain snapshots, so a touch between snapshots can be missed; percentages are on the premium and before costs.</p>
+    </details>
   </>;
+}
+
+function Six({x}){
+  if(!x)return null;
+  const s=x.study;
+  return <><h5>THE SIX ENGINES</h5>
+    {s&&<><p className="small">{s.text}</p><div className="tablewrap"><table className="ta-table"><thead><tr><th>On past NIFTY options</th><th>Trades</th><th>Won</th><th>Average a trade</th><th>95% range</th><th>Profit factor</th><th>Biggest fall</th></tr></thead>
+      <tbody>{s.rows.map((r,i)=><tr key={i}><td>{r.name}</td><td>{r.trades}</td><td>{r.won!=null?r.won+'%':'—'}</td><td className={tone(r.avg)}>{r.avg!=null?sg(r.avg)+'%':'—'}</td><td>{r.low!=null?`${sg(r.low)} to ${sg(r.high)}`:'—'}</td><td>{r.pf??'—'}</td><td>{r.drawdown!=null?r.drawdown+'%':'—'}</td></tr>)}</tbody></table></div></>}
+    <p className="small"><b>Live candidates since 2 January 2027:</b> {x.issued} candidate{x.issued===1?'':'s'}, {x.closed} finished{x.closed?<>, {x.win_rate}% won, {sg(x.expectancy)}% on average, profit factor {x.profit_factor??'—'}, biggest fall {x.drawdown}%</>:null}.</p>
+    {x.rows?.length>0&&<div className="tablewrap"><table className="ta-table"><thead><tr><th>Day</th><th>Underlying</th><th>Option</th><th>Score</th><th>Regime</th><th>Entry</th><th>SL1</th><th>Result</th></tr></thead><tbody>{x.rows.map(r=><tr key={r.id}><td>{r.day}</td><td>{r.underlying}</td><td>{r.card.strike} {r.card.side}</td><td>{r.card.score}</td><td>{r.card.regime}</td><td>{money(r.card.entry)}</td><td>{money(r.card.stop)}</td><td className={tone(r.outcome?.pct)}>{r.outcome?`${sg(r.outcome.pct)}% (${r.outcome.why})`:'open'}</td></tr>)}</tbody></table></div>}</>;
 }
 
 function StockRadar({pick}){
@@ -271,9 +288,9 @@ function StockRadar({pick}){
   </div>;
 }
 
-export default function Expiry({tab='index',name:fixed=''}){
+export default function Expiry({tab='index',name:fixed='',start=''}){
   const stocks=tab==='stocks';
-  const [name,setName]=useState(stocks?'':fixed||'NIFTY'),[expiry,setExpiry]=useState(''),[view,setView]=useState('card');
+  const [name,setName]=useState(stocks?start:fixed||'NIFTY'),[expiry,setExpiry]=useState(''),[view,setView]=useState('intel'),[more,setMore]=useState(false);
   const [d,setD]=useState(null),[sum,setSum]=useState(null),[busy,setBusy]=useState(false),[msg,setMsg]=useState('');
   const [book,setBook]=usePaperBook();
   const cur=useRef(null);
@@ -282,17 +299,18 @@ export default function Expiry({tab='index',name:fixed=''}){
     try{const q=new URLSearchParams({name:nm});if(ex)q.set('expiry',ex);if(refresh)q.set('refresh','1');else if(!quiet&&!ex)q.set('kept','1');
       const r=await call(API+'/analyse?'+q);setD(r);cur.current={nm,ex};if(!quiet){setExpiry(r.expiry);if(r.kept>45&&r.market==='LIVE')load(nm,ex,true);}}      // the background reading is there at once; a new one follows
     catch(x){if(!quiet)setMsg(x.message);}finally{if(!quiet)setBusy(false);}};
-  useEffect(()=>{if(fixed){load(fixed,'');return;}if(!stocks){load('NIFTY','');const go=()=>call(API+'/summary').then(setSum).catch(()=>{});go();const id=setInterval(go,60000);return()=>clearInterval(id);}},[]);
+  useEffect(()=>{if(fixed){load(fixed,'');return;}if(stocks&&start){load(start,'');return;}if(!stocks){load('NIFTY','');const go=()=>call(API+'/summary').then(setSum).catch(()=>{});go();const id=setInterval(go,60000);return()=>clearInterval(id);}},[]);
   // While the market is open the analysis refreshes every 60 seconds (the server reuses reads younger than 45 seconds).
   useEffect(()=>{if(d?.market!=='LIVE')return;const id=setInterval(()=>{const c=cur.current;if(c)load(c.nm,c.ex,true);},60000);return()=>clearInterval(id);},[d?.market,d?.name,d?.expiry]);
   const pick=nm=>{setName(nm);setExpiry('');load(nm,'');};
-  const paper=async()=>{setBusy(true);setMsg('');try{setBook(await call('/api/v1/technical/paper/expiry',{name:d.name,expiry:d.expiry}));}catch(x){setMsg(x.message);}finally{setBusy(false);}};
+  const paper=async rule=>{setBusy(true);setMsg('');try{setBook(await call('/api/v1/technical/paper/expiry',{name:d.name,expiry:d.expiry,...(rule==='six'&&{rule})}));}catch(x){setMsg(x.message);}finally{setBusy(false);}};
   const close=async id=>{setBusy(true);try{setBook(await call('/api/v1/technical/paper/'+id+'/close',{}));}catch(x){setMsg(x.message);}finally{setBusy(false);}};
   return <section className="section xp" aria-label="Expiry tool">
     <div className="ta-paper-head"><h3>Expiry tool · institutional read of {stocks?'F&O stock':'index and crude'} options</h3>
-      <span className="small muted">Price action on 1m–daily, SMC, volume divergence, futures OI and the option chain, scored out of 100. Read-only; no order is placed.</span></div>
+      <span className="small muted">Six engines give a CE and a PE score out of 100. Read-only; no order is placed.</span></div>
+    <TopThree stocks={stocks} pick={fixed?null:pick}/>
     {!stocks&&!fixed&&<Tiles sum={sum} pick={pick} active={d?.name}/>}
-    {stocks&&<StockRadar pick={pick}/>}
+    {stocks&&<details className="small"><summary>Build-up in all F&O futures, and the shares read in full</summary><StockRadar pick={pick}/></details>}
     <form className="ta-search-row" onSubmit={ev=>{ev.preventDefault();load(name.trim(),expiry,false,true);}}>
       {stocks?<input value={name} onChange={ev=>setName(ev.target.value.toUpperCase().replace(/[^A-Z0-9&-]/g,''))} placeholder="F&O stock, e.g. RELIANCE" maxLength={20} aria-label="Stock"/>
         :fixed?<b>{fixed}</b>:<select value={name} aria-label="Underlying" onChange={ev=>pick(ev.target.value)}>{PICKS.map(([v,t])=><option key={v} value={v}>{t}</option>)}</select>}
@@ -306,18 +324,20 @@ export default function Expiry({tab='index',name:fixed=''}){
       <div className="xp-status small"><b>{d.name}</b> {n2(d.spot)} · {d.exchange} · {d.expiry} expiry · {d.market==='LIVE'?<span className="up">live</span>:<span className="muted">market closed</span>} · read {time(d.built)}
         {Object.entries(d.data||{}).map(([k,v])=><Chip key={k} t={v?'up':'down'}>{k.replace('_',' ')} {v?'✓':'UNVERIFIED'}</Chip>)}</div>
       {(d.notes||[]).map((x,i)=><p key={i} className="small warn">{x}</p>)}
-      <nav className="xp-views" role="tablist">{VIEWS.map(([k,l])=><button type="button" role="tab" aria-selected={view===k} key={k} className={view===k?'on':''} onClick={()=>setView(k)}>{l}
-        {k==='radar'&&d.radar?.length?<small> {d.radar.length}</small>:null}</button>)}</nav>
-      {view==='card'&&<Card d={d} busy={busy} paper={paper}/>}
+      <nav className="xp-views" role="tablist">{[...VIEWS,...(more||MORE.some(([k])=>k===view)?MORE:[])].map(([k,l])=><button type="button" role="tab" aria-selected={view===k} key={k} className={view===k?'on':''} onClick={()=>setView(k)}>{l}
+        {k==='radar'&&d.radar?.length?<small> {d.radar.length}</small>:null}</button>)}<button type="button" aria-expanded={more} onClick={()=>setMore(!more)}>{more?'Fewer views':'More views'}</button></nav>
+      {view==='intel'&&<Intel x={d.intel} market={d.market} busy={busy} paper={()=>paper('six')} onRisk={()=>load(d.name,expiry,true,true)}/>}
+      {view==='time'&&<History name={d.name}/>}
+      {view==='card'&&<><p className="small muted">The older checklist of nine parts. The plan at the top of Index Options uses its entry trigger; the decision of this tool is under Signal.</p><Card d={d} busy={busy} paper={paper}/></>}
       {view==='smart'&&<><BuildupCard b={d.buildup} name={d.name}/><p className="small ta-tested-warn">{d.buildup?.tested?.label}</p></>}
       {view==='chain'&&<Chain ch={d.chain}/>}
       {view==='oi'&&<OI d={d}/>}
-      {view==='smc'&&<SMC p={d.price}/>}
+      {view==='smc'&&<><Keys rows={d.intel?.key_levels}/><SMC p={d.price}/></>}
       {view==='radar'&&<Radar rows={d.radar}/>}
       {view==='traps'&&<Traps t={d.traps}/>}
       {view==='div'&&<Div rows={d.divergences}/>}
       {view==='perf'&&<Perf/>}
-      <p className="small ta-tested-warn">{d.card?.not_proven} The score is a weighted checklist, not a probability or a trained AI model. {d.disclaimer}</p>
+      <p className="small ta-tested-warn">{view==='card'?d.card?.not_proven:d.intel?.tested||'Watch-only: not proven.'} The score is a weighted checklist, not a probability or a trained AI model. {d.disclaimer}</p>
     </div>}
     <PaperTrades book={book&&{...book,closed:[],recent:null}} onClose={close} busy={busy} bare/>
   </section>;

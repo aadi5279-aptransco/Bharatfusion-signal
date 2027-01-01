@@ -4,6 +4,7 @@
   iv_hist   the ATM IV at the end of each day: IV rank and percentile (shown only with 20 days or more)
   signals   every BUY CE / BUY PE card issued, with its outcome checked against later snapshots
   alerts    which alerts were sent, so each is sent once
+  reads     every reading of the six engines (intel.py): scores, steps, regime and decision, for the timeline and the replay
   calls     the steady calls of the Index Options desk (live.py), as they were given and how they went
   baseline  the previous session's close and OI of each stock future (for the F&O stock radar)
 All in ROOT/expiry/expiry.sqlite; market data only, no credentials.
@@ -33,6 +34,7 @@ class Store:
             CREATE TABLE IF NOT EXISTS signals(id TEXT PRIMARY KEY, u TEXT, day TEXT, ts INTEGER, card TEXT, outcome TEXT);
             CREATE TABLE IF NOT EXISTS alerts(k TEXT PRIMARY KEY, ts INTEGER);
             CREATE TABLE IF NOT EXISTS calls(id TEXT PRIMARY KEY, u TEXT, day TEXT, bar TEXT, body TEXT);
+            CREATE TABLE IF NOT EXISTS reads(u TEXT, expiry TEXT, ts INTEGER, day TEXT, spot REAL, body TEXT, PRIMARY KEY(u, expiry, ts));
             CREATE TABLE IF NOT EXISTS baseline(day TEXT, sid TEXT, close REAL, oi REAL, PRIMARY KEY(day, sid));
             ''')
 
@@ -68,25 +70,51 @@ class Store:
         d['rows'] = json.loads(d['rows'] or '[]')
         return d
 
+    def last_expiry(self, u, today):
+        """The newest expiry before `today` that was read for this underlying, or None. Read from the kept snapshots, never from a weekday."""
+        r = self._all('SELECT MAX(expiry) FROM snaps WHERE u=? AND expiry<?', (u, today))
+        return r[0][0] if r else None
+
     def previous(self, u, expiry, ts, min_age=240):
         r = self._all('SELECT * FROM snaps WHERE u=? AND expiry=? AND ts<=? ORDER BY ts DESC LIMIT 1', (u, expiry, int(ts)-min_age))
         return self._snap(r[0] if r else None)
 
-    def hour_ago(self, u, expiry, day, ts, age=3600, least=1200):
-        """Today's snapshot about an hour old, or today's first one when that is at least `least` seconds old."""
-        r = self._all('SELECT * FROM snaps WHERE u=? AND expiry=? AND day=? AND ts<=? ORDER BY ts DESC LIMIT 1', (u, expiry, day, int(ts)-age))
+    def hour_ago(self, u, expiry, day, ts, age=3600, least=1200, since=0):
+        """Today's snapshot about an hour old, or today's first one when that is at least `least` seconds old. since: the open of the market."""
+        r = self._all('SELECT * FROM snaps WHERE u=? AND expiry=? AND day=? AND ts BETWEEN ? AND ? ORDER BY ts DESC LIMIT 1', (u, expiry, day, int(since), int(ts)-age))
         if not r:
-            r = self._all('SELECT * FROM snaps WHERE u=? AND expiry=? AND day=? AND ts<=? ORDER BY ts LIMIT 1', (u, expiry, day, int(ts)-least))
+            r = self._all('SELECT * FROM snaps WHERE u=? AND expiry=? AND day=? AND ts BETWEEN ? AND ? ORDER BY ts LIMIT 1', (u, expiry, day, int(since), int(ts)-least))
         return self._snap(r[0] if r else None)
 
-    def first(self, u, expiry, day):
-        r = self._all('SELECT * FROM snaps WHERE u=? AND expiry=? AND day=? ORDER BY ts LIMIT 1', (u, expiry, day))
+    def first(self, u, expiry, day, since=0, until=1e11):
+        """The day's first snapshot; since: the open of the market. One of 07:37 holds yesterday's closing prices (seen on 1 January 2027)."""
+        r = self._all('SELECT * FROM snaps WHERE u=? AND expiry=? AND day=? AND ts BETWEEN ? AND ? ORDER BY ts LIMIT 1', (u, expiry, day, int(since), int(until)))
         return self._snap(r[0] if r else None)
 
     def path_of(self, u, expiry, since):
         """(ts, spot, rows) of the snapshots since `since`, oldest first (for checking signal outcomes)."""
         return [(t, s, json.loads(rw or '[]')) for t, s, rw in
                 self._all('SELECT ts, spot, rows FROM snaps WHERE u=? AND expiry=? AND ts>=? ORDER BY ts', (u, expiry, int(since)))]
+
+    def day_of(self, u, expiry, day, since=0, until=1e11):
+        """All snapshots of one day between the open and the close, oldest first."""
+        return [self._snap(r) for r in self._all('SELECT * FROM snaps WHERE u=? AND expiry=? AND day=? AND ts BETWEEN ? AND ? ORDER BY ts', (u, expiry, day, int(since), int(until)))]
+
+    # Readings of the six engines
+    def save_read(self, u, expiry, ts, day, spot, body):
+        last = self._all('SELECT MAX(ts) FROM reads WHERE u=? AND expiry=?', (u, expiry))[0][0]
+        if last is not None and ts-last < MIN_GAP:
+            return False
+        self._run('INSERT OR REPLACE INTO reads VALUES(?,?,?,?,?,?)', (u, expiry, int(ts), day, spot, json.dumps(body)))
+        self._run('DELETE FROM reads WHERE ts<?', (int(ts)-KEEP_DAYS*86400,))
+        return True
+
+    def reads(self, u, expiry, day):
+        return [dict(json.loads(b), ts=t, spot=s) for t, s, b in self._all('SELECT ts, spot, body FROM reads WHERE u=? AND expiry=? AND day=? ORDER BY ts', (u, expiry, day))]
+
+    def read_days(self, u):
+        """[(day, expiry, readings)] that can be replayed, the newest first."""
+        return [(d, e, n) for d, e, n in self._all('SELECT day, expiry, COUNT(*) FROM reads WHERE u=? GROUP BY day, expiry ORDER BY day DESC, COUNT(*) DESC', (u,))]
 
     # ATM IV history
     def record_iv(self, u, day, iv):

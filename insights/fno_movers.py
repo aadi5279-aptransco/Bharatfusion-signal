@@ -197,7 +197,7 @@ class Movers:
                 ch = r.get('chain') or {}
                 w = ch.get('walls') or {}
                 x['option'] = dict(built=r['built'], expiry=r['expiry'], lot=r.get('lot'), check=r.get('entry_check'), pcr=(ch.get('pcr') or {}).get('oi'), resistance=(w.get('resistance') or {}).get('strike'),
-                                   support=(w.get('support') or {}).get('strike'), unusual=(ch.get('unusual') or [])[:3], divergences=[d for d in r.get('divergences') or [] if d.get('bias')][:4])
+                                   support=(w.get('support') or {}).get('strike'), six=eng.short(r), unusual=(ch.get('unusual') or [])[:3], divergences=[d for d in r.get('divergences') or [] if d.get('bias')][:4])
             else:
                 x['option'] = None
                 x['option_note'] = 'Its option chain is read in the next round (every 15 minutes).' if i < DEEP else f'Option prices are read for the best {DEEP} only.'

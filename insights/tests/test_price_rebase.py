@@ -176,6 +176,14 @@ class NoDataMonthTests(ClockCase):
         self.closes('2026-11-26 10:31')
         self.assertEqual(self.months(), ['2026-11'])
 
+    def test_the_first_session_of_a_month_before_dhan_has_published_it(self):
+        """1 January 2027, 21:00: no daily chart could be read because January was still empty."""
+        self.provider.silent = ('2026-12',)
+        evening = self.closes('2026-12-01 20:00')
+        self.assertEqual(evening.index[-1].strftime('%Y-%m-%d'), '2026-11-30')
+        with self.assertRaises(DataError):
+            self.closes('2026-12-02 20:00')           # a day later the first session is missing
+
     def test_a_hole_between_months_is_still_an_error(self):
         self.provider.silent = ('2026-09',)
         with self.assertRaises(DataError):

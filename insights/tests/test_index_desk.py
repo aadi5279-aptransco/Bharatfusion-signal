@@ -283,7 +283,9 @@ class DeskTest(unittest.TestCase):
 
     def test_a_hanging_candle_request_does_not_hold_the_prices_of_an_open_call(self):
         """1 January 2027, 12:55: one slow answer stopped all prices for two minutes. The stop must be seen all the same."""
-        c, hang, asked = self.open_call(), threading.Event(), threading.Event()
+        c, hang, asked, before = self.open_call(), threading.Event(), threading.Event(), set(threading.enumerate())
+        # Last of the clean-ups before the folder goes: both threads have ended, so nobody holds the small database in it.
+        self.addCleanup(lambda: [t.join(15) for t in set(threading.enumerate())-before if t.name in ('IndexPrices', 'IndexDesk')])
         self.addCleanup(hang.set)
         self.b.now = self.close+timedelta(minutes=7)
 

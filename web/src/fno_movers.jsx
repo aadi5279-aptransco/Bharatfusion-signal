@@ -1,6 +1,7 @@
 import React,{useEffect,useState} from 'react';
 import {Side} from './entry_check.jsx';
 import {Few,Tested} from './compact.jsx';
+import {InTool} from './expiry_intel.jsx';
 
 // The F&O shares most likely to make a big move today (server: insights/fno_movers.py), at the top of F&O Stocks.
 const ok=Number.isFinite;
@@ -28,6 +29,7 @@ function Card({x,i}){
     <p className="small">{x.why.length?x.why.join(' · '):'The five readings do not agree on a side.'}{x.against.length?<span className="muted"> · Against: {x.against.join(', ')}</span>:null}</p>
     {x.limit&&<p className="small notice warning"><b>Do not enter now.</b> {x.limit}</p>}
     {s?.warnings?.length>0&&<p className="small notice warning">{s.warnings[0]}</p>}
+    <InTool x={o?.six} symbol={x.symbol}/>
     {c&&<button type="button" className="strong-more" aria-expanded={show} onClick={()=>setShow(!show)}>{show?'Hide':'Show'} all checks, traps and option activity</button>}
     {show&&c&&<div className="strong-detail"><div className="ec-sides"><Side opt="CE" x={c.sides.CE} lot={o.lot} need={6}/><Side opt="PE" x={c.sides.PE} lot={o.lot} need={6}/></div>
       <p className="small">Option chain of {o.expiry}, read {time(o.built)} · put-call ratio {n2(o.pcr)} · support {n0(o.support)} · resistance {n0(o.resistance)}</p>

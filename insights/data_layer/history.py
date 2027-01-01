@@ -240,7 +240,9 @@ class HistoryStore:
             # Fine before a listing, or where no session has finished yet. Anything else is missing data.
             first=min(all_rows) if all_rows else None
             if first is None:raise DataError('Dhan has no candles for this period',code='DH-907')
-            if any(a.timestamp()>first and session_expected(a,b,period,limit) for a,b in blank):
+            # Dhan publishes a day's candle late in the evening: on the first session of a month that month is still empty after the close, which is no hole.
+            known=min(limit,now.normalize().timestamp()-1) if period==1440 else limit
+            if any(a.timestamp()>first and session_expected(a,b,period,known) for a,b in blank):
                 raise DataError('Dhan returned no candles for a month with completed sessions',code='DH-907')
             for key,saved in unsaved:self._save(key,saved,now)
             self.transport.last_error=''

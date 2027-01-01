@@ -579,7 +579,7 @@ line.ta-grid{stroke:var(--line);stroke-width:1;opacity:.6}
 .xp .xp-bar i.up{background:var(--xp-up)}.xp .xp-bar i.warn{background:var(--xp-warn)}
 .xp .xp-gates{border:1px solid #6b3340;background:rgba(255,125,143,.07);border-radius:8px;padding:6px 10px;margin-bottom:10px}.xp .xp-gates p{margin:3px 0}
 .xp .xp-traps{border:1px solid var(--border,#2a3346);border-radius:8px;padding:6px 10px;margin-bottom:10px}.xp .xp-traps h5{margin:2px 0 4px}
-.xp .xp-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:6px 22px}
+.xp .xp-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,320px),1fr));gap:6px 22px}
 .xp .xp-grid.xp-mini{grid-template-columns:repeat(auto-fit,minmax(230px,1fr));margin-bottom:10px}
 .xp .xp-wide{grid-column:1/-1}
 .xp .xp-kv{display:grid;grid-template-columns:minmax(120px,38%) 1fr;gap:10px;padding:4px 0;border-bottom:1px dashed var(--xp-line);font-size:12.5px}
@@ -602,6 +602,13 @@ line.ta-grid{stroke:var(--line);stroke-width:1;opacity:.6}
 .xp .xp-stock:hover{border-color:var(--accent)}.xp .xp-stock small{color:var(--muted)}
 .xp .xp-click{cursor:pointer}.xp .xp-click:hover td{background:var(--panel2)}
 .xp details summary{cursor:pointer;color:var(--accent);margin-top:10px}
+.xp .xi header{grid-template-columns:1fr auto}.xp .xi h4{font-size:22px}.xp .xi h4 small{font-size:14px;font-weight:500}.xp .xi-why{font-size:14px;line-height:1.5;margin:4px 0 8px}
+.xp .xi-scores{display:flex;flex-wrap:wrap;gap:8px 16px}.xp .xi-score{display:grid;grid-template-columns:auto auto;gap:3px 8px;align-items:baseline;min-width:110px;font-size:12px;color:var(--xp-muted)}.xp .xi-score b{font-size:19px;text-align:right;font-variant-numeric:tabular-nums}.xp .xi-score .xp-bar{grid-column:1/-1;display:block}.xp .xi-score.on b{font-size:24px}
+.xp .xi-steps{list-style:none;margin:0 0 12px;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr));gap:8px}.xp .xi-steps li{display:grid;grid-template-columns:20px 1fr;gap:6px;border:1px solid var(--xp-line);border-radius:8px;padding:8px 10px;font-size:13px}.xp .xi-steps li>b{font-size:16px;line-height:1.2}
+.xp .xi-engines td{vertical-align:top}.xp .xi .dk-tools{margin:10px 0}.xp .xi-risk{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin:10px 0}.xp .xi-risk label{display:grid;gap:4px}.xp .xi-risk label span{display:flex;gap:6px;align-items:center}.xp .xi-risk p{flex-basis:100%;margin:0}
+.xp .xi-time{list-style:none;margin:0;padding:0}.xp .xi-time li{display:grid;grid-template-columns:48px 110px 1fr;gap:10px;padding:6px 0;border-bottom:1px dashed var(--xp-line);font-size:13px}.xp .xi-time time{font-variant-numeric:tabular-nums;color:var(--xp-muted)}
+.xp .xi-top{margin:10px 0}.xp .xi-three{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:8px}.xp .xi-three .xp-stock:disabled{cursor:default;opacity:1}.xp .xi-three .xp-stock.on{border-color:var(--accent)}.xi-line{margin:6px 0}
+@media (max-width:760px){.xp .xi header{grid-template-columns:1fr}.xp .xi-time li{grid-template-columns:44px 1fr}.xp .xi-time li span{grid-column:1/-1}}
 @media (max-width:760px){.xp .xp-card header{grid-template-columns:1fr}.xp .xp-sig{align-items:flex-start}.xp .xp-kv{grid-template-columns:1fr}}
 
 /* INSTITUTIONAL RESEARCH (Phase 10, 19 Dec 2026): ten tabs for one company, PDF of all of them. */

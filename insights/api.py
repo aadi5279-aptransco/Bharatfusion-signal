@@ -2,7 +2,7 @@
 from __future__ import annotations
 from pathlib import Path
 from datetime import datetime
-import csv,io,json
+import csv,io,json,re
 from insights.config import IST,API_BIND
 from insights.service import InsightsService,DISCLAIMER
 
@@ -362,7 +362,7 @@ def create_app(service=None):
         # Only the CSV import needs a larger body than existing endpoints.
         if request.path not in ('/api/v1/market-insights/qglp/import','/api/v1/market-insights/fii-holdings/import','/api/v1/market-insights/scanner/metadata') and (request.content_length or 0)>16384:
             return jsonify(error='Request too large'),413
-        if request.method=='POST' and request.path.startswith(('/api/v1/market-insights/index-options/','/api/v1/market-insights/notifications/', '/api/v1/market-insights/events/','/api/v1/market-insights/qglp/','/api/v1/market-insights/fii-holdings/','/api/v1/market-insights/scanner/','/api/v1/market-insights/positional/','/api/v1/technical/paper')):
+        if request.method=='POST' and request.path.startswith(('/api/v1/market-insights/index-options/','/api/v1/market-insights/notifications/', '/api/v1/market-insights/events/','/api/v1/market-insights/qglp/','/api/v1/market-insights/fii-holdings/','/api/v1/market-insights/scanner/','/api/v1/market-insights/positional/','/api/v1/technical/paper','/api/v1/expiry/')):
             if request.remote_addr not in ('127.0.0.1','::1'):
                 return jsonify(error='Local requests only'),403
             origin=request.headers.get('Origin')
@@ -836,6 +836,30 @@ def create_app(service=None):
     def expiry_stocks():
         return jsonify(service.expiry.stocks)
 
+    @app.get('/api/v1/expiry/candidates')
+    def expiry_candidates():
+        # The best three readings of the six engines (insights/expiry/intel.py): indices and Crude Oil, or F&O shares. NO TRADE is an answer; nothing is ordered.
+        return jsonify(service.expiry.candidates(stocks=request.args.get('kind')=='stocks'))
+
+    @app.get('/api/v1/expiry/history')
+    def expiry_history():
+        # The timeline of today and the replay of a kept day, from the app's own snapshots.
+        name,day=request.args.get('name') or 'NIFTY',request.args.get('day') or None
+        if len(name)>30 or day and not re.fullmatch(r'\d{4}-\d{2}-\d{2}',day):return jsonify(error='Choose an underlying and a day'),400
+        return jsonify(service.expiry.history(name,day))
+
+    @app.get('/api/v1/expiry/risk')
+    def expiry_risk():
+        return jsonify(service.expiry.risk.state())
+
+    @app.post('/api/v1/expiry/risk')
+    def expiry_risk_save():
+        # The user's own limits, kept on this PC only. They can only stop a signal, never make one.
+        try:service.expiry.risk.save(request.get_json(silent=True) or {})
+        except ValueError as exc:return jsonify(error=str(exc)),400
+        except OSError:return jsonify(error='The limits could not be saved'),503
+        return jsonify(service.expiry.risk.state())
+
     @app.get('/api/v1/expiry/performance')
     def expiry_performance():
         return jsonify(service.expiry.performance())
@@ -843,7 +867,7 @@ def create_app(service=None):
     @app.post('/api/v1/technical/paper/expiry')
     def technical_paper_expiry():
         body=request.get_json(silent=True) or {}
-        try:return jsonify(service.technical.expiry_paper(body.get('name'),body.get('expiry')))
+        try:return jsonify(service.technical.expiry_paper(body.get('name'),body.get('expiry'),six=body.get('rule')=='six'))
         except ValueError as exc:return jsonify(error=str(exc)),400
         except Exception:return jsonify(error='The paper trade could not be opened just now'),503
 

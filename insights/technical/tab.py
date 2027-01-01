@@ -68,10 +68,16 @@ class TechnicalTab:
             raise ValueError('The stop could not be worked out from the option chart just now; try again in a minute.')
         return self.paper.open(r, 'intraday', now)
 
-    def expiry_paper(self, name, expiry=None, now=None):
-        """Paper-trade one lot of the expiry tool's BUY CE / BUY PE card, after a fresh read (insights/expiry)."""
+    def expiry_paper(self, name, expiry=None, now=None, six=False):
+        """Paper-trade one lot of the expiry tool's BUY CE / BUY PE card, after a fresh read (insights/expiry). six: the candidate of the six engines."""
         r = self.service.expiry.analyse(name, expiry or None, now, refresh=True)
         c = r.get('card') or {}
+        if six:
+            x = r.get('intel') or {}
+            if x.get('candidate') not in ('CE', 'PE'):
+                raise ValueError('The Expiry tool says NO TRADE now: '+((x.get('gates') or [x.get('reason') or 'no candidate'])[0]))
+            o, lv = x['contract'], x['levels']
+            c = dict(signal='BUY '+x['candidate'], option=dict(type=x['candidate'], symbol=o.get('symbol'), strike=o['strike'], security_id=o.get('sid'), lot=o.get('lot')), levels=lv)
         if not str(c.get('signal', '')).startswith('BUY'):
             raise ValueError('The expiry tool says NO TRADE now, so there is nothing to paper trade.')
         o, lv = c.get('option') or {}, c.get('levels') or {}

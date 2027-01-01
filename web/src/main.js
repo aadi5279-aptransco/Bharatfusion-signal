@@ -1092,7 +1092,7 @@ function App(){
   'Multibagger':()=>e(React.Fragment,null,e(StrongStocks,{tab:'multibagger'}),
     e(Tools,{tools:[['Quality and growth (QGLP)',()=>e(QGLPPanel)],['Scorecard',()=>e(ScorecardShortlist,{style:'multibagger',onOpen:openFundamental})],['Score breakdown',()=>scanned(e(MultibaggerResearch,{data})),count(data.candidates)],smart(),evidence()]})),
   'F&O Stocks':()=>e(React.Fragment,null,e(OpenPaper),e(FnoMovers),
-    e(Tools,{tools:[['Paper trade',()=>e(FnoPaper)],['Expiry tool',()=>e(Expiry,{tab:'stocks'})],['25% stretch',()=>e(Stretch0930,{tab:'fno'})],['Institutions 09:30',()=>e(OpeningTop5,{tab:'fno'})],['Pre-open list',()=>e(PreOpenImbalance,{tab:'fno'})],
+    e(Tools,{tools:[['Paper trade',()=>e(FnoPaper)],['Expiry tool',share=>e(Expiry,{tab:'stocks',start:share})],['25% stretch',()=>e(Stretch0930,{tab:'fno'})],['Institutions 09:30',()=>e(OpeningTop5,{tab:'fno'})],['Pre-open list',()=>e(PreOpenImbalance,{tab:'fno'})],
      ['Breakout and retest',()=>e(OptionRetest,{tab:'stocks'})],['Top 8 options',()=>scanned(e(React.Fragment,null,e(PaperOpportunities,{research:data.model_opportunities}),e(Section,{title:'Top 8 qualifying F&O stock options'},
        e('p',{className:'small muted'},'Premiums are worked examples until the quote time and expiry are checked. No trade is placed.'),
        ...(data.signals||[]).map(x=>e('p',{key:x.underlying,className:'small'},`#${x.selection_rank??'—'} ${x.underlying} · Rule quality ${x.selection_score??'—'}/100 · Spread ${x.option_spread_pct??'—'}% · `,(x.selection_reasons||[]).join(' · '))),

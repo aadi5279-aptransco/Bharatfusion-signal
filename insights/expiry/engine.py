@@ -22,7 +22,7 @@ import pandas as pd
 
 from insights.config import IST
 from insights.data_layer.transport import first
-from insights.expiry import agree as AG, buildup as BU
+from insights.expiry import agree as AG, buildup as BU, history as HI, intel as IN
 from insights.expiry import entry_check as EC, stops as ST
 from insights.expiry import traps as TR
 from insights.expiry import chain as CH, diverge as DIV, futures as FU, price as PR, radar as RD, setup as SU
@@ -92,6 +92,11 @@ class ExpiryEngine:
         self._thread = None
         self._done = set()
         self._seeded = False
+        from insights.expiry.breadth import Breadth
+        from insights.expiry.risk import Risk
+        self.breadth = Breadth(service.root, lambda: getattr(service, '_quote_round', lambda: None)())
+        self.risk = Risk(service.root, lambda: list(getattr(getattr(getattr(service, 'technical', None), 'paper', None), 'trades', ())), self.clock)
+        self._events = (-1e9, [])
         from insights.expiry.live import Desk
         self.desk = Desk(self)                           # the 30-second prices and the steady calls of Index Options
 
@@ -190,6 +195,7 @@ class ExpiryEngine:
             item2, _ = mcx_item(now, disp, expiry)
             item = fut_item = item2 or item
         live = DA.market_open(now, self.holidays(), dict(kind='commodity') if kind == 'commodity' else dict(segment='IDX_I'))
+        began, ended = (now.replace(hour=0, minute=0, second=0, microsecond=0).timestamp()+60*m for m in (open_m, close_m+5))      # only readings of the session are compared
         notes = []
         raw, why, forming, fetched = DA.frames(broker, item, now)
         t1 = time.monotonic()
@@ -247,7 +253,7 @@ class ExpiryEngine:
                       pinning=CH.pinning(tab, opt_under, years*365), sensitivity=CH.sensitivity(tab, opt_under))
             compact = CH.compact(tab)
             day = now.date().isoformat()
-            snap_first = self.store.first(disp, expiry, day)
+            snap_first = self.store.first(disp, expiry, day, began, ended)
             prev = self.store.previous(disp, expiry, now.timestamp())
             if prev and prev.get('day') == day:
                 flows = CH.snapshot_change(compact, prev['rows'])
@@ -276,7 +282,7 @@ class ExpiryEngine:
             self.store.save(disp, expiry, now.timestamp(), day, opt_under, tab['atm'], atm.get('straddle'), atm.get('iv'), pc.get('oi'),
                             (walls.get('support') or {}).get('strike'), (walls.get('resistance') or {}).get('strike'), compact)
             try:                                         # which side is built, the walls and the plan (buildup.py)
-                old = self.store.hour_ago(disp, expiry, day, now.timestamp())
+                old = self.store.hour_ago(disp, expiry, day, now.timestamp(), since=began)
                 built = BU.guide(tab, walls, opt_under, compact, old['rows'] if old else None,
                                  datetime.fromtimestamp(old['ts'], IST).strftime('%H:%M') if old else None,
                                  expiry_day=bool(exps) and exps[0] == day, live=live,
@@ -353,7 +359,11 @@ class ExpiryEngine:
             except Exception:
                 log.exception('entry check failed for %s', disp)
                 entry = dict(available=False, reason='The entry check could not be worked out on this data.')
-        out = dict(ok=True, name=disp, kind=kind, exchange=exchange, expiry=expiry, expiries=exps[:8], built=now.isoformat(timespec='seconds'),
+        day_ = now.date().isoformat()
+        intel = self._intel(P, ch, fut, radar, trap, xtraps, built, V, dict(ctx, name=disp, expiries=exps, data=data, close=close_m, past=self.store.day_of(disp, expiry, day_, began, ended)))
+        if intel.get('available'):
+            intel['key_levels'] = IN.key_levels(P, raw, now, self.store.last_expiry(disp, day_))
+        out = dict(ok=True, name=disp, kind=kind, exchange=exchange, expiry=expiry, expiries=exps[:8], intel=intel, built=now.isoformat(timespec='seconds'),
                    market='LIVE' if live else 'CLOSED', spot=ctx['spot'], option_underlying=opt_under and round(opt_under, 2),
                    futures=fut, card=card, data=data, notes=notes, disclaimer=NOTE,
                    underlying_id=str(item.get('id') or ''), underlying_segment=item.get('segment'),
@@ -363,7 +373,97 @@ class ExpiryEngine:
         out = clean(out)
         if card.get('signal', '').startswith('BUY') and live:
             self._issue(out, now)
+        self._keep_reading(out, now)
         return out
+
+    def _event_soon(self, now):
+        """Text of an economic event from 45 minutes before to 15 minutes after it, from the app's calendar (and the user's own entries), or None."""
+        if time.monotonic()-self._events[0] > 300:
+            try:
+                self._events = (time.monotonic(), self.service.event_center.snapshot()['events'])
+            except Exception:
+                self._events = (time.monotonic(), [])
+        for x in self._events[1]:
+            left = x['at']-now.timestamp()
+            if -900 <= left <= 2700 and (x.get('source') == 'User schedule' or x.get('tag') in ('Rates / inflation', 'Growth / policy')):
+                return f"Event at {datetime.fromtimestamp(x['at'], IST):%H:%M}: {x['title'][:80]}. No new entry from 45 minutes before to 15 minutes after it"
+        return None
+
+    def _intel(self, P, ch, fut, radar, trap, xtraps, built, V, ctx):
+        """The six engines of the user's guide (intel.py) on what was read, with breadth, VIX, the calendar and the risk limits."""
+        now, kind, name = ctx['now'], ctx['kind'], ctx['name']
+        try:
+            vix = None
+            if kind != 'commodity':
+                vix = self.market_inputs(now)[1] if kind == 'index' else self._inputs.get('vix')
+                vix = vix and dict(vix, text=f"India VIX {vix['value']} ({vix['change']:+.1f}%)")
+            vol = (V or {}).get('5m', {}).get('f') if kind == 'index' else P['frames']['A']['5m']['f'] if P.get('available') else None
+            risk = self.risk.state(now)
+            got = IN.read(P, ch, fut, radar, trap, xtraps, built, dict(ctx, vol=vol, breadth=self.breadth.read(name, kind), vix=vix,
+                                                                     event=self._event_soon(now), risk_gates=risk['gates']))
+            lv = got.get('levels')
+            if lv:
+                best = got['scores'][got['side']]
+                got['size'] = self.risk.lots(lv['entry'], lv.get('sl1') or lv['stop'], ctx.get('lot'), lv.get('cost_per_lot') or 0., half=IN.CANDIDATE <= best < IN.STRONG)
+            got['risk'] = risk
+            if got.get('available') and got['contract'].get('strike') is not None:
+                got['contract']['symbol'] = SU._symbol(name, ctx['expiry'], got['contract'], got['side'])
+            return IN.settle(got, None)
+        except Exception:
+            log.exception('the six engines failed for %s', name)
+            return dict(available=False, reason='The six engines could not be worked out on this data.')
+
+    def _keep_reading(self, out, now):
+        """Every reading of the live market is kept for the timeline and the replay; a new candidate goes into the live record."""
+        x = out.get('intel') or {}
+        if not x.get('available') or out['market'] != 'LIVE':
+            return
+        day, lv, c = now.date().isoformat(), x.get('levels') or {}, x['contract']
+        self.store.save_read(out['name'], out['expiry'], now.timestamp(), day, out['spot'], dict(ce=x['scores']['CE'], pe=x['scores']['PE'], steps_ce=x['steps']['CE'], steps_pe=x['steps']['PE'], decision=x['candidate'] or 'NO TRADE',
+                             regime=x['regime']['name'], gates=x['gates'][:3], traps=[f"{t['name']}: {t['seen']}"[:200] for t in x['traps'][:4]]))
+        if x['candidate']:                                   # with the plan's answer at that moment, so the record shows both
+            sid = hashlib.sha1(f"six|{out['name']}|{day}|{x['side']}|{c['strike']}|{lv.get('trigger')}".encode()).hexdigest()[:12]
+            self.store.add_signal(sid, out['name'], day, now.timestamp(), dict(rule='six', confirmed=x['decision'] != 'NO TRADE', name=out['name'], expiry=out['expiry'], side=x['side'], strike=c['strike'], score=x['scores'][x['side']], entry=lv.get('entry'),
+                                  stop=lv.get('sl1') or lv.get('stop'), targets=lv.get('targets'), trigger=lv.get('trigger'), regime=x['regime']['name'], spot=out['spot'], expiry_day=x['expiry_day'], hour=now.hour, kind=out['kind']))
+
+    def history(self, name, day=None, expiry=None):
+        """The timeline of today or the replay of a kept day for one underlying."""
+        now, key = self.clock().astimezone(IST), _norm(name)
+        key = 'CRUDEOIL' if key == 'CRUDE' else key
+        days = self.store.read_days(key)
+        today = now.date().isoformat()
+        day = day or (days[0][0] if days else today)
+        expiry = expiry or next((e for d, e, _ in days if d == day), None)
+        open_m, close_m = DA.hours(dict(kind='commodity') if key in COMMODITIES else {}, datetime.fromisoformat(day).date())
+        start = datetime.fromisoformat(day).replace(tzinfo=IST).timestamp()
+        snaps, reads = (self.store.day_of(key, expiry, day, start+60*open_m, start+60*close_m+300), self.store.reads(key, expiry, day)) if expiry else ([], [])
+        return dict(name=key, day=day, today=today, expiry=expiry, days=[dict(day=d, expiry=e, readings=n) for d, e, n in days][:40], timeline=HI.timeline(snaps, reads), replay=HI.replay(snaps, reads), disclaimer=NOTE)
+
+    @staticmethod
+    def short(r):
+        """The six engines in one line, for the lists of F&O Stocks."""
+        x = (r or {}).get('intel') or {}
+        if not x.get('available'):
+            return None
+        return dict(decision=x['decision'], candidate=x['candidate'], side=x['side'], score=x['scores'][x['side']], other=min(x['scores'].values()), band=x['band'], steps=x['steps'][x['side']], regime=x['regime']['name'],
+                    gate=(x['gates'] or [None])[0], symbol=x['contract'].get('symbol'), built=r['built'])
+
+    def candidates(self, stocks=False):
+        """The best three readings of the indices and Crude Oil, or of the F&O shares, by the six engines; NO TRADE is an answer."""
+        now, out = self.clock().astimezone(IST), []
+        for name, r in list(self.latest.items() if stocks else self.nearest.items()):
+            x = r.get('intel') or {}
+            if (r['kind'] == 'share') != stocks or not x.get('available') or str(r['built'])[:10] != now.date().isoformat() and not stocks:
+                continue
+            age = (now-datetime.fromisoformat(r['built'])).total_seconds()
+            if r['market'] == 'LIVE' and age > 1800:
+                continue
+            lv, c = x.get('levels') or {}, x['contract']
+            out.append(dict(name=r['name'], built=r['built'], market=r['market'], decision=x['decision'], candidate=x['candidate'], side=x['side'], band=x['band'], score=x['scores'][x['side']], other=min(x['scores'].values()), steps=x['steps'][x['side']],
+                            need=x['need'], regime=x['regime']['name'], gate=(x['gates'] or [None])[0], symbol=c.get('symbol'), strike=c.get('strike'), entry=lv.get('entry'), sl1=lv.get('sl1') or lv.get('stop'), sl2=lv.get('sl2'),
+                            targets=lv.get('targets'), spot=r['spot'], expiry=r['expiry'], lot=c.get('lot')))
+        out.sort(key=lambda x: (x['decision'] == 'NO TRADE', x['candidate'] is None, -x['score'], -x['steps']))
+        return dict(rows=out[:3], read=len(out), trades=sum(x['decision'] != 'NO TRADE' for x in out), need=dict(score=IN.CANDIDATE, steps=IN.CORE_NEED), result=IN.RESULT, now=now.isoformat(timespec='seconds'), disclaimer=NOTE)
 
     @staticmethod
     def _price_out(P):
@@ -438,8 +538,15 @@ class ExpiryEngine:
                 self.store.close_signal(sid, result)
 
     def performance(self):
-        """The live record of issued signals, by side, expiry day and hour (gross of costs, five-minute samples)."""
-        rows = self.store.signals(300)
+        """The live record of issued signals: the old nine-part card, and under 'six' the candidates of the six engines."""
+        every = self.store.signals(400)
+        out = self._record([r for r in every if r['card'].get('rule') != 'six'])
+        out['six'] = dict(self._record([r for r in every if r['card'].get('rule') == 'six']), study=IN.RESULT)
+        return self._studies(out)
+
+    @staticmethod
+    def _record(rows):
+        """Win rate, averages, drawdown and groups of one rule's signals (gross of costs, five-minute samples)."""
         done = [r for r in rows if r['outcome']]
         out = dict(issued=len(rows), closed=len(done), open=len(rows)-len(done), rows=rows[:40])
         if done:
@@ -450,11 +557,22 @@ class ExpiryEngine:
                        avg_loss=round(sum(loss)/len(loss), 2) if loss else None,
                        profit_factor=round(sum(wins)/abs(sum(loss)), 2) if loss and sum(loss) else None,
                        expectancy=round(sum(pct)/len(pct), 2))
+            total = top = fall = 0.
+            for p in reversed(pct):                                  # oldest first
+                total += p
+                top = max(top, total)
+                fall = max(fall, top-total)
+            out['drawdown'] = round(fall, 1)
             by = {}
             for r in done:
-                for key in (f"{r['card']['side']}", 'Expiry day' if r['card'].get('expiry_day') else 'Non-expiry day', f"{r['card'].get('hour', 0):02d}:00"):
+                for key in (f"{r['card']['side']}", 'Expiry day' if r['card'].get('expiry_day') else 'Non-expiry day', f"{r['card'].get('hour', 0):02d}:00", r['card'].get('regime')):
+                    if key is None:
+                        continue
                     by.setdefault(key, []).append(r['outcome']['pct'])
             out['by'] = {k: dict(n=len(v), avg=round(sum(v)/len(v), 2), win=round(100*sum(p > 0 for p in v)/len(v), 1)) for k, v in by.items()}
+        return out
+
+    def _studies(self, out):
         try:
             import json
             p = Path(self.service.root)/'expiry'/'study'/'earlier.json'
@@ -477,13 +595,14 @@ class ExpiryEngine:
         tab = 'F&O Stocks'
         day = now.date().isoformat()
         try:
-            if c.get('signal', '').startswith('BUY') and c.get('actionable'):
-                lv = c.get('levels') or {}
-                key = f"expiry:{out['name']}:{day}:{c['signal']}:{c['option'].get('strike')}"
+            x = out.get('intel') or {}                   # the six engines, as on the screen; the older checklist sends nothing any more
+            if x.get('decision') in ('CE', 'PE'):
+                lv, o = x['levels'], x['contract']
+                key = f"expiry:{out['name']}:{day}:{x['decision']}"
                 if self.store.once(key, now.timestamp()):
-                    ec.publish(key, f"Expiry tool — {c['signal']} {c['option'].get('symbol')} (score {c['score']})",
-                               f"Entry {lv.get('entry_low')}-{lv.get('entry_high')}, stop {lv.get('stop')}, targets {lv.get('targets')}. "
-                               f"Trigger: {c.get('trigger')}. Research only; no order placed.", tab)
+                    ec.publish(key, f"Expiry tool: {x['decision']} candidate {o.get('symbol')} ({x['scores'][x['side']]} of 100)",
+                               f"Entry ₹{lv['entry']:,.2f}, SL1 ₹{lv.get('sl1') or lv['stop']:,.2f}, SL2 ₹{lv.get('sl2') or lv['stop']:,.2f}, targets "+' / '.join(f'₹{t:,.2f}' for t in lv['targets'])
+                               +f". {lv['trigger']}. Not tested on shares: paper trade only. No order is placed.", tab)
             # One message a share and direction a day, and its end only when that one was told: 30 came in 18 minutes on 1 January 2027, several for one share.
             for r in out.get('radar') or []:
                 if r['state'] in ('CONFIRMED', 'INVALIDATED') and r['side'] != 'neutral':
@@ -536,6 +655,8 @@ class ExpiryEngine:
         v['at'] = now.isoformat(timespec='seconds')
         with self.lock:
             self.agreed[name] = v
+            if r.get('intel'):
+                r['intel'].update(IN.settle(r['intel'], v))
         if v.get('confirmed'):
             self.desk.give(name, r, v, now)
         return v
@@ -857,7 +978,7 @@ class ExpiryEngine:
                               classification=c.get('classification'), symbol=(c.get('option') or {}).get('symbol'),
                               premium=(c.get('option') or {}).get('premium'), spread_pct=(c.get('option') or {}).get('spread_pct'),
                               futures=FU.agreement(r['futures'])[1] if (r.get('futures') or {}).get('available') else 'Unavailable',
-                              trend=(r.get('price') or {}).get('htf_word'), gates=(c.get('gates') or [])[:2], built=r['built']))
+                              trend=(r.get('price') or {}).get('htf_word'), gates=(c.get('gates') or [])[:2], built=r['built'], six=self.short(r)))
         cards.sort(key=lambda x: (-(x.get('score') or 0), x.get('spread_pct') or 99))
         with self.lock:
             self.stocks['deep'] = cards
