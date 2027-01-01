@@ -259,6 +259,21 @@ class Calls(unittest.TestCase):
                 center.collect(self.now.timestamp())
                 self.assertEqual(min(1, len(center.notifications()['alerts'])), want, side)
 
+    def test_an_index_just_chosen_is_read_in_the_background(self):
+        # 1 January 2027: a local name hid first(), the thread died and that index was never read again until the next five minutes.
+        import time
+        read, self.e.nearest = [], {}
+        self.e.analyse = lambda name, **k: read.append(name) or self.e.nearest.update({name: analysis()})
+        self.e.desk.resting = lambda: False
+        self.assertIsNone(self.e.agreement('NIFTY', self.now))
+        for _ in range(100):
+            if not self.e._agreeing:
+                break
+            time.sleep(.02)
+        self.assertEqual((read, self.e._agreeing), (['NIFTY'], set()))
+        v = self.e.agreement('NIFTY', self.now)
+        self.assertEqual((v['status'], v['tools'][1]['state']), ('CONFIRMED', 'YES'))
+
     def test_one_radar_message_a_share_and_direction_a_day(self):
         x = lambda name, side, state: dict(name=name, side=side, state=state, evidence=['why'])
         send = lambda *radar: self.e._alerts(dict(kind='share', name='POLYCAB', card={}, radar=list(radar)), self.now)

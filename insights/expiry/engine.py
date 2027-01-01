@@ -554,16 +554,16 @@ class ExpiryEngine:
     def agreement(self, name, now):
         """The last answer for the screen; a missing or old one is worked out in the background."""
         v, r = self.agreed.get(name), self.nearest.get(name)
-        first = not r and not self.desk.resting() and time.monotonic()-self._asked.get('tools '+name, -1e9) > 60      # the index was just chosen: read it now
-        if first:
+        unread = not r and not self.desk.resting() and time.monotonic()-self._asked.get('tools '+name, -1e9) > 60      # the index was just chosen: read it now
+        if unread:
             self._asked['tools '+name] = time.monotonic()
-        old = first or r and (v is None or v.get('built') != r['built'] or (v.get('available') and v['tools'][1]['side'] is None and v['tools'][1]['state'] == 'WAIT' and not v.get('asked')))
+        old = unread or r and (v is None or v.get('built') != r['built'] or (v.get('available') and v['tools'][1]['side'] is None and v['tools'][1]['state'] == 'WAIT' and not v.get('asked')))
         if old and name not in self._agreeing:
             self._agreeing.add(name)
 
             def run():
-                first()                                  # somebody is looking at it
                 try:
+                    first()                              # somebody is looking at it
                     if not self.nearest.get(name):
                         self.analyse(name)
                     got = self.agree(name, ask=True)
