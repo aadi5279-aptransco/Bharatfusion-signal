@@ -2,8 +2,8 @@ import React,{useEffect,useState} from 'react';
 import {Few,Tested} from './compact.jsx';
 import {open as openTab} from './strong_stocks.jsx';
 
-// The weekly watchlist of Swing Trades: Super Trend, EMA 34 band and MACD (server: insights/smart_money/weekly_watch.py). The app makes it on Saturday or
-// Sunday, when it runs. Nothing here places an order.
+// The weekly watchlist of Swing Trades: Super Trend, EMA 34 band and MACD (server: insights/smart_money/weekly_watch.py). The app makes it from Friday's
+// close to the next open, when it runs. Nothing here places an order.
 const ok=Number.isFinite;
 const num=(v,d=2)=>ok(v)?v.toLocaleString('en-IN',{maximumFractionDigits:d}):'—';
 const money=v=>ok(v)?'₹'+num(v):'—';
@@ -42,7 +42,7 @@ export default function WeeklyWatch(){
     {d?.note&&<p className="notice small">{d.note}</p>}
     {d&&<><p className="small muted">{d.rule}</p><Tested line={d.line}><p>{d.tested}</p><p>Buy only above the entry, within {d.wait} sessions, and not when it opens more than {d.chase_pct}% above it. SL1: when a day closes under the band, sell at the next open. SL2: sell at once. Held for {d.hold} sessions at most.</p></Tested></>}
     {d?.status==='OK'&&<>
-      <p className="small muted" role="status">Made from the prices to {day(d.week)}, followed to {day(d.asof)}{d.live?' and with live prices':''}. The next list is made on Saturday or Sunday when the app is open; if it is closed then, at the next start.</p>
+      <p className="small muted" role="status">Made from the prices to {day(d.week)}, followed to {day(d.asof)}{d.live?' and with live prices':''}. The next list is made after the last close of the week, on Friday evening or at the weekend, whenever the app is open; if it is closed then, at the next start.</p>
       <div className="chip-row" role="tablist" aria-label="Lists"><button type="button" role="tab" aria-selected={!old} className={'shortlist-chip'+(old?'':' on')} onClick={()=>setOld(false)}>This list ({rows.length})</button>
         <button type="button" role="tab" aria-selected={old} className={'shortlist-chip'+(old?' on':'')} onClick={()=>setOld(true)}>The {d.earlier.length} lists before ({past.length})</button></div>
       {old?<>{rec&&<p className="small">{rec.trades} finished trades: {rec.won} made money, {signed(rec.avg)} each on average after costs.</p>}<Few rows={past} first={12}>{few=><div className="tablewrap"><table><thead><tr><th>Share</th><th>List of</th><th>Entry</th><th>Exit</th><th>After costs</th><th>How</th></tr></thead>

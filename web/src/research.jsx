@@ -30,7 +30,7 @@ function Pending({busy,error,what,children}){
 }
 
 // The candles of the chosen timeframe with every drawing on them, in the drawings' own candle positions.
-export function ResearchChart({chart,drawings,levels,layers}){
+export function ResearchChart({chart,drawings,levels,layers,band,plain}){      // band: the expected range of the next candle; plain: level names as they are
   const [hover,setHover]=useState(null);
   const ref=useRef(null);
   const rows=chart?.candles||[];
@@ -38,7 +38,7 @@ export function ResearchChart({chart,drawings,levels,layers}){
   const W=1000,H=430,P={l:8,r:86,t:14,b:24},n=rows.length;
   const lastDone=n-1-(chart.last_forming?1:0);
   const idx=back=>lastDone-back;
-  let lo=Math.min(...rows.map(r=>r.l)),hi=Math.max(...rows.map(r=>r.h));const pad=(hi-lo)*.08;lo-=pad;hi+=pad;
+  let lo=Math.min(...rows.map(r=>r.l),band?.low??Infinity),hi=Math.max(...rows.map(r=>r.h),band?.high??-Infinity);const pad=(hi-lo)*.08;lo-=pad;hi+=pad;
   const y=v=>P.t+(hi-v)/(hi-lo)*(H-P.t-P.b),bw=(W-P.l-P.r)/(n+4),x=i=>P.l+(i+.5)*bw,right=x(n+3);
   const inView=v=>Number.isFinite(v)&&v>=lo&&v<=hi;
   const ds=(drawings?.drawings||[]).filter(dw=>layers[dw.layer]);
@@ -66,7 +66,7 @@ export function ResearchChart({chart,drawings,levels,layers}){
   lvls.sort((a,b)=>b[1]-a[1]);
   let lastY=-99;const lvlShapes=lvls.map(([k,v])=>{let ty=y(v)-2;if(ty-lastY<10)ty=lastY+10;lastY=ty;const col=LEVEL_COLOR[k.slice(0,2)]||COLOR.levels;
     return <g key={'v'+k}><line x1={P.l} x2={W-P.r} y1={y(v)} y2={y(v)} stroke={col} strokeDasharray={k.endsWith('E')?'5 4':''} strokeWidth="1"/>
-      <text x={W-P.r+4} y={ty} className="ir-level">{k} {n2(v)}</text></g>;});
+      <text x={W-P.r+4} y={ty} className="ir-level">{plain?k.slice(3):k+' '+n2(v)}</text></g>;});
   const ticks=[0,1,2,3,4,5].map(k=>lo+(hi-lo)*k/5);
   const move=ev=>{const r=ref.current.getBoundingClientRect();const i=Math.floor(((ev.clientX-r.left)/r.width*W-P.l)/bw);setHover(i>=0&&i<n?i:null);};
   const h=rows[hover??n-1];
@@ -77,6 +77,7 @@ export function ResearchChart({chart,drawings,levels,layers}){
       {hover==null&&chart.last_forming&&<span className="muted">last candle still forming: drawings use completed candles only</span>}</div>
     <svg ref={ref} viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Candle chart with drawings and period levels" onMouseMove={move} onMouseLeave={()=>setHover(null)}>
       {ticks.map((v,i)=><g key={i}><line x1={P.l} x2={W-P.r} y1={y(v)} y2={y(v)} className="ta-grid"/><text x={W-P.r+4} y={y(v)+4} className="ta-axis">{n2(v)}</text></g>)}
+      {band&&<g><rect x={x(n)-bw*.4} width={right-x(n)+bw*.4} y={y(band.high)} height={Math.max(2,y(band.low)-y(band.high))} className="ir-band"/><text x={right-2} y={y(band.high)-4} textAnchor="end" className="ir-label">{band.label}</text></g>}
       {shapes}{lvlShapes}
       {rows.map((r,i)=>{const up=r.c>=r.o;const top=y(Math.max(r.o,r.c)),bot=y(Math.min(r.o,r.c));
         return <g key={i} className={up?'ta-up':'ta-down'} opacity={i>lastDone?.55:1}><line x1={x(i)} x2={x(i)} y1={y(r.h)} y2={y(r.l)}/>

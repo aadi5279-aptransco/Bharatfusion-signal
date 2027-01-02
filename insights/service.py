@@ -104,7 +104,7 @@ class InsightsService:
         self._instruments=[];self._last_error='';self._timestamps={};self._snapshots={
           'dashboard':{'indices':[],'sectors':[],'status':'WAITING FOR DATA'},
           'intraday':{'signals':[],'buy_signals':[],'sell_signals':[],'status':'WAITING FOR 09:45 SHORTLIST'},
-          'pre-market':{'gainers':[],'losers':[],'status':'WAITING FOR 08:00 PRIOR-SESSION SCAN'},
+          'pre-market':{'gainers':[],'losers':[],'status':'WAITING for the last daily candles. The list is made from 15:40 on, also at night and at weekends.'},
           'btst':{'signals':[],'status':'WAITING FOR 15:00 IST SCAN'},
           'btst-closing':{'candidates':[],'confirmed':[], 'status':'WAITING FOR 14:30 IST PREVIEW'},
           'index-options':{'signals':[],'fib_setups':[],'opening_setups':[],'status':'WAITING FOR OPTION CHAIN'},
@@ -168,6 +168,8 @@ class InsightsService:
         self.event_center=EventCenter(self.root,self)
         from insights.desktop import Desktop
         from insights.config import API_PORT
+        from insights.nextday.desk import NextDay
+        self.next_day=NextDay(self,_holiday_set,tell=lambda *a:self.event_center.publish(*a))      # NIFTY and SENSEX of the next session, on Premarket analysis
         self.desktop=self.event_center.desktop=Desktop(self.root,API_PORT,watch=self.watch_token)      # Windows notifications, also when the browser is closed
         from insights.smart_money.weekly_watch import Weekly
         self.weekly=Weekly(self.root,lambda:self.smart_money.daily().get('asof'),self.smart_money.building,lambda *a:self.event_center.publish(*a))
@@ -1860,7 +1862,7 @@ class InsightsService:
         regular_session=is_market_session(local.replace(hour=15,minute=20,second=0,microsecond=0),calendar)
         after_close=(regular_session
                      and (15,40)<=(local.hour,local.minute))
-        # At 08:00 or a later morning startup, use only PRIOR COMPLETED
+        # Whenever the app is open between two sessions the list is made; at 08:00 or a later morning startup, use only PRIOR COMPLETED
         # daily candles. No live 08:00 quote or pre-open trading is implied.
         is_trading_day=is_market_session(local.replace(hour=10,minute=0,second=0,microsecond=0),calendar)
         morning=(8,0)<=(local.hour,local.minute)<(9,15) and is_trading_day
@@ -2119,6 +2121,7 @@ class InsightsService:
         threading.Thread(target=holidays.keep,args=(self._stop,self.event_center.publish),name='Holidays',daemon=True).start()
         self.event_center.start()
         self.desktop.start()
+        self.next_day.start()
         self.option_retest.start()
         self.expiry.start()
         self.premarket_followthrough.start()
@@ -2178,5 +2181,6 @@ class InsightsService:
         self.smart_money.stop()
         self.event_center.stop()
         self.desktop.stop()
+        self.next_day.stop()
         self.premarket_followthrough.stop()
 

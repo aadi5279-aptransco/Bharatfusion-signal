@@ -94,6 +94,12 @@ class Weekend(unittest.TestCase):
         self.assertEqual([end(2027, 1, 2), end(2027, 1, 3), end(2027, 1, 4), end(2027, 1, 8)], ['2027-01-01']*4)       # Saturday, Sunday, and the days after when the app was closed
         self.assertEqual([end(2026, 12, 26), end(2027, 1, 1)], ['2026-12-24']*2)                                     # Christmas was a Friday; a Friday is still in its own week
 
+    def test_the_week_is_over_at_its_last_close(self):
+        end = lambda *d: str(W.week_end(datetime(*d, tzinfo=IST), self.closed))
+        self.assertEqual([end(2027, 1, 8, 15, 30), end(2027, 1, 8, 15, 40), end(2027, 1, 9, 2), end(2027, 1, 10, 23), end(2027, 1, 11, 8, 59), end(2027, 1, 11, 16)],
+                         ['2027-01-01']+['2027-01-08']*5)                                            # from Friday 15:40 through the weekend to Monday morning, and later when the app was closed
+        self.assertEqual([end(2026, 12, 24, 15), end(2026, 12, 24, 16), end(2026, 12, 25, 11)], ['2026-12-18', '2026-12-24', '2026-12-24'])      # Christmas on Friday: the Thursday ends the week
+
     def make(self, home, now, end='2026-12-31'):
         t = table(end=end, shares=60)
         pn = SimpleNamespace(days=np.array(t['x']['c'].index), symbols=np.array(t['x']['c'].columns))

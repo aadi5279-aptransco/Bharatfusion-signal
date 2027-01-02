@@ -29,7 +29,7 @@ class DesktopTest(unittest.TestCase):
 
     def test_every_message_has_its_kind(self):
         for uid, msg, kind in (('steady:1:given', message(tab='Index Options'), 'calls'), ('option-retest:NIFTY', message(tab='Index Options'), 'calls'), ('option-retest:stocks:1', message(tab='F&O Stocks'), 'scans'),
-                               ('paper:1:closed', message(), 'paper'), ('my-rules:A:b:bought', message(), 'swing'), ('weekly-watch:1', message(), 'swing'), ('token:x:soon', message(), 'app'), ('holidays:2027:1', message(), 'app'),
+                               ('paper:1:closed', message(), 'paper'), ('my-rules:A:b:bought', message(), 'swing'), ('weekly-watch:1', message(), 'swing'), ('token:x:soon', message(), 'app'), ('nextday:NIFTY:1:MORNING', message(), 'nextday'), ('holidays:2027:1', message(), 'app'),
                                ('expiry:A:1:CE', message(), 'stocks'), ('expiry-radar:A', message(), 'scans'), ('ab12', message(kind='event'), 'reminders'), ('ab13', message('Intraday · review open paper positions'), 'reminders'),
                                ('news:1', message(kind='news'), 'news'), ('cd45', message(), 'scans')):
             self.assertEqual(D.kind_of(uid, msg), kind, uid)

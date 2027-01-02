@@ -21,7 +21,7 @@ export function NotificationCenter({onOpen}){
  const [data,setData]=useState({alerts:[],unread:0}),[error,setError]=useState(''),[open,setOpen]=useState(false),[toasts,setToasts]=useState([]),[desktop,setDesktop]=useState(read('bharat-desktop-alerts','off')==='on'),[marking,setMarking]=useState(false),[windows,setWindows]=useState(null);
  const own=windows!==false;      // Windows notifications come from the app: the browser sends none of its own then
  const revision=useRef(0),pendingRead=useRef(false);
- const tab=a=>a.tab==='Event Calendar'?'Dashboard':a.tab;
+ const tab=a=>a.tab==='Event Calendar'?'Dashboard':a.tab==='Pre-Market 8 AM'?'Premarket analysis':a.tab;
  useEffect(()=>{let alive=true,timer;let cursor=Number(read('bharat-alert-cursor','0'));const controller=new AbortController();
  const poll=async()=>{const startedRevision=revision.current;try{
   const r=await fetch('/api/v1/market-insights/notifications',{signal:controller.signal,cache:'no-store'});if(!r.ok)throw Error('Alerts unavailable');const d=await r.json();

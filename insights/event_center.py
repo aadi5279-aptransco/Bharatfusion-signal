@@ -19,7 +19,7 @@ SOURCES={
  'ECB':('https://www.ecb.europa.eu/rss/press.html','rss'),
  'BBC Business':('https://feeds.bbci.co.uk/news/business/rss.xml','rss'),
  'BLS calendar':('https://www.bls.gov/schedule/news_release/bls.ics','ics')}
-LABELS={'premarket-followthrough':'Pre-Market 8 AM','analyse-notification':'Analyse','intraday':'Intraday','fo-stocks':'F&O Stocks','index-options':'Index Options','btst':'BTST','btst-closing':'BTST closing','swing-trades':'Swing Trades','positional':'Positional','multibagger':'Multibagger'}
+LABELS={'premarket-followthrough':'Premarket analysis','analyse-notification':'Analyse','intraday':'Intraday','fo-stocks':'F&O Stocks','index-options':'Index Options','btst':'BTST','btst-closing':'BTST closing','swing-trades':'Swing Trades','positional':'Positional','multibagger':'Multibagger'}
 def digest(*parts):return hashlib.sha256('|'.join(map(str,parts)).encode()).hexdigest()
 def safe_url(url):
     try:

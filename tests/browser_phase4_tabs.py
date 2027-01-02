@@ -42,7 +42,7 @@ def run():
                 page.goto('http://127.0.0.1:'+str(server.server_port))
                 nav=page.get_by_role('navigation')
                 panels={'Dashboard':'Market context and top opportunities','Positional':'Positional setup evidence',
-                    'Pre-Market 8 AM':'08:00 watchlist evidence','Intraday':'Intraday setup evidence','BTST':'Overnight setup evidence',
+                    'Premarket analysis':'Premarket watchlist evidence','Intraday':'Intraday setup evidence','BTST':'Overnight setup evidence',
                     'FII Stock Deals':'Disclosed trades and chart evidence','Index Options':'Index option setup evidence',
                     'F&O Stocks':'Stock option setup evidence','Swing Trades':'Swing setup evidence','Multibagger':'Base and fundamental evidence',
                     'Track Record':'Signal outcomes after costs'}

@@ -16,7 +16,7 @@ from insights import pattern_policy
 from insights.api import create_app
 from insights.service import InsightsService
 
-TABS=('Dashboard','AI Dash board','Analyse','Pre-Market 8 AM','Intraday','BTST','Positional','Index Options','F&O Stocks','Swing Trades',
+TABS=('Dashboard','AI Dash board','Analyse','Premarket analysis','Intraday','BTST','Positional','Index Options','F&O Stocks','Swing Trades',
       'Multibagger','FII Stock Deals','Scanner','Track Record','Model Health')
 RAW_CLOCK=re.compile(r'\d{4}-\d\d-\d\dT\d\d:\d\d')
 UNGROUPED_RUPEES=re.compile(r'₹\s?\d{5,}')
@@ -97,7 +97,7 @@ def run():
                 expect(page.get_by_text('1,23,456.5',exact=False).first).to_be_visible()
                 problems=visit_every_tab(page)
                 assert not problems,json.dumps(problems,ensure_ascii=False)
-                for name,shown in (('Pre-Market 8 AM','₹12,345.67 crore'),('Swing Trades','₹12,34,567.8 lakh'),('Swing Trades','₹23,456.78 Cr'),
+                for name,shown in (('Premarket analysis','₹12,345.67 crore'),('Swing Trades','₹12,34,567.8 lakh'),('Swing Trades','₹23,456.78 Cr'),
                                    ('Multibagger','₹3,45,678.9 lakh')):
                     open_tab(page,name)
                     page.wait_for_timeout(350)

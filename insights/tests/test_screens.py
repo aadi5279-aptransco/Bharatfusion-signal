@@ -28,7 +28,7 @@ class ScreenTests(unittest.TestCase):
     def test_no_list_was_lost(self):
         lists = {
             'Dashboard': ['Dashboard'],
-            'Pre-Market 8 AM': ['PreOpenImbalance', 'PremarketWatch', 'PremarketFollowthrough'],
+            'Premarket analysis': ['NextDay', 'PreOpenImbalance', 'PremarketWatch', 'PremarketFollowthrough'],
             'Intraday': ['StrongStocks', 'Stretch0930', 'OpeningTop5', 'PreOpenImbalance', 'SectorFlow', 'IntradaySignals', 'smart()', 'evidence()', 'scan()'],
             'BTST': ['GapFinder', 'BTSTClosingStrength', 'Signals', 'evidence()', 'scan()'],
             'Swing Trades': ['MyRules', 'StrongStocks', 'WeeklyWatch', "setup:'inside'", "setup:'pullback'", 'TripleEma', 'SwingSetups', 'StretchSwing', 'SwingOpportunityFinder', 'SwingGuideLayer', 'SwingTrades', 'smart()', 'scan()'],
@@ -44,7 +44,7 @@ class ScreenTests(unittest.TestCase):
 
     def test_only_the_main_lists_are_on_the_screen(self):
         """Before the first button of a tab there are at most two lists, and none of the long ones."""
-        for tab in ('Intraday', 'BTST', 'Swing Trades', 'Positional', 'Multibagger', 'F&O Stocks', 'Pre-Market 8 AM'):
+        for tab in ('Intraday', 'BTST', 'Swing Trades', 'Positional', 'Multibagger', 'F&O Stocks', 'Premarket analysis'):
             text = page(tab)
             shown = [x for x in re.findall(r'e\(([A-Z]\w+)', text[:text.index('e(Tools')]) if x != 'React']
             self.assertLessEqual(len(shown), 2, (tab, shown))
@@ -85,7 +85,7 @@ class ScreenTests(unittest.TestCase):
 
     def test_every_strategy_shows_its_test_result(self):
         for name in ('strong_stocks', 'growth_swing', 'fno_movers', 'preopen_imbalance', 'gap_finder', 'opening_top5', 'stretch_0930', 'stretch_swing',
-                     'swing_setups', 'triple_ema', 'option_retest', 'smart_money', 'participant_trend', 'my_rules', 'hold_check'):
+                     'swing_setups', 'triple_ema', 'option_retest', 'smart_money', 'participant_trend', 'my_rules', 'hold_check', 'next_day'):
             self.assertIn('<Tested line=', (SRC/(name+'.jsx')).read_text('utf-8'), name)
         smart = (SRC/'smart_money.jsx').read_text('utf-8')
         self.assertIn('list.lost?lastSentence(list.tested):firstSentence(list.tested)', smart)

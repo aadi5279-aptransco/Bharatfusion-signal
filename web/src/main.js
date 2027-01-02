@@ -9,6 +9,7 @@ import UniverseCoverage from './universe';
 import React, {useEffect,useMemo,useRef,useState} from 'react';
 import StrongStocks from './strong_stocks.jsx';
 import MyRules from './my_rules.jsx';
+import NextDay from './next_day.jsx';
 import {createRoot} from 'react-dom/client';
 import {createChart, createSeriesMarkers, CandlestickSeries} from 'lightweight-charts';
 import './styles.css';
@@ -56,14 +57,15 @@ const e=React.createElement;
 // Names of one index are written differently by the scans: NIFTY 50, NIFTY BANK, CRUDE OIL.
 const plainName=s=>({NIFTY50:'NIFTY',NIFTYBANK:'BANKNIFTY',NIFTYFINSERVICE:'FINNIFTY',NIFTYMIDCAPSELECT:'MIDCPNIFTY',NIFTYMIDSELECT:'MIDCPNIFTY'})[String(s||'').toUpperCase().replace(/[^A-Z0-9]/g,'')]||String(s||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
 const RISK='Rule-based analytics, not investment advice. Entries and targets are not guaranteed. Trading carries risk of loss. No orders are placed.';
-const tabs=[['Dashboard','▦'],['AI Dash board','◈'],['Scanner','▤'],['Positional','◈'],['Analyse','⌕'],['Pre-Market 8 AM','☼'],['Intraday','↗'],['BTST','◷'],['FII Stock Deals','⇄'],['Index Options','⌁'],['F&O Stocks','≋'],['Swing Trades','↝'],['Multibagger','✦'],['Fundamental Analysis','§'],['Technical Analysis','⟋'],['Institutional Research','◎'],['Track Record','▤'],['Model Health','◉']];
+const tabs=[['Dashboard','▦'],['AI Dash board','◈'],['Scanner','▤'],['Positional','◈'],['Analyse','⌕'],['Premarket analysis','☼'],['Intraday','↗'],['BTST','◷'],['FII Stock Deals','⇄'],['Index Options','⌁'],['F&O Stocks','≋'],['Swing Trades','↝'],['Multibagger','✦'],['Fundamental Analysis','§'],['Technical Analysis','⟋'],['Institutional Research','◎'],['Track Record','▤'],['Model Health','◉']];
 const NAV_GROUPS=[['Overview',['Dashboard','AI Dash board','Track Record','Model Health']],
- ['Trade ideas',['Pre-Market 8 AM','Intraday','BTST','Swing Trades','Positional','Multibagger']],
+ ['Trade ideas',['Premarket analysis','Intraday','BTST','Swing Trades','Positional','Multibagger']],
  ['Derivatives',['Index Options','F&O Stocks']],
  ['Research',['Scanner','Analyse','Fundamental Analysis','Technical Analysis','FII Stock Deals']],
  ['Institutional Research',['Institutional Research']]];
 const ICON=Object.fromEntries(tabs);
-const route={'Institutional Research':'research','Fundamental Analysis':'fundamental','Technical Analysis':'technical','AI Dash board':'ai-dashboard','Model Health':'model-health','Scanner':'scanner','Positional':'positional','Dashboard':'dashboard','Analyse':'analyse','Pre-Market 8 AM':'pre-market','Intraday':'intraday','BTST':'btst','FII Stock Deals':'fii-stock-deals','Index Options':'index-options','F&O Stocks':'fo-stocks','Swing Trades':'swing-trades','Multibagger':'multibagger','Track Record':'track-record'};
+const renamed=t=>t==='Pre-Market 8 AM'?'Premarket analysis':t;      // its name until 2 January 2027: saved messages still carry it
+const route={'Institutional Research':'research','Fundamental Analysis':'fundamental','Technical Analysis':'technical','AI Dash board':'ai-dashboard','Model Health':'model-health','Scanner':'scanner','Positional':'positional','Dashboard':'dashboard','Analyse':'analyse','Premarket analysis':'pre-market','Intraday':'intraday','BTST':'btst','FII Stock Deals':'fii-stock-deals','Index Options':'index-options','F&O Stocks':'fo-stocks','Swing Trades':'swing-trades','Multibagger':'multibagger','Track Record':'track-record'};
 async function api(url,options={}){const res=await fetch(url,{...options,headers:{Accept:'application/json',...(options.headers||{})},cache:'no-store'});const body=await res.json();if(!res.ok)throw Error(body.error||`HTTP ${res.status}`);return body;}
 function Text({children,muted=false}){return e('span',{className:muted?'muted':''},children);}
 function Badge({children,type=''}){return e('span',{className:`badge ${type}`},children);}
@@ -639,7 +641,7 @@ function PremarketWatch({data={},details=false}){
       return e('tr',{key:i},...v.map((value,j)=>e('td',{key:j},value)));
     })))):e('div',{className:'empty'},'No prior-session candidates verified.'));
  const setups=(data.candidates||[]).flatMap(x=>(x.setups||[]).map(p=>({x,p})));
- if(!details)return e(Section,{title:'8 AM watchlist · levels to watch'},
+ if(!details)return e(Section,{title:'Shares near a breakout · levels to watch'},
    e('p',{className:'small muted'},(data.rebuilding?'Being rebuilt for the last session':'From the candles of '+(data.previous_session||'the last session')),' · watch levels, not orders. A break is checked live from 09:30.',
      data.coverage_pct!=null&&data.coverage_pct<90?` Only ${data.assessed} of ${data.universe} shares could be read.`:''),
    setups.length?e(Few,{rows:setups},few=>e('div',{className:'tablewrap'},e('table',{className:'research-table'},
@@ -652,7 +654,7 @@ function PremarketWatch({data={},details=false}){
        group('Biggest gainers of the last session',data.gainers||[]),
        group('Biggest losers of the last session',data.losers||[])),
    data.mixed_data_dates?e(Notice,{warning:true},'Multiple data session dates found; freshness needs checking.'):null,
-   e(Section,{title:'What the 8 AM scan read'},
+   e(Section,{title:'What the premarket scan read'},
      e('p',{className:'small'},'Status: ',data.status||'waiting',' · Daily data of ',data.previous_session||'—',' · ',data.assessed??'—',' of ',data.universe??'—',' shares read · ',(data.unavailable_count??0)+(data.insufficient_history??0)+(data.stale_count??0),' without usable data'),
      e(Few,{rows:data.audit||[],first:10},few=>e('div',{className:'tablewrap'},e('table',{className:'research-table'},e('thead',null,e('tr',null,...['Share','Status','Reason'].map(h=>e('th',{key:h},h)))),
        e('tbody',null,...few.map((x,i)=>e('tr',{key:i},e('td',null,x.ticker||x.symbol),e('td',null,x.status),e('td',null,x.reason)))))))));
@@ -999,7 +1001,7 @@ function App(){
    await api('/api/v1/app/exit',{method:'POST',headers:{'X-App-Control':c.token}});setExitState('requested');
   }catch(ex){setExitError(ex.message);setExitState('idle');}
  };
- const [active,setActive]=useState(()=>{const t=new URLSearchParams(location.search).get('tab');return t&&Object.hasOwn(route,t)?t:'Dashboard';});const [theme,setTheme]=useState(localStorage.getItem('bharat-theme')||'dark');
+ const [active,setActive]=useState(()=>{const t=renamed(new URLSearchParams(location.search).get('tab'));return t&&Object.hasOwn(route,t)?t:'Dashboard';});const [theme,setTheme]=useState(localStorage.getItem('bharat-theme')||'dark');
  const [health,setHealth]=useState({status:'Connecting…',read_only:true});const [data,setData]=useState({});const [busy,setBusy]=useState(false);const [error,setError]=useState('');
  const [refreshBusy,setRefreshBusy]=useState(false);const [refreshError,setRefreshError]=useState('');
  // A printed report holds every part of it, also the closed ones; they close again afterwards.
@@ -1079,8 +1081,8 @@ function App(){
   // Every tool is opened for the index chosen at the top, Crude Oil included.
   'Index Options':()=>e(IndexDesk,{tools:[['Strike reading',n=>e(StrikeOI,{name:n})],['Smart money',n=>e(Buildup,{name:n})],['Seven checks',n=>e(EntryCheck,{name:n})],['Expiry tool',n=>e(Expiry,{tab:'index',name:n})],
      ['Breakout and retest',n=>e(OptionRetest,{tab:'index',only:n})],['ATM premium',n=>{const rows=(data.premium_rows||[]).filter(x=>plainName(x.underlying)===n);return e(React.Fragment,null,e(EntryCheck,{name:n,levelsOnly:true}),rows.length?e(IndexPremium,{rows}):null);}],['Order flow',n=>e(IndexOrderFlowPanel,{name:n})]]}),
-  'Pre-Market 8 AM':()=>e(React.Fragment,null,e(PreOpenImbalance,{tab:'pre-market'}),e(PremarketWatch,{data}),
-    e(Tools,{tools:[['Live breaks from 09:30',()=>e(PremarketFollowthrough)],evidence(),['Last session’s movers',()=>e(PremarketWatch,{data,details:true})]]})),
+  'Premarket analysis':()=>e(React.Fragment,null,e(NextDay),e(PremarketWatch,{data}),
+    e(Tools,{tools:[['Pre-open list 09:08',()=>e(PreOpenImbalance,{tab:'pre-market'})],['Live breaks from 09:30',()=>e(PremarketFollowthrough)],evidence(),['Last session’s movers',()=>e(PremarketWatch,{data,details:true})]]})),
   'Intraday':()=>e(React.Fragment,null,e(StrongStocks,{tab:'intraday'}),
     e(Tools,{tools:[['25% stretch',()=>e(Stretch0930)],['Institutions 09:30',()=>e(OpeningTop5)],['Pre-open list',()=>e(PreOpenImbalance,{tab:'intraday'})],['Sectors',()=>e(SectorFlow)],
      ['Breakout signals',()=>scanned(e(IntradaySignals,{data})),count(data.buy_signals,data.sell_signals)],smart(),evidence(),scan()]})),

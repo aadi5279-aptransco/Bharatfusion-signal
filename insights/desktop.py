@@ -26,6 +26,7 @@ NAME = 'BharatSignal'
 POWERSHELL = r'{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'      # shown as the sender when our own name cannot be registered
 # key: (what it is, on at first)
 KINDS = dict(calls=('Index Options calls: given, target reached, SL hit', True), paper=('Paper trades that closed', True), swing=('Swing Trades by your rules, and the weekly list', True),
+             nextday=('Premarket analysis: NIFTY and SENSEX for the next session', True),
              reminders=('Events in 15 minutes and the 15:00 square-off review', True), app=('Dhan token and other matters of the app', True), stocks=('F&O shares: option candidates', False),
              scans=('All other scan results (many on a busy day)', False), news=('Market news', False))
 FRESH = 120                               # seconds: an older message is not shown on the desktop any more
@@ -56,7 +57,7 @@ def kind_of(uid, msg):
     uid, tab, kind = str(uid), msg.get('tab'), msg.get('kind')
     if uid.startswith('steady:') or (uid.startswith('option-retest:') and tab == 'Index Options'):
         return 'calls'
-    for start, key in (('paper:', 'paper'), ('weekly-watch:', 'swing'), ('my-rules:', 'swing'), ('token:', 'app'), ('holidays:', 'app'), ('expiry:', 'stocks')):
+    for start, key in (('paper:', 'paper'), ('weekly-watch:', 'swing'), ('my-rules:', 'swing'), ('nextday:', 'nextday'), ('token:', 'app'), ('holidays:', 'app'), ('expiry:', 'stocks')):
         if uid.startswith(start):
             return key
     if kind == 'event' or str(msg.get('title', '')).startswith('Intraday · review open paper'):

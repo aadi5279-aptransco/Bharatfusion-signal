@@ -976,6 +976,12 @@ def create_app(service=None):
         try:return jsonify(service.strong.intraday() if name=='intraday' else service.strong.tab(name))
         except Exception as exc:return jsonify(error=f'The strong stocks list could not be made: {type(exc).__name__}'),503
 
+    @app.get('/api/v1/market-insights/next-day')
+    def next_day():
+        # The plan for the next session of NIFTY and SENSEX, as it was last made. Research only; nothing is ordered.
+        try:return jsonify(service.next_day.snapshot())
+        except Exception as exc:return jsonify(error=f'The analysis could not be read: {type(exc).__name__}'),503
+
     @app.get('/api/v1/market-insights/my-rules/<name>')
     def my_rules(name):
         # The user's rules for swing trading and for investing, as the list that leads three tabs. Research only; nothing is ordered.

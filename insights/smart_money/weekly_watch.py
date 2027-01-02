@@ -10,7 +10,8 @@ Each point of the picture as a rule, on the last session of the week and with no
 The picture gives no entry and no stop. Ours, the version that did best on the earlier period (weekly_watch_study.py): buy next week above the week's high; out
 on a daily close under the band (SL1, sold at the next open), at 3 ATR under the last session's high (SL2), at three times the risk, or after 20 sessions.
 
-The list is made on Saturday or Sunday when the app runs, from the prices to Friday; if it did not run then, at the next start. `Weekly` is the clock of that,
+The list is made whenever the app is open after the week's last close (Friday, or Thursday before a Friday holiday), as soon as the evening's price table has that day, and through
+the weekend until the next open; if the app did not run then, at the next start. `Weekly` is the clock of that,
 the work is done in a process of its own:  python -m insights.smart_money.weekly_watch
 """
 from __future__ import annotations
@@ -115,18 +116,24 @@ def text():
             'not beat the average share. So it is a list to watch, not a proven strategy.')
 
 
-def week_end(today, closed=None):
-    """The last session of the last finished week: on Saturday and Sunday that of the week just over, on other days that of the week before."""
+OVER = (15, 40)                                                    # the last daily candle of a session is there
+
+
+def week_end(now, closed=None):
+    """The last session of the last finished week. A week is finished when its last session has closed: on a Friday from 15:40 (on the Thursday when Friday is a holiday), and through
+    the weekend to the next open. now: a datetime, or a date for a moment before its close."""
     if closed is None:
         from insights import holidays as HOL
         closed = lambda d: HOL.name(d, 'NSE')
-    d = today-timedelta(days=1)
-    while d.weekday() != 4:
-        d -= timedelta(days=1)
-    for _ in range(5):
-        if not closed(d):
-            return d
-        d -= timedelta(days=1)
+    day, over = (now.date(), (now.hour, now.minute) >= OVER) if isinstance(now, datetime) else (now, False)
+    friday = day+timedelta(days=4-day.weekday())
+    for week in range(2):                                           # this week, then the one before
+        for back in range(5):
+            d = friday-timedelta(days=7*week+back)
+            if not closed(d):
+                if d < day or (d == day and over):
+                    return d
+                break
     return None                                                     # a week without a session
 
 
@@ -193,7 +200,7 @@ def one_list(p, days, symbols, dhan, industry, i):
 def build(t, pn, dhan, home, industry, now=None, closed=None):
     """Write the list of the last finished week and the KEEP lists before it. None, and the old file stays, while that week's last prices are missing."""
     now = now or datetime.now()
-    end = week_end(now.date(), closed)
+    end = week_end(now, closed)
     days = [str(d) for d in pn.days]
     if end is None or str(end) not in days:
         return None
@@ -247,7 +254,7 @@ def snapshot(home, broker=None, now=None, live=False, every=60):
 
 
 class Weekly:
-    """Makes the list on Saturday or Sunday while the app runs, or at the next start when it did not run then. Called every half minute by the smart money thread."""
+    """Makes the list from the last close of the week to the next open while the app runs, or at the next start when it did not run then. Called every half minute by the smart money thread."""
     RETRY = 1800.
 
     def __init__(self, root, panel_day, building=lambda: False, tell=None, spawn=None, closed=None):
@@ -255,7 +262,7 @@ class Weekly:
         self.spawn, self._proc, self._last, self._told = spawn or self._spawn, None, -1e9, set()
 
     def due(self, now):
-        end = week_end(now.date(), self.closed)
+        end = week_end(now, self.closed)
         d = load(self.home) or {}
         return end is not None and d.get('week', '') < str(end) and (self.panel_day() or '') >= str(end)
 

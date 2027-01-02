@@ -65,7 +65,7 @@ export function EvidenceCard({r}){
    r.outcome&&e('p',null,r.outcome.status||r.review||'Awaiting outcome',r.outcome.net_r!=null?' · '+value(r.outcome.net_r)+' R after costs':''));
 }
 
-const titles={dashboard:'Top opportunities','pre-market':'08:00 watchlist evidence','pre-market-live':'Post-open breakout evidence',
+const titles={dashboard:'Top opportunities','pre-market':'Premarket watchlist evidence','pre-market-live':'Post-open breakout evidence',
  'fii-stock-deals':'Disclosed trades and chart evidence',positional:'Positional setup evidence',
  'index-options':'Index option setup evidence','fo-stocks':'Stock option setup evidence','swing-trades':'Swing setup evidence',btst:'Overnight setup evidence',
  'btst-closing':'Closing-strength evidence',multibagger:'Base and fundamental evidence',intraday:'Intraday setup evidence',analyse:'Chart and model evidence'};
