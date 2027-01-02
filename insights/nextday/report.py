@@ -28,8 +28,9 @@ TESTED = dict(
           dict(name='The same after the US session, Asia still closed', earlier='59%; 53%', later='58%; 49%', said='a smaller edge'),
           dict(name='The same in the evening before', earlier='53%; 53%', later='46%; 49%', said='no edge: no direction is called'),
           dict(name='Close above or below the OPENING price', earlier='53%; 53%', later='51%; 51%', said='no edge: after the open use Index Options'),
-          dict(name='Expected range for the day (made to hold 80%)', earlier='held on 81% of days', later='74%', said='reliable'),
-          dict(name='Side of an opening gap of 0.2% or more', earlier='89% right at 9:00', later='84%', said='reliable')])
+          dict(name='Expected range for the day (made to hold 80%)', earlier='held on 81% of days', later='74%', said='holds, a little less often lately'),
+          dict(name='Side of an opening gap of 0.2% or more', earlier='89% right at 9:00', later='84%', said='reliable'),
+          dict(name='"Usually between" for the opening price (made to hold 80%)', earlier='set on these years', later='held on 61 to 69% of days', said='too narrow lately: expect it to open outside on one day in three')])
 READ = dict(EVENING='from the close only: the world\'s night is not known yet', NIGHT='with the US session, yields and crude; Asia has not opened yet',
             MORNING='with the US session and how Tokyo and Hong Kong opened')
 

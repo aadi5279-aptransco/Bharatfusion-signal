@@ -5,11 +5,79 @@ import tempfile
 import threading
 import time
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
+import numpy as np
+import pandas as pd
+
 from insights.config import IST
+from insights import premarket_setups as ps
 from insights.service import InsightsService
 from insights.tests.test_premarket_8am import MockDailyBroker
+
+
+def table(folder, last='2026-11-12', names=('GAIN', 'LOSS'), n=90):
+    """A small evening price table with made-up prices, like smart_money/panel.npz."""
+    days = pd.bdate_range(end=last, periods=n).strftime('%Y-%m-%d').to_numpy().astype(str)
+    close = np.linspace(100, 130, n)[:, None]*np.ones((1, len(names)))
+    (Path(folder)/'smart_money').mkdir(parents=True, exist_ok=True)
+    np.savez(Path(folder)/'smart_money'/'panel.npz', days=days, symbols=np.array(names), open=close-.5, high=close+1, low=close-1, close=close, volume=np.full_like(close, 9e6))
+
+
+class EveningTableTests(unittest.TestCase):
+    """31 December 2026: Dhan refused 216 of 220 shares and the four others were kept as the whole list for two days."""
+    AT = datetime(2026, 11, 12, 20, 0, tzinfo=IST)
+
+    def test_only_a_table_that_has_the_session_is_used(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertIsNone(ps.evening_table(folder, '2026-11-12'))                       # no table yet
+            table(folder, last='2026-11-11')
+            self.assertIsNone(ps.evening_table(folder, '2026-11-12'))                       # still yesterday's
+            table(folder, last='2026-11-13')
+            read = ps.evening_table(folder, '2026-11-12')                                    # a newer table: nothing after the session is seen
+            self.assertEqual(str(read('gain').index[-1].date()), '2026-11-12')
+            self.assertIsNone(read('NOT THERE'))
+            self.assertEqual(list(read('GAIN').columns), ['open', 'high', 'low', 'close', 'volume'])
+
+    def test_a_share_that_did_not_trade_that_day_is_left_to_dhan(self):
+        with tempfile.TemporaryDirectory() as folder:
+            table(folder); p = Path(folder)/'smart_money'/'panel.npz'
+            with np.load(p) as z: data = {k: z[k] for k in z.files}
+            for c in ('open', 'high', 'low', 'close', 'volume'): data[c][-1, 1] = np.nan
+            np.savez(p, **data); read = ps.evening_table(folder, '2026-11-12')
+            self.assertIsNotNone(read('GAIN')); self.assertIsNone(read('LOSS'))
+
+    def test_the_list_is_made_from_the_table_without_asking_dhan(self):
+        with tempfile.TemporaryDirectory() as folder, patch('insights.service._holiday_set', return_value=set()):
+            svc = InsightsService(MockDailyBroker(), folder)
+            names = tuple(x.get('ticker', x['symbol']) for x in svc.instruments() if x.get('kind') == 'stock')
+            table(folder, names=names)
+            with patch.object(svc.broker, 'daily', side_effect=AssertionError('no request is needed')):
+                got = svc.scan_premarket(self.AT)
+            self.assertEqual((got['assessed'], got['unavailable_count'], got['previous_session']), (len(names), 0, '2026-11-12'))
+
+    def test_a_list_with_few_shares_is_not_the_whole_one_and_never_replaces_a_fuller_one(self):
+        self.assertFalse(ps.complete(dict(assessed=4, coverage_pct=1.8))); self.assertFalse(ps.complete({}))
+        self.assertTrue(ps.complete(dict(assessed=219, coverage_pct=99.5))); self.assertFalse(ps.complete(dict(assessed=219, coverage_pct=99.5, mixed_data_dates=True)))
+        with tempfile.TemporaryDirectory() as folder, patch('insights.service._holiday_set', return_value=set()):
+            svc = InsightsService(MockDailyBroker(), folder); whole = svc.scan_premarket(self.AT)
+            self.assertGreater(whole['assessed'], 1)
+            good = svc.broker.daily; only = next(x['id'] for x in svc.instruments() if x.get('kind') == 'stock')
+            def refuse(item, *a, **k):
+                if item['id'] != only: raise ValueError('refused')
+                return good(item, *a, **k)
+            with patch.object(svc.broker, 'daily', side_effect=refuse): svc.scan_premarket(self.AT)
+            self.assertEqual(svc.snapshot('pre-market')['assessed'], whole['assessed'])
+
+    def test_after_a_start_at_the_weekend_it_waits_for_the_table_but_not_for_ever(self):
+        from types import SimpleNamespace
+        with tempfile.TemporaryDirectory() as folder, patch('insights.service._holiday_set', return_value=set()):
+            svc = InsightsService(MockDailyBroker(), folder); at = datetime(2026, 11, 14, 11, 0, tzinfo=IST)
+            sm = dict(asof='2026-11-12'); svc.smart_money = SimpleNamespace(expected_day=lambda now: '2026-11-13', has_history=lambda: True, daily=lambda: sm)
+            self.assertTrue(svc._evening_table_coming(at, '2026-11-13'))
+            sm['asof'] = '2026-11-13'; self.assertFalse(svc._evening_table_coming(at, '2026-11-13'))      # it is there
+            sm['asof'] = '2026-11-12'; svc._born -= 1300; self.assertFalse(svc._evening_table_coming(at, '2026-11-13'))   # twenty minutes are over
 
 
 class BackgroundRebuildTests(unittest.TestCase):

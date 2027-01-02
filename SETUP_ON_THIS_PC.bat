@@ -250,6 +250,7 @@ echo the browser closed. Click the bell at the top right to choose what is shown
 echo The tab Pre-Market 8 AM is now called Premarket analysis. It shows what NIFTY and SENSEX can do in the next session: direction call, likely opening,
 echo usual range, levels, trendlines, three scenarios and 21 analyses. It is made whenever the app is open from 15:40 to 9:00, also at night and at
 echo weekends. In the test the call of the morning was right on 62%% of days ^(a guess: 49%%^), the call from the close alone was no better than a guess.
+echo The list of shares near a breakout now reads all 220 shares from the evening price table, in seconds, also when Dhan refuses requests.
 echo The weekend list of Swing Trades is made from Friday's close to the next open, not only on Saturday and Sunday.
 echo.
 echo Paper trades are kept in %USERPROFILE%\.bharatsignal-insights\technical\paper_options.json and survive this setup.

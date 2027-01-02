@@ -21,6 +21,17 @@ EARLIER, 2014 to November 2025, 2,926 sessions, NIFTY | SENSEX:
   oc            right 53.2% | 53.7%, exactly the plain share, in the evening and in the morning                                                    no edge: nothing here tells where it goes after
                                                                                                                                                 the open
   range         the 80% band held 77 to 85% of the days of every year (both indices); the size misses by 31% against 46% for a plain average
+LATER, December 2025 to December 2026, 268 sessions, read once on 2 January 2027 (this period is used now: nothing may be tuned on it), NIFTY | SENSEX:
+  EVENING cc    right 46.3% | 43.7% against 48.9% | 47.4%                     no edge: the small one of the earlier years is gone, so the app calls no direction from the close alone
+  MORNING cc    right 61.6% | 61.6%; on clear days 62.8% | 62.1%; where it said 69% it happened on 72% | 68%                                       the edge holds
+  oc            right 50.7% | 54.9%, again exactly the plain share                                                                               no edge
+  range         the 80% band held 74.3% | 73.5% of the days
+Added after LATER had been read, one fixed version each, nothing chosen on the result (EARLIER, then LATER):
+  NIGHT cc      US session, yields and crude known, Asia not: right 59.4% | 58.9%, then 57.8% | 59.0%
+  OPEN          side of a gap of 0.2% and more right 88.6% | 90.4%, then 84.4% | 85.9% in the MORNING (85.1% | 87.9%, then 77.2% | 76.0% at NIGHT); the opening price missed by 0.28% | 0.26%,
+                then 0.32% | 0.36% of the index (no forecast: 0.39% | 0.36%, then 0.42% | 0.44%); its band, made for 80% of the days, held only 69% | 61% of them in LATER
+  After a gap   (to November 2025) small gaps up were filled on 78% of days, middle ones 49%, large ones 24%; going on beyond the open was about a coin toss
+
   LightGBM was better by 2 points of log loss in 1,000 for the MORNING (44.3 against 42.2), which changes no day worth speaking of; the ridge is used, because its reasons can be shown.
 
   python -m insights.nextday.study EARLIER | FIT | LATER | NIGHT | OPEN

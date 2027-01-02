@@ -114,6 +114,7 @@ class InsightsService:
         # Restore a prior close's readonly watchlist across app restarts.
         # Never persist Dhan tokens, SDK objects or trading orders.
         self._premarket_path=self.root/'premarket_watch.json'
+        self._born=time.monotonic()
         try:
             saved=json.loads(self._premarket_path.read_text(encoding='utf-8'))
             if (isinstance(saved,dict) and
@@ -1260,6 +1261,15 @@ class InsightsService:
         with self._lock:self._manual_refresh['pre-market']=dict(status='REBUILDING IN THE BACKGROUND',reason=why,started=local.isoformat(timespec='seconds'))
         return True
 
+    def _evening_table_coming(self,local,expected):
+        """After a start in the evening or at a weekend the table of all prices is made first (two or three minutes): worth waiting for, up to twenty minutes."""
+        sm=getattr(self,'smart_money',None)
+        if sm is None or time.monotonic()-self._born>1200:return False
+        try:
+            want=sm.expected_day(local);have=(sm.daily() or {}).get('asof') or ''
+            return bool(sm.has_history() and want and str(want)>=expected and have<expected)
+        except Exception:return False
+
     def premarket_rebuilding(self):
         t=getattr(self,'_premarket_thread',None)
         return bool(t is not None and t.is_alive())
@@ -1284,9 +1294,12 @@ class InsightsService:
         universe=sorted(all_stocks,key=lambda x:_norm(x['symbol']))[:maximum]
         rows=[];unavailable=0;short=0;stale=0;audit=[]
         expected=completed_session(now,_holiday_set())
+        table=premarket_setups.evening_table(self.root,expected)          # all shares at once, without a request; Dhan only until the evening table has the day
         for item in universe:
             try:
-                if background:                                 # one share at a time; scheduled scans go first
+                known=table(item.get('ticker') or item['symbol']) if table else None
+                if known is not None:daily=known
+                elif background:                                 # one share at a time; scheduled scans go first
                     if not self._job_lock.acquire(timeout=120):
                         unavailable+=1;audit.append(dict(symbol=item['symbol'],ticker=item.get('ticker',''),status='SOURCE ERROR',reason='Scan lock busy for 2 minutes'));continue
                     try:daily=premarket_setups.fetch_daily(self.broker,item,now)
@@ -1331,6 +1344,9 @@ class InsightsService:
                 for row in rows:
                     observed=self.tab_integration.store.observations('NSE_EQ:'+row['instrument_id'],min(now,cutoff))
                     row['preopen_risk']={k:observed[k] for k in ('fo_ban','corporate_action_in_window','result_in_window') if k in observed}
+        kept=self.snapshot('pre-market')                                     # a later scan that got fewer shares never replaces a fuller list of the same session
+        if (kept.get('previous_session')==payload['previous_session']==expected.isoformat() and kept.get('scan_version')==premarket_setups.VERSION
+                and not kept.get('mixed_data_dates') and (kept.get('assessed') or 0)>len(rows)):return kept
         self._update('pre-market',payload,now)
         # Atomic local cache. A crash may leave the old watchlist, which
         # the morning scheduler validates against the expected session.
@@ -1876,9 +1892,10 @@ class InsightsService:
             if not self._job_lock.acquire(timeout=SCHEDULED_WAIT,priority=True):return dict(status='SCAN ALREADY RUNNING')
             try:
                 session=completed_session(local,calendar);expected=session.isoformat();cached=self.snapshot('pre-market')
-                if cached.get('previous_session')==expected and cached.get('assessed',0)>0 and not cached.get('mixed_data_dates'):
+                if cached.get('previous_session')==expected and premarket_setups.complete(cached):
                     return self._prepare_last_session(local,session) or dict(status='PRE-MARKET WATCHLIST SAVED',watchlist_date=expected)
-                key=('offhours-premarket',int(local.timestamp())//300)
+                if self._evening_table_coming(local,expected):return dict(status='WAITING FOR THE EVENING PRICE TABLE')
+                key=('offhours-premarket',int(local.timestamp())//(300 if cached.get('previous_session')!=expected else 1800))
                 if key in self._done:return dict(status='WAITING FOR SOURCE RETRY')
                 self._done.add(key);result=self.scan_premarket(local)
                 return dict(status='PRE-MARKET OFF-HOURS SCAN COMPLETE',assessed=result.get('assessed',0))
@@ -1907,7 +1924,7 @@ class InsightsService:
                 cached=self.snapshot('pre-market')
                 if (prior is not None and cached.get('previous_session')==prior.date().isoformat()
                     and cached.get('scan_version')==premarket_setups.VERSION
-                    and cached.get('assessed',0)>0 and not cached.get('mixed_data_dates')):
+                    and premarket_setups.complete(cached)):
                     self._done.add(key)
                     out=dict(status='PRE-MARKET WATCHLIST READY FROM PRIOR CLOSE',assessed=cached['assessed'])
                 elif (local.hour,local.minute)>=(9,0):
@@ -1935,8 +1952,8 @@ class InsightsService:
                 key=(local.date().isoformat(),'longterm-daily')
                 prepared_count=0
                 cached=self.snapshot('pre-market')
-                ready=(cached.get('previous_session')==local.date().isoformat() and cached.get('assessed',0)>0 and not cached.get('mixed_data_dates'))
-                attempt=('close-premarket',int(local.timestamp())//300)
+                ready=cached.get('previous_session')==local.date().isoformat() and premarket_setups.complete(cached)
+                attempt=('close-premarket',int(local.timestamp())//(300 if cached.get('previous_session')!=local.date().isoformat() else 1800))
                 if not ready and attempt not in self._done and callable(getattr(self.broker,'instruments',None)) and callable(getattr(self.broker,'daily',None)):
                     self._done.add(attempt)
                     try:prepared_count=self.scan_premarket(local).get('assessed',0)
