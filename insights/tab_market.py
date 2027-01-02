@@ -51,6 +51,8 @@ def packets(url,body,now):
     return [row(max(days),max(days)+timedelta(days=7),groups[max(days)])] if days else []
 
 
+CENTRAL_BANKS=('RBI','Federal Reserve','ECB')                # their headlines are market news by themselves
+
 class ContextRefresh:
     def __init__(self,store,fetch=public_json):
         self.store=store;self.fetch=fetch;self.last={};self.state={};self.lock=Lock()
@@ -72,13 +74,19 @@ class ContextRefresh:
     def local_cues(self,service,now):
         """Record news and global prices at first receipt for the 08:00 as-of view."""
         news=service.event_center.snapshot().get('news',[])
+        # Only market news: a headline the event centre tagged (rates, energy, trade, growth, company news) or one from a
+        # business or central-bank feed. A general world headline is not market evidence.
+        # Only a central bank's own feed counts as market news whatever its headline: the BBC Business and PIB feeds also
+        # carry general stories ("Hundreds given free meals at Christmas event" was shown as market news on 21 Dec 2026).
+        news=[a for a in news if a.get('tag') not in (None,'General market context') or a.get('source') in CENTRAL_BANKS]
         for article in news:
             if number(article.get('at')) is None or not str(article.get('url','')).startswith('https://'):continue
             observed=datetime.fromtimestamp(article['at'],IST)
             if observed<=now<observed+timedelta(days=1):
                 self.remember('news',article['title'][:240],observed,observed+timedelta(days=1),article['url'],now)
                 break
-        markets=service.europe_markets.snapshot().get('markets',[])
+        feed=getattr(service,'europe_markets',None)               # The Europe feed was removed from the app on 15 Dec 2026.
+        markets=feed.snapshot().get('markets',[]) if feed else []
         for market in markets:
             if number(market.get('quote_at')) is None or number(market.get('change_pct')) is None:continue
             observed=datetime.fromtimestamp(market['quote_at'],IST)

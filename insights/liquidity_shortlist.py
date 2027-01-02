@@ -12,7 +12,7 @@ def slot(now):
     return f'{t.date()}:{due[-1]}' if due else None
 
 class LiquidityShortlist:
-    def __init__(self,broker,root,limit=MAX_SYMBOLS,pause=1.05,universe=None):
+    def __init__(self,broker,root,limit=MAX_SYMBOLS,pause=0,universe=None):  # The broker transport already limits quote requests.
         self.nifty500=universe
         self.broker=broker;self.path=Path(root)/'liquidity_shortlists.json';self.limit=limit;self.pause=pause
         try:self.state=json.loads(self.path.read_text())

@@ -87,8 +87,12 @@ def parse_master(f,extra_ids=()):
     if 'ASM_GSM_FLAG' in stocks: stocks=stocks[stocks.ASM_GSM_FLAG!='Y']
     items=[dict(symbol=r.SYMBOL_NAME,ticker=getattr(r,'UNDERLYING_SYMBOL',''),id=r.SECURITY_ID,segment='NSE_EQ',instrument='EQUITY',kind='stock') for r in stocks.drop_duplicates('SECURITY_ID').itertuples()]
     # Attach genuine futures and option contracts; never use equity bars as a futures substitute.
+    # Clean the IDs once: the list has over 200,000 contracts and more than 200 stocks use it.
+    contracts_of=f[(f.EXCH_ID=='NSE')&f.INSTRUMENT.isin(['FUTSTK','OPTSTK'])]
+    contracts_of=contracts_of.groupby(contracts_of.UNDERLYING_SECURITY_ID.str.replace(r'\.0$','',regex=True),sort=False)
+    groups=contracts_of.groups
     for item in items:
-        subset=f[(f.EXCH_ID=='NSE')&(f.UNDERLYING_SECURITY_ID.str.replace(r'\.0$','',regex=True)==item['id'])]
+        subset=contracts_of.get_group(item['id']) if item['id'] in groups else f.iloc[:0]
         contracts=[];future_rows=[]
         for row in subset.to_dict('records'):
             try:

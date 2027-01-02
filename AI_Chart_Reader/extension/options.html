@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>AI Chart Reader settings</title>
+<link rel="stylesheet" href="ui.css">
+</head>
+<body class="page">
+<header><strong>AI Chart Reader settings</strong><span class="pill muted" id="version"></span></header>
+
+<section class="card">
+  <label for="serverUrl">Engine address on this PC (only 127.0.0.1 or localhost)</label>
+  <input type="text" id="serverUrl">
+  <label for="captureSec">Look at the chart every … seconds (visual change check, 3 to 60)</label>
+  <input type="number" id="captureSec" min="3" max="60" step="1">
+  <label for="prelimSec">Send a small change (a candle ticking) at most every … seconds</label>
+  <input type="number" id="prelimSec" min="5" max="300" step="1">
+  <label for="fullSec">Send a picture at least every … seconds while monitoring</label>
+  <input type="number" id="fullSec" min="15" max="900" step="1">
+  <label for="minorPct">Small change: share of the chart that must change (%)</label>
+  <input type="number" id="minorPct" min="0.05" max="5" step="0.05">
+  <label for="majorPct">Big change: share of the chart that must change (%)</label>
+  <input type="number" id="majorPct" min="1" max="50" step="0.5">
+  <label><input type="checkbox" id="showOutline"> Show a dashed outline around the chart being watched (hidden in every picture)</label>
+  <label><input type="checkbox" id="showDrawings"> Draw the levels, zones, lines and patterns on the chart (hidden in every picture; they never take a click)</label>
+  <p><button id="save" class="primary">Save</button> <span id="saved" class="small muted"></span></p>
+</section>
+
+<section class="card">
+  <strong>Capture without clicking each time</strong>
+  <p class="small">Chrome lets an extension take screenshots of a tab only after you press its icon on that tab, and forgets this
+    when the tab opens another site. To keep monitoring through page reloads, allow it here. Chrome will say the extension
+    can "read and change all your data on all websites" because screenshots need that permission; the extension still
+    reads only the chart area of the tab you choose to monitor, and only while you monitor it.</p>
+  <p><span id="permState" class="small"></span></p>
+  <button id="grant">Allow capture without a click</button>
+  <button id="revoke">Take this permission back</button>
+</section>
+
+<section class="card">
+  <strong>Chart areas you selected by hand</strong>
+  <table><tbody id="regions"></tbody></table>
+  <p class="small muted">Sites without a saved area use automatic detection.</p>
+</section>
+<script type="module" src="options.js"></script>
+</body>
+</html>

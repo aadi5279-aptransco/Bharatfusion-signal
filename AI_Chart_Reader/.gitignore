@@ -1,0 +1,8 @@
+.venv/
+data/
+__pycache__/
+*.py[cod]
+*.part
+tools/native_host.json
+packages/
+out/

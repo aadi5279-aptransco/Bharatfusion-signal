@@ -83,6 +83,7 @@ def parse_report(raw,kind):
     output=[]
     for line in rows[header_idx+1:]:
         if not line or not any(x.strip() for x in line):continue
+        if line[fields["trade_date"]].strip().upper()=="NO RECORDS":continue     # NSE's way of saying there were no deals.
         if max(fields.values())>=len(line):raise ValueError("Truncated NSE disclosed-deal row")
         d=_date(line[fields["trade_date"]])
         symbol=line[fields["symbol"]].strip().upper()
@@ -199,7 +200,38 @@ class DealStore:
                      ORDER BY trade_date DESC LIMIT 25""").fetchall()
 
 
+ARCHIVE="https://nsearchives.nseindia.com/content/equities/{kind}.csv"   # NSE's file of the latest session only.
+
+
+def _archive(kind,day):
+    """NSE's archive copy, used only when it is dated `day` (its Last-Modified time in IST)."""
+    from email.utils import parsedate_to_datetime
+    url=ARCHIVE.format(kind=kind)
+    request=Request(url,headers={"User-Agent":"Mozilla/5.0 (research; read-only public file)","Accept":"text/csv,text/plain"})
+    try:
+        with urlopen(request,timeout=12) as response:
+            if not response.geturl().startswith("https://nsearchives.nseindia.com/"):
+                raise ValueError("Unexpected NSE archive redirect")
+            stamp=response.headers.get("Last-Modified")
+            data=response.read(2_000_001)
+    except (HTTPError,URLError,TimeoutError,OSError) as exc:
+        raise ValueError("NSE archive deal file inaccessible") from exc
+    try:published=parsedate_to_datetime(stamp).astimezone(IST).date()
+    except (TypeError,ValueError):raise ValueError("NSE archive deal file has no date") from None
+    if published!=day:raise ValueError("NSE archive deal file is for "+published.isoformat())
+    if len(data)>2_000_000:raise ValueError("Deal report too large")
+    return data,url
+
+
 def _fetch(kind,day):
+    """NSE's report page first; when NSE redirects or refuses it, the archive file of the same day."""
+    try:return _report(kind,day)
+    except (ValueError,PermissionError) as first:
+        try:return _archive(kind,day)
+        except ValueError:raise first from None
+
+
+def _report(kind,day):
     if kind not in ("bulk","block"):raise ValueError("Unknown deal kind")
     params=urlencode(dict(optionType=kind+"_deals",
                           **{"from":day.strftime("%d-%m-%Y"),

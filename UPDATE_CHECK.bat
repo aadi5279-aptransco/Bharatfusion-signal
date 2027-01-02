@@ -11,5 +11,5 @@ if errorlevel 1 (
  pause
  exit /b 1
 )
-echo Update checks passed. Open START.bat to launch version 0.7.1.
+echo Update checks passed. Open START_OLD_SCANNER.bat to launch version 0.7.1.
 pause

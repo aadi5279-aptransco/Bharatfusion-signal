@@ -200,7 +200,6 @@ function Workspace({request}){
 }
 
 export default function MultiValidation({request}){
-  const [loaded,load]=useState(false);
-  return h('details',{className:'validation-panel',onToggle:e=>{if(e.currentTarget.open)load(true);}},
-    h('summary',null,'Multi-stock validation'),loaded&&h(Workspace,{request}));
+  // It opens from its own button on Model Health, so it loads at once.
+  return h('section',{className:'section validation-panel'},h('h3',null,'Multi-stock validation'),h(Workspace,{request}));
 }

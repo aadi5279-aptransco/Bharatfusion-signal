@@ -1,9 +1,12 @@
 """Public Market Lab views, isolated from the Dhan scheduler and the trading journal."""
 from concurrent.futures import ThreadPoolExecutor
+import logging
 
-from . import analysis, company, market, universe
+from . import analysis, company, market, signals, traps, universe
 from .cache import Cache
 from .lab import SwingLab
+
+log = logging.getLogger(__name__)
 
 
 class Dashboard:
@@ -55,7 +58,8 @@ class Dashboard:
             except market.SourceError as exc:
                 return ticker, {"warning": str(exc)}
         with ThreadPoolExecutor(max_workers=3) as pool:
-            return {"tiles": dict(pool.map(one, market.INDICES))}
+            tiles = dict(pool.map(one, market.INDICES))
+        return {"tiles": stale_marked(tiles)}
 
     def sectors(self):
         indices, fetched, warning = self.cache.load("indices", 60, market.indices)
@@ -91,7 +95,13 @@ class Dashboard:
                 except market.SourceError:
                     pass
             out = analysis.chart_read(df, tf, daily)
-            out.update(symbol=ticker, timeframe=tf, source="Yahoo Finance public chart", signals=[], trades=[])
+            out.update(symbol=ticker, timeframe=tf, source="Yahoo Finance public chart", signals=[], trades=[], layers=traps.read(df, tf, ticker not in market.INDICES))
+            try:
+                from insights import zones as zone_finder
+                out["zones"] = zone_finder.current(df.tail(600))
+            except Exception as exc:                          # The chart must stay readable without them.
+                log.warning("Zones failed (%s)", type(exc).__name__)
+                out["zones"] = []
             try:
                 if tf == "1d" and ticker not in market.INDICES:
                     f = analysis.swing_input(df, self.fresh_history("NIFTY", "1d"))
@@ -107,6 +117,16 @@ class Dashboard:
                     out["signals"] = analysis.intraday_signals(df, daily, idx)
             except (ValueError, market.SourceError) as exc:
                 out["strategy_note"] = str(exc)
+            share = ticker not in market.INDICES
+            try:
+                nifty = self.fresh_history("NIFTY", tf) if share and tf in signals.DAY else None
+            except market.SourceError:
+                nifty = None
+            try:
+                out["calls"] = signals.read(df, tf, share, nifty)
+            except Exception as exc:                          # The chart itself must stay readable.
+                log.warning("Chart signals failed (%s)", type(exc).__name__)
+                out["calls"] = signals.empty(tf, share, "Signals could not be worked out for this chart.")
             return out
         data, stamp, issue = self.cache.load(("chart", ticker, tf, strategy, mode), 900 if tf == "1d" else 45, build, partial_ttl=25)
         return {**data, "fetched": stamp, "warning": issue}
@@ -134,3 +154,26 @@ class Dashboard:
             return company.note(ticker, members, technical)
         row, stamp, issue = self.cache.load(("company", ticker), 43200, build)
         return {**row, "fetched": stamp, "warning": issue}
+
+
+def stale_marked(tiles):
+    """A tile whose quote is from an earlier day than the newest tile was not updated by the source today (Yahoo can
+    lag on SENSEX after the open): its day change would read 0%, so it is withheld and the tile says why. A tile more
+    than 10 minutes behind the newest on the same day is marked as delayed."""
+    import pandas as pd
+    stamps = {}
+    for k, v in tiles.items():
+        try:
+            stamps[k] = pd.Timestamp(v["as_of"])
+        except (KeyError, TypeError, ValueError):
+            continue
+    if not stamps:
+        return tiles
+    newest = max(stamps.values())
+    for k, t in stamps.items():
+        if t.date() < newest.date():
+            tiles[k] = {**tiles[k], "today": None,
+                        "warning": "Not updated today by the source yet; this is the " + str(t.date()) + " close."}
+        elif (newest-t).total_seconds() > 600:
+            tiles[k] = {**tiles[k], "warning": "Delayed by the source: price from " + t.strftime("%H:%M") + "."}
+    return tiles

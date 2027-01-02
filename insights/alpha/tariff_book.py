@@ -38,6 +38,18 @@ def dated(day, delivery=False):
             return DELIVERY
         return TARIFF
     found=read_record(day)
+    if not found and day>TARIFF.valid_until:
+        # No newer schedule has been reviewed. The bundled one (to 1 Dec 2026) is carried forward, and every result that
+        # uses it says so in its fee version: brokerage and statutory charges rarely change month to month, while a hard
+        # stop here left every Track Record outcome since 2 Dec 2026 unsettled (found live on 21 Dec 2026). Registering a
+        # reviewed schedule for the period (register below) replaces it.
+        from dataclasses import replace
+        if delivery:
+            from insights.alpha.benchmark_strategies import DELIVERY
+            base=DELIVERY
+        else:
+            base=TARIFF
+        return replace(base,version=base.version+'+carried-forward',valid_until=max(day,base.valid_until))
     if not found:
         raise ValueError('A reviewed Dhan NSE EQ tariff is required for '+day.isoformat()+'.')
     key,r=found

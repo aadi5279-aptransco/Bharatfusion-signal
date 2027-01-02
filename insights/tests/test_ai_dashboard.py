@@ -232,5 +232,22 @@ class DashboardTests(unittest.TestCase):
         self.assertIn("balance",r["missing"])
 
 
+
+class StaleTileTests(unittest.TestCase):
+    def test_a_tile_left_on_yesterday_is_marked_and_its_change_withheld(self):
+        from insights.ai_dashboard.service import stale_marked
+        tiles = stale_marked({"NIFTY": {"last": 25565.4, "today": -.4, "as_of": "2026-12-17T09:24:00+05:30"},
+                              "SENSEX": {"last": 83537.32, "today": 0., "as_of": "2026-12-16T15:42:00+05:30"},
+                              "BANKNIFTY": {"warning": "Index quote unavailable"}})
+        self.assertIsNone(tiles["SENSEX"]["today"])
+        self.assertIn("2026-12-16", tiles["SENSEX"]["warning"])
+        self.assertEqual(tiles["NIFTY"]["today"], -.4)
+        self.assertNotIn("warning", tiles["NIFTY"])
+        tiles = stale_marked({"NIFTY": {"today": -.4, "as_of": "2026-12-17T09:28:33+05:30"},
+                              "SENSEX": {"today": -.16, "as_of": "2026-12-17T09:13:24+05:30"}})
+        self.assertEqual(tiles["SENSEX"]["today"], -.16)
+        self.assertIn("09:13", tiles["SENSEX"]["warning"])
+
+
 if __name__ == "__main__":
     unittest.main()

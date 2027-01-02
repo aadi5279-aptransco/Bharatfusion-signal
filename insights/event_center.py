@@ -9,6 +9,7 @@ from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
 import xml.etree.ElementTree as ET
 from insights.config import IST
+from insights.expiry.timing import moving
 
 SOURCES={
  'PIB':('https://pib.gov.in/RssMain.aspx?ModId=6&Lang=1&Regid=1','rss'),
@@ -18,19 +19,24 @@ SOURCES={
  'ECB':('https://www.ecb.europa.eu/rss/press.html','rss'),
  'BBC Business':('https://feeds.bbci.co.uk/news/business/rss.xml','rss'),
  'BLS calendar':('https://www.bls.gov/schedule/news_release/bls.ics','ics')}
-LABELS={'premarket-followthrough':'Pre-Market 8 AM','analyse-notification':'Analyse','intraday':'Intraday','fo-stocks':'F&O Stocks','index-options':'Index Options','btst':'BTST','btst-closing':'BTST closing','swing-trades':'Swing Trades','positional':'Positional','multibagger':'Multibagger'}
+LABELS={'premarket-followthrough':'Premarket analysis','analyse-notification':'Analyse','intraday':'Intraday','fo-stocks':'F&O Stocks','index-options':'Index Options','btst':'BTST','btst-closing':'BTST closing','swing-trades':'Swing Trades','positional':'Positional','multibagger':'Multibagger'}
 def digest(*parts):return hashlib.sha256('|'.join(map(str,parts)).encode()).hexdigest()
 def safe_url(url):
     try:
         p=urlparse(str(url));return str(url) if p.scheme in ('https','http') and p.hostname and not p.username else ''
     except ValueError:return ''
 def clean(s):return html.unescape(re.sub('<[^>]*>','',str(s))).strip()[:500]
+# British household stories in the BBC feeds: "Will I get the £100 energy payment" was shown as market news on 1 January 2027.
+LOCAL=re.compile(r'£|\b(household|energy (bills?|payments?|price cap)|(gas|electricity|water) bills?|price cap|ofgem|hmrc|pensioners?|council tax|exam(s| results)?|uk)\b',re.I)
 def impact(title):
+    if LOCAL.search(title):return 'General market context','Relevance requires review'
     groups=[(r'\b(cpi|inflation|ppi|interest rate|monetary|fomc|repo|policy rate)\b','Rates / inflation','Banks, rate-sensitive shares, indices'),
             (r'\b(oil|crude|opec|energy|gas)\b','Energy','Oil & gas, airlines, paints'),
             (r'\b(tariff|war|sanction|conflict|trade deal)\b','Global risk / trade','Indices, exporters, importers'),
             (r'\b(gdp|employment|payroll|jobs|unemployment|industrial production|budget|tax|gst)\b','Growth / policy','Indices and cyclical sectors'),
-            (r'\b(earnings|profit|results|merger|acquisition)\b','Company news','Named companies and peers')]
+            (r'\b(earnings|profit|results|merger|acquisition)\b','Company news','Named companies and peers'),
+            (r'\b(sensex|nifty|stock market|stocks?|shares|sebi|ipo|rupee|bond yields?|fii|fpi|bank of england|wall street)\b',
+             'Markets','Indices and named shares')]
     for pattern,tag,sectors in groups:
         if re.search(pattern,title,re.I):return tag,sectors
     return 'General market context','Relevance requires review'
@@ -98,7 +104,7 @@ def trade_rows(module,payload):
 
 class EventCenter:
     def __init__(self,root,service,fetch=None):
-        self.service=service;self.path=Path(root)/'event_notifications.sqlite';self.lock=threading.RLock();self.stop_event=threading.Event();self.threads=[];self.error='';self.fetch=fetch or self.download
+        self.service=service;self.path=Path(root)/'event_notifications.sqlite';self.lock=threading.RLock();self.stop_event=threading.Event();self.threads=[];self.error='';self.fetch=fetch or self.download;self.desktop=None      # insights/desktop.py: told of every new message
         try:
             self.path.parent.mkdir(parents=True,exist_ok=True)
             with self.db() as db:db.executescript('''CREATE TABLE IF NOT EXISTS items(id TEXT PRIMARY KEY,source TEXT,kind TEXT,at REAL,body TEXT);
@@ -120,8 +126,9 @@ CREATE TABLE IF NOT EXISTS alerts(seq INTEGER PRIMARY KEY AUTOINCREMENT,uid TEXT
         now=time.time() if now is None else now
         msg=dict(title=title[:200],body=body[:1800],tab=tab,kind=kind,url=safe_url(url))
         with self.lock,self.db() as db:
-            db.execute('INSERT OR IGNORE INTO alerts(uid,created,body) VALUES(?,?,?)',(uid,now,json.dumps(msg)))
+            new=db.execute('INSERT OR IGNORE INTO alerts(uid,created,body) VALUES(?,?,?)',(uid,now,json.dumps(msg))).rowcount==1
             db.execute('DELETE FROM alerts WHERE created<?',(now-30*86400,))
+        if new and self.desktop is not None:self.desktop.push(uid,msg,now)
     def refresh_source(self,source):
         url,kind=SOURCES[source];now=time.time()
         try:
@@ -140,6 +147,10 @@ CREATE TABLE IF NOT EXISTS alerts(seq INTEGER PRIMARY KEY AUTOINCREMENT,uid TEXT
         except Exception:
             with self.lock,self.db() as db:
                 db.execute("INSERT INTO sources VALUES(?,NULL,?) ON CONFLICT(name) DO UPDATE SET error=excluded.error",(source,'Source unavailable or format changed; retrying'))
+    def backed(self,symbol,side):
+        """An index message only when all four tools of its plan agree on that side (expiry/engine.backs)."""
+        engine=getattr(self.service,'expiry',None)
+        return engine is None or engine.backs(symbol,side)
     def collect(self,now=None):
         now=time.time() if now is None else now;day=datetime.fromtimestamp(now,IST).date().isoformat()
         local=datetime.fromtimestamp(now,IST)
@@ -158,7 +169,7 @@ CREATE TABLE IF NOT EXISTS alerts(seq INTEGER PRIMARY KEY AUTOINCREMENT,uid TEXT
                 for r in trade_rows(module,p):
                     if (r.get('tab_evidence') or {}).get('blockers'):continue
                     symbol=str(r.get('symbol') or r.get('underlying') or '');strategy=str(r.get('strategy') or r.get('setup') or 'Research ranking');side=str(r.get('direction') or r.get('side') or '')
-                    if not symbol:continue
+                    if not symbol or module=='index-options' and not (moving(symbol,local) and self.backed(symbol,side)):continue    # index options: only in the movement times, and when the plan confirms it
                     kind='watch' if r.get('notification_watch') or module=='multibagger' else 'research'
                     vals={k:r.get(k,r.get('spot_'+k)) for k in ('entry','sl','t1','t2')}
                     vals['sl']=vals['sl'] or r.get('stop');vals['t1']=vals['t1'] or r.get('target');vals['t2']=vals['t2'] or r.get('target_3r')
@@ -174,6 +185,8 @@ CREATE TABLE IF NOT EXISTS alerts(seq INTEGER PRIMARY KEY AUTOINCREMENT,uid TEXT
                 s=r.get('signal')
                 if not s:continue
                 c=r['contract'];symbol=c['symbol']
+                name=c.get('underlying') or symbol
+                if not (moving(name,datetime.fromtimestamp(now,IST)) and self.backed(name,s['direction'])):continue    # the movement times of the index, and the plan confirms it
                 self.publish(digest('orderflow',symbol,s['confirmed_at']),f'Index Options — {symbol} — order-flow research',
                              f'{s["direction"]} · Entry {s["entry"]} · SL {s["sl"]} · T1 {s["t1"]} · T2 {s["t2"]} · {s["reason"]}. FUTURES reference levels, NOT option premiums.','Index Options','research',now)
         except Exception:pass
@@ -223,6 +236,8 @@ CREATE TABLE IF NOT EXISTS alerts(seq INTEGER PRIMARY KEY AUTOINCREMENT,uid TEXT
         with self.lock,self.db() as db:
             if notification_id is not None:db.execute('UPDATE alerts SET seen=1 WHERE seq=?',(notification_id,))
             else:db.execute('UPDATE alerts SET seen=1 WHERE seq<=?',(through,))
+            left=db.execute('SELECT count(*) FROM alerts WHERE seen=0').fetchone()[0]
+        if not left and self.desktop is not None:self.desktop.read()
     def start(self):
         if self.threads or self.error:return
         self.stop_event.clear()

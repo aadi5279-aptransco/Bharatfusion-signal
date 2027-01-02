@@ -176,6 +176,10 @@ class Phase4Tabs(TestCase):
         item=dict(kind='index',symbol='BANKNIFTY',id='25')
         self.assertEqual(contract_terms(master,item,'1','2026-11-23',40000,'PE'),dict(lot_size=30,tick_size=.05))
         self.assertEqual(contract_terms(master,item,'1','2026-11-23',40000,'CE'),{})
+        # In Dhan's real file BANKNIFTY options carry 26009, not the 25 of the price feed.
+        real=master.assign(UNDERLYING_SECURITY_ID='26009',UNDERLYING_SYMBOL='BANKNIFTY')
+        self.assertEqual(contract_terms(real,item,'1','2026-11-23',40000,'PE'),dict(lot_size=30,tick_size=.05))
+        self.assertEqual(contract_terms(real.assign(UNDERLYING_SYMBOL='NIFTY'),item,'1','2026-11-23',40000,'PE'),{})
         self.assertIsNone(tick_rupees(0))
 
     def test_iv_uses_prior_session_closes_for_the_exact_contract(self):
@@ -234,12 +238,16 @@ class Phase4Tabs(TestCase):
         with self.assertRaisesRegex(ValueError,'Missing execution candle'):
             replay(view,NOW,f.iloc[:1],NOW+timedelta(minutes=10),set())
 
-    def test_expired_fee_schedule_cannot_create_net_result(self):
+    def test_expired_fee_schedule_is_carried_forward_and_labelled(self):
+        # Changed 21 Dec 2026: the bundled schedule ended on 1 Dec and the hard stop left every Track Record outcome since
+        # then unsettled. The last reviewed schedule is carried forward, and the result says so in its fee versions.
         at=NOW.replace(month=12,day=7)
         v=self.view('intraday',plan(at=at),at)
         f=candles(at+timedelta(minutes=5),[(100,105,97,102,10000)])
-        with patch('insights.alpha.tariff_book.read_record',return_value=None),self.assertRaisesRegex(ValueError,'tariff'):
-            replay(v,at,f,at+timedelta(minutes=10),set())
+        with patch('insights.alpha.tariff_book.read_record',return_value=None):
+            got=replay(v,at,f,at+timedelta(minutes=10),set())
+        self.assertGreater(got['costs_inr'],0)
+        self.assertTrue(all(x.endswith('+carried-forward') for x in got['fee_versions']))
 
     def test_cash_auction_tail_must_be_known_for_overnight_replay(self):
         at=NOW.replace(hour=15,minute=4)

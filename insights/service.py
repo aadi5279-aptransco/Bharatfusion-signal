@@ -6,6 +6,8 @@ from datetime import datetime,timedelta
 from zoneinfo import ZoneInfo
 import pandas as pd
 from insights.config import IST,ROOT,WATCHLIST,MAX_SYMBOLS,is_market_session
+from insights import holidays
+from insights.exchange_calendar import closures
 from insights.db import Journal
 from insights import tab_evidence as te
 from insights.tab_integration import TabIntegration, next_day
@@ -13,12 +15,16 @@ from insights.participant_refresh import ParticipantRefresh
 from insights.fii_stock_deals import FIIStockDeals
 from insights.fii_holdings import FIIHoldings
 from insights.stock_scanner import StockScanner
+from insights.job_lock import JobLock
 from insights.positional import PositionalScanner
 from insights.nifty500 import Nifty500Universe
 from insights.orderflow import IndexOrderFlow
-from insights.europe_markets import EuropeMarkets
 from insights.qglp import QGLPResearch
+from insights.smart_money.live import SmartMoney
 from insights.event_center import EventCenter
+from insights.gap_finder import GapFinder
+from insights.triple_ema_finder import TripleEma
+from insights.option_retest_finder import OptionRetest
 from insights.premarket_followthrough import PremarketFollowthrough,prior_session,completed_session
 from insights.liquidity_shortlist import LiquidityShortlist, key as liquidity_key
 from insights.brokers.dhan import DhanReadOnly,BrokerUnavailable
@@ -39,13 +45,18 @@ def _norm(symbol):
 
 
 def _holiday_set():
+    """NSE's closing days of this year and the ones beside it (insights/holidays.py reads them from NSE), plus the days of the user's
+    own file when it is for this year. None, so the scheduled scans wait, only when this year is known from neither."""
+    year=datetime.now(IST).year
+    official=holidays.calendar(year)
     p=os.getenv('INSIGHTS_HOLIDAY_FILE','')
-    if not p or not Path(p).is_file():return None
-    try:
-        obj=json.loads(Path(p).read_text('utf-8'))
-        if obj.get('year')!=datetime.now(IST).year or not isinstance(obj.get('holidays'),list):return None
-        return set(obj['holidays'])
-    except (OSError,ValueError,TypeError):return None
+    if p and Path(p).is_file():
+        try:
+            obj=json.loads(Path(p).read_text('utf-8'))
+            # An incomplete file can add closures but can never reopen a published one.
+            if obj.get('year')==year and isinstance(obj.get('holidays'),list):return set(obj['holidays'])|closures(year)|(official or set())
+        except (OSError,ValueError,TypeError,AttributeError):pass
+    return official
 
 
 def _sector_map():
@@ -54,6 +65,29 @@ def _sector_map():
         raw=json.loads(Path(p).read_text('utf-8')) if p else {}
         return {_norm(str(k)):_norm(str(v)) for k,v in raw.items()}
     except (OSError,ValueError,TypeError):return {}
+
+
+SCHEDULED_WAIT=30.   # Seconds a scheduled scan waits for the Dhan scan lock (insights/job_lock.py).
+
+
+LATE_START=20.                                             # seconds
+
+
+class Beside:
+    """One scan that runs beside the round of the others. Asked for while it is still at work, it goes on with what it has: the next round asks again."""
+    def __init__(self,job,stop,failed):
+        self.job=job;self.stop=stop;self.failed=failed;self.now=None;self.wake=threading.Event();self.busy=False
+        threading.Thread(target=self._loop,name='FnoScan',daemon=True).start()
+    def ask(self,now):
+        if self.busy or self.now is not None:return False
+        self.now=now;self.wake.set();return True
+    def _loop(self):
+        while not self.stop.is_set():
+            if not self.wake.wait(1):continue
+            self.wake.clear();now,self.busy,self.now=self.now,True,None
+            try:self.job(now)
+            except Exception as exc:self.failed(exc)
+            finally:self.busy=False
 
 
 class InsightsService:
@@ -66,11 +100,11 @@ class InsightsService:
         self.participant_manager=ParticipantRefresh(self.root,_holiday_set,self._participant_expiries)
         self.fii_deals_manager=FIIStockDeals(self.root,_holiday_set)
         self.fii_holdings_manager=FIIHoldings(self.root)
-        self._lock=threading.RLock();self._job_lock=threading.Lock()
+        self._lock=threading.RLock();self._job_lock=JobLock()     # Scheduled scans are let in ahead of background batches.
         self._instruments=[];self._last_error='';self._timestamps={};self._snapshots={
           'dashboard':{'indices':[],'sectors':[],'status':'WAITING FOR DATA'},
           'intraday':{'signals':[],'buy_signals':[],'sell_signals':[],'status':'WAITING FOR 09:45 SHORTLIST'},
-          'pre-market':{'gainers':[],'losers':[],'status':'WAITING FOR 08:00 PRIOR-SESSION SCAN'},
+          'pre-market':{'gainers':[],'losers':[],'status':'WAITING for the last daily candles. The list is made from 15:40 on, also at night and at weekends.'},
           'btst':{'signals':[],'status':'WAITING FOR 15:00 IST SCAN'},
           'btst-closing':{'candidates':[],'confirmed':[], 'status':'WAITING FOR 14:30 IST PREVIEW'},
           'index-options':{'signals':[],'fib_setups':[],'opening_setups':[],'status':'WAITING FOR OPTION CHAIN'},
@@ -80,6 +114,7 @@ class InsightsService:
         # Restore a prior close's readonly watchlist across app restarts.
         # Never persist Dhan tokens, SDK objects or trading orders.
         self._premarket_path=self.root/'premarket_watch.json'
+        self._born=time.monotonic()
         try:
             saved=json.loads(self._premarket_path.read_text(encoding='utf-8'))
             if (isinstance(saved,dict) and
@@ -89,18 +124,61 @@ class InsightsService:
                 self._snapshots['pre-market']=saved
         except (OSError,ValueError,TypeError):
             pass
+        self._restore_snapshots()
         self.stock_scanner=StockScanner(self.broker,self.root,_holiday_set,self._job_lock)
         self.stock_scanner.integration=self.tab_integration
         self.nifty500=Nifty500Universe(self.broker,self.root)
         self.positional_scanner=PositionalScanner(self.broker,self.root,_holiday_set,self._job_lock,universe=self.nifty500)
         self.positional_scanner.integration=self.tab_integration
         self.qglp_research=QGLPResearch(self.root)
-        self.europe_markets=EuropeMarkets()
+        self.smart_money=SmartMoney(self.broker,self.root,_holiday_set)
+        from insights.fundamentals.service import Fundamentals
+        self.fundamentals=Fundamentals(self.root,self.broker)
+        from insights.fundamentals.shortlist import Shortlists
+        from insights.fundamentals.book import Book
+        self.book=Book(self.fundamentals)               # Fundamentals of every share whose page was read, for the Strong stocks lists.
+        self.shortlists=Shortlists(self.fundamentals,self.smart_money.daily,self._qglp_map,turn=self.book.turn)
+        from insights.strong import Strong
+        self._growth_build=False
+        self.strong=Strong(self.root/'smart_money',self.root,self.book,live=self._quote_round,extra=self._intraday_lists,fno=self.fno_symbols)
+        self.smart_money.jobs.append(self.strong.tick)
+        from insights.my_rules import MyRules
+        from insights.config import is_market_session
+        self.my_rules=MyRules(self.root/'smart_money',self.book,self.strong.table,lambda:{s for s,_ in self.expiry.breadth.lists().get('NIFTY100',[])},self.broker,
+            live=lambda now:is_market_session(now,self.smart_money.holidays()),fno=self._fno_or_none,tell=lambda *a:self.event_center.publish(*a))      # the user's own rules lead Swing Trades, Positional and Multibagger
+        self.smart_money.jobs.append(self.my_rules.tick)
+        from insights.fno_movers import Movers
+        self.movers=Movers(self)                        # The likely big movers of the day, for the top of F&O Stocks.
+        self.smart_money.jobs.append(self.movers.tick)
+        from insights.technical.tab import TechnicalTab
+        self.technical=TechnicalTab(self,_holiday_set)
+        from insights.expiry.engine import ExpiryEngine
+        self.expiry=ExpiryEngine(self,_holiday_set)     # Expiry tool on Index Options and F&O Stocks (insights/expiry).
+        from insights.chart_link import ChartLink
+        self.chart_link=ChartLink(self,_holiday_set)    # Read-only levels and candles for the AI Chart Reader.
+        from insights.combined import Combined
+        self.combined=Combined(self)                    # Technical + fundamental assessment: trading signals and investment decision kept apart.
+        from insights.research_desk import ResearchDesk
+        self.research_desk=ResearchDesk(self)           # INSTITUTIONAL RESEARCH dashboard: a company's history across the engines.
+        from insights.sector_flow import SectorFlow
+        from insights.technical import data as _ta_data
+        self.sector_flow=SectorFlow(self,getattr(self.smart_money,'footprints',None),lambda now:_ta_data.market_open(now,_holiday_set(),dict(segment='IDX_I')))
         self.index_orderflow=IndexOrderFlow(self.broker,self.root,_holiday_set,self._job_lock)
         self.liquidity=LiquidityShortlist(self.broker,self.root,universe=self.nifty500)
         self.premarket_followthrough=PremarketFollowthrough(self,_holiday_set)
         self.event_center=EventCenter(self.root,self)
-        self._done=set();self._thread=None;self._stop=threading.Event()
+        from insights.desktop import Desktop
+        from insights.config import API_PORT
+        from insights.nextday.desk import NextDay
+        self.next_day=NextDay(self,_holiday_set,tell=lambda *a:self.event_center.publish(*a))      # NIFTY and SENSEX of the next session, on Premarket analysis
+        self.desktop=self.event_center.desktop=Desktop(self.root,API_PORT,watch=self.watch_token)      # Windows notifications, also when the browser is closed
+        from insights.smart_money.weekly_watch import Weekly
+        self.weekly=Weekly(self.root,lambda:self.smart_money.daily().get('asof'),self.smart_money.building,lambda *a:self.event_center.publish(*a))
+        self.smart_money.jobs.append(self.weekly.tick)          # the weekly watchlist, on Saturday or Sunday
+        self.gap_finder=GapFinder(self.broker,self.root,_holiday_set)
+        self.triple_ema=TripleEma(self.broker,self.root,_holiday_set,busy=self._job_lock.locked)
+        self.option_retest=OptionRetest(self.broker,self.root,_holiday_set,busy=self._job_lock.locked,notify=self.event_center.publish,backs=self.expiry.backs)
+        self._done=set();self._thread=None;self._stop=threading.Event();self._beside=None
         self._shortlist_date=None
         self._shortlist_finalized=False
         self._shortlist=[]
@@ -145,6 +223,216 @@ class InsightsService:
 
     def participant_positioning(self,now=None):
         return self.participant_manager.summary(now or datetime.now(IST))
+
+    def participant_trend(self,now=None):
+        """FII / DII / Pro / Retail day changes as in the uploaded sheet, with the trend for each NIFTY expiry."""
+        from insights.participant_trend import table
+        from insights.participant_trend_results import RESULT
+        store=self.participant_manager.store
+        data=table(store.history(120),self.participant_manager.expiry_dates())
+        data['tested']=RESULT
+        return data
+
+    def fno_symbols(self):
+        """NSE symbols with stock futures, from the Dhan instrument list, or None when it cannot be read."""
+        try:items=self.instruments()
+        except Exception:return None
+        out=set()
+        for x in items:
+            if x.get('kind')=='stock' and x.get('future'):
+                out.add(_norm(str(x.get('symbol',''))))
+                root=str((x.get('future') or {}).get('symbol','')).split('-')[0]
+                if root:out.add(_norm(root))
+        return out or None
+
+    def opening_top5(self):
+        op=getattr(self.smart_money,'opening',None)
+        if op is None:return dict(note='The smart money engine is not running.')
+        out=op.snapshot()
+        # Shares with stock options are marked, so the F&O Stocks tab can show the same 09:30 and 09:40 reads for them.
+        fno=self.fno_symbols() or set()
+        for x in (out.get('picks') or [])+((out.get('early') or {}).get('picks') or []):x['fno']=_norm(str(x.get('symbol','')))in fno
+        out['fno_known']=bool(fno)
+        return out
+
+    def stretch_0930(self):
+        st=getattr(self.smart_money,'stretch',None)
+        if st is None:return dict(note='The smart money engine is not running.')
+        out=st.snapshot()
+        fno=self.fno_symbols() or set()
+        from insights.smart_money.stretch import annotate
+        out['rows']=annotate(out.get('rows') or [],lambda s:_norm(str(s)) in fno)
+        out['fno_known']=bool(fno)
+        return out
+
+    def _quote_round(self):
+        """The last quote round of the 300 most traded shares (insights/smart_money/footprints.py), or None."""
+        fp=getattr(self.smart_money,'footprints',None)
+        return fp.everything() if fp else None
+
+    def _intraday_lists(self):
+        """(symbol, side, list) of today's other intraday lists, so the Strong stocks row can name them instead of repeating them."""
+        out=[];today=datetime.now(IST).date().isoformat()
+        try:
+            top=self.smart_money.opening.snapshot()
+            for name,d in (('09:30 footprint',top.get('early') or {}),('09:40 footprint',top)):
+                if d.get('day')==today:out+=[(x['symbol'],x['side'],name) for x in d.get('picks') or [] if x.get('side')]
+        except Exception:pass
+        try:
+            for side in ('buy','sell'):
+                out+=[(x['symbol'],x['side'],'Leading sector' if side=='buy' else 'Falling sector') for x in self.sector_flow.snapshot().get(side) or [] if x.get('side')]
+        except Exception:pass
+        try:
+            live=self.smart_money.live()
+            if live.get('day')==today:out+=[(x['symbol'],x['side'],'11:15 strength signal') for x in live.get('signals') or []]
+        except Exception:pass
+        return out
+
+    def stretch_swing(self):
+        """The 25% rule held for a week, for Swing Trades: watch-only, a record of what each listed share did."""
+        st=getattr(self.smart_money,'stretch',None)
+        if st is None:return dict(note='The smart money engine is not running.')
+        fno=self.fno_symbols() or set()
+        return dict(st.swing(lambda s:_norm(str(s)) in fno),fno_known=bool(fno))
+
+    def preopen_imbalance(self):
+        pre=getattr(self.smart_money,'preopen',None)
+        if pre is None:return dict(note='The smart money engine is not running.')
+        return pre.snapshot()
+
+    def chart_verdict(self,symbol):
+        """Today's tested lists that include one share, for the AI Chart Reader's STRONG BUY / STRONG SELL / NO TRADE (the
+        user, 21 Dec 2026). Only a rule whose back-test after costs had a profit factor of 1.1 or more on both periods is
+        marked passes=True; the Chart Reader calls STRONG only from those. Read-only: nothing is ordered."""
+        from insights.smart_money import results as R
+        def passes(t):
+            return all((t.get(p) or {}).get('pf') is not None and t[p]['pf']>=1.1 for p in ('EARLIER','LATER'))
+        def tested(t):
+            return ' · '.join(f"{p}: {t[p]['mean']:+.2f}% a trade, {t[p]['n']} trades, PF {t[p].get('pf','?')}" for p in ('EARLIER','LATER') if p in t)
+        key=_norm(str(symbol));now=datetime.now(IST);today=now.date().isoformat()
+        rules=[]
+        top=self.opening_top5()
+        for read,d,t in (('09:30',top.get('early') or {},R.OPENING_0930),('09:40',top,R.OPENING)):
+            if d.get('day')!=today:continue
+            for x in d.get('picks') or []:
+                if _norm(str(x.get('symbol','')))!=key or x.get('skip'):continue
+                two=(x.get('target') or 1.)>=2
+                rules.append(dict(rule=f'Big money footprints at {read}',side=x['side'],entry=x.get('entry'),stop=x.get('stop'),
+                                  target=x.get('target2') if two else x.get('target1'),state=x.get('state'),net=x.get('net'),
+                                  exit_rule='Enter only on the break of the opening range by 11:15; out at the stop, the target or 15:15.',
+                                  passes=passes(t),tested=tested(t)))
+        st=self.stretch_0930()
+        if st.get('day')==today:
+            for x in st.get('rows') or []:
+                if _norm(str(x.get('symbol','')))!=key:continue
+                stuck=x.get('circuit')=='DO NOT TRADE'      # At its circuit there is no way in or out: never a STRONG call.
+                rules.append(dict(rule='Stretched 25% from the 20-day average at 09:30',side=x['side'],entry=x.get('entry'),stop=None,
+                                  target=None,state='DO NOT TRADE' if stuck else 'CLOSED' if st.get('closed') else 'OPEN',net=x.get('net'),
+                                  exit_rule=x['circuit_text'] if stuck else 'Out at the close. No stop was tested.',
+                                  passes=not stuck and passes(R.STRETCH),tested=tested(R.STRETCH),
+                                  fno=x.get('fno')))
+        return dict(symbol=str(symbol).upper(),day=today,checked=now.isoformat(timespec='seconds'),rules=rules,
+                    note='Only the app\'s lists that passed their back-test after costs on both periods can make a STRONG call.')
+
+    def swing_setups(self):
+        from insights.smart_money import swing_edge
+        from insights.config import IST,is_market_session
+        now=datetime.now(IST)
+        sm=getattr(self,'smart_money',None)
+        live=sm is not None and is_market_session(now,sm.holidays())
+        return swing_edge.snapshot(self.root/'smart_money',self.broker,now,live=live)
+
+    def watch_token(self):
+        """One message when the Dhan token is about to end, one when it has ended."""
+        t=self.health().get('token') or {};until=t.get('expires_at')
+        if not until:return
+        try:when=datetime.fromisoformat(str(until)).astimezone(IST).strftime('%d %b, %H:%M')
+        except ValueError:return
+        if t.get('expired'):self.event_center.publish(f'token:{until}:ended','Dhan token expired',f'It ended on {when}. Live prices and scans are paused until you put a new token into the .env file and start the app again.','Dashboard','app')
+        elif t.get('expires_soon'):self.event_center.publish(f'token:{until}:soon','Dhan token ends soon',f'It is valid until {when}. Renew it in Dhan Web, put it into the .env file and start the app again.','Dashboard','app')
+
+    def _fno_or_none(self):
+        try:return self.fno_symbols() or set()
+        except Exception:return set()
+
+    def rules_tab(self,name):
+        """The list of the user's own rules on a tab (insights/my_rules.py)."""
+        if name=='swing' and not getattr(self,'_base_build',False):
+            from insights.smart_money import base_entry as BE
+            home=self.root/'smart_money'
+            if BE.load(home) is None and (home/'panel.npz').exists():
+                self._base_build=True                  # The first time after an update; from then on the evening build writes it.
+                import subprocess,sys
+                subprocess.Popen([sys.executable,'-m','insights.smart_money.base_entry'],cwd=str(Path(__file__).resolve().parent.parent),env=dict(os.environ,BHARATSIGNAL_INSIGHTS_HOME=str(self.root)),
+                                 stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0)|getattr(subprocess,'BELOW_NORMAL_PRIORITY_CLASS',0))
+        return self.my_rules.tab(name)
+
+    def hold_check(self,symbol):
+        """Who holds the share and why, and whether its figures support holding it (insights/fundamentals/owners.py)."""
+        row=next((r for r in self.strong.table().get('rows',[]) if r['symbol']==str(symbol).strip().upper()),{})
+        return self.fundamentals.hold_check(symbol,traded=row.get('value_cr'),dma200=row.get('sma200'))
+
+    def growth_swing(self):
+        """Setups of companies whose sales growth is speeding up, on Positional (insights/smart_money/growth_swing.py)."""
+        from insights.smart_money import growth_swing as GS
+        home=self.root/'smart_money';now=datetime.now(IST)
+        if GS.load(home) is None and (home/'panel.npz').exists() and not self._growth_build:
+            self._growth_build=True                    # The first time after an update; from then on the evening build writes it.
+            import subprocess,sys
+            subprocess.Popen([sys.executable,'-m','insights.smart_money.growth_swing'],cwd=str(Path(__file__).resolve().parent.parent),env=dict(os.environ,BHARATSIGNAL_INSIGHTS_HOME=str(self.root)),
+                             stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0)|getattr(subprocess,'BELOW_NORMAL_PRIORITY_CLASS',0))
+        try:fno=self.fno_symbols() or set()
+        except Exception:fno=set()
+        try:strong={r['symbol'] for r in self.strong.tab('positional')['rows']}
+        except Exception:strong=set()
+        return GS.snapshot(home,self.book,self.strong.table(),self.broker,now,live=is_market_session(now,self.smart_money.holidays()),fno=fno,strong=strong)
+
+    def weekly_watch(self):
+        """The weekly Super Trend, EMA 34 band and MACD watchlist of Swing Trades (insights/smart_money/weekly_watch.py), made at the weekend."""
+        from insights.smart_money import weekly_watch as WW
+        now=datetime.now(IST);out=WW.snapshot(self.root/'smart_money',self.broker,now,live=is_market_session(now,self.smart_money.holidays()))
+        try:fno=self.fno_symbols() or set()
+        except Exception:fno=set()
+        for r in out['rows']:r['fno']=_norm(r['symbol']) in fno
+        return out
+
+    def own_setups(self,tab):
+        """The user's own strategies: inside candle and 9-21 EMA pullback (swing), Bollinger squeeze (positional); insights/smart_money/own_setups.py."""
+        from insights.smart_money import own_setups as OS
+        home=self.root/'smart_money';now=datetime.now(IST)
+        if OS.load(home) is None and (home/'panel.npz').exists() and not getattr(self,'_own_build',False):
+            self._own_build=True                       # The first time after an update; from then on the evening build writes it.
+            import subprocess,sys
+            subprocess.Popen([sys.executable,'-m','insights.smart_money.own_setups'],cwd=str(Path(__file__).resolve().parent.parent),env=dict(os.environ,BHARATSIGNAL_INSIGHTS_HOME=str(self.root)),
+                             stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0)|getattr(subprocess,'BELOW_NORMAL_PRIORITY_CLASS',0))
+        out=OS.snapshot(home,tab,self.book,self.broker,now,live=is_market_session(now,self.smart_money.holidays()))
+        try:fno=self.fno_symbols() or set()
+        except Exception:fno=set()
+        for r in out['rows']:r['fno']=_norm(r['symbol']) in fno
+        return out
+
+    def _qglp_map(self):
+        try:
+            snap=self.qglp_research.snapshot()
+            return {_norm(r.get('symbol') or ''):dict(status=r.get('status'),rank=r.get('rank'),score=r.get('score')) for r in snap.get('rows',[]) if r.get('symbol')}
+        except Exception:return None
+
+    def smart_money_tab(self,name):
+        from insights.smart_money import view
+        fno=self.fno_symbols() if name=='fno' else None
+        qglp=None
+        if name=='multibagger':
+            try:
+                snap=self.qglp_research.snapshot()
+                qglp={_norm(r.get('symbol') or ''):dict(status=r.get('status'),rank=r.get('rank'),score=r.get('score'))
+                      for r in snap.get('rows',[]) if r.get('symbol')}
+            except Exception:qglp=None
+        data=view.tab(self.smart_money.daily(),name,fno=fno if name=='fno' else None,qglp=qglp,live=self.smart_money.live() if name in ('intraday','fno') else None,
+                      prints=self.smart_money.footprints.snapshot() if name in ('intraday','fno') and getattr(self.smart_money,'footprints',None) else None)
+        if name=='fno' and fno is None:data['fno_note']='The F&O list needs the Dhan instrument list; showing nothing until it can be read.'
+        if name=='multibagger':data['qglp']='Imported' if qglp else 'Import a Screener CSV in the QGLP section to see the fundamentals check here.'
+        data['engine']=self.smart_money.status()
+        return data
 
     def request_participant_refresh(self,now=None):
         """Local-only read-only asynchronous NSE archive request."""
@@ -216,15 +504,122 @@ class InsightsService:
             if name in ('intraday','fo-stocks','swing-trades') and hasattr(self,'liquidity'):payload['liquidity']=self.liquidity.metadata(now)
             payload['updated_at']=now.isoformat();payload['disclaimer']=DISCLAIMER
             self._snapshots[name]=payload;self._timestamps[name]=now.isoformat()
+        self._save_snapshot(name,payload)
+
+    SAVED_TABS=('dashboard','intraday','btst','btst-closing','index-options','fo-stocks','swing-trades','multibagger')
+
+    def _save_snapshot(self,name,payload):
+        """Each tab's last result is kept on disk, so a restart shows it at once instead of an empty tab."""
+        if name not in self.SAVED_TABS:return
+        try:
+            text=json.dumps(payload,default=str)
+            if len(text)>8_000_000:return
+            folder=Path(self.root)/'tab_snapshots';folder.mkdir(parents=True,exist_ok=True)
+            temp=folder/(name+'.json.tmp');temp.write_text(text,encoding='utf-8');temp.replace(folder/(name+'.json'))
+        except (OSError,TypeError,ValueError):
+            pass
+
+    def _restore_snapshots(self):
+        folder=Path(self.root)/'tab_snapshots'
+        for name in self.SAVED_TABS:
+            try:
+                saved=json.loads((folder/(name+'.json')).read_text(encoding='utf-8'))
+                stamp=datetime.fromisoformat(saved['updated_at'])
+            except (OSError,ValueError,TypeError,KeyError):
+                continue
+            if not isinstance(saved,dict) or stamp.tzinfo is None:continue
+            saved['restored_from']=stamp.isoformat()
+            saved['restored_note']=('Saved result from '+stamp.astimezone(IST).strftime('%d %b %Y %H:%M')+
+                                    ' IST, shown until the next scan replaces it.')
+            self._snapshots[name]=saved;self._timestamps[name]=stamp.isoformat()
+
+    def _current(self,name,session):
+        """Whether a tab's saved result already covers the completed `session` (a date)."""
+        snap=self.snapshot(name)
+        # The dashboard also needs to be saved after the close: one taken mid-afternoon (the app stopped at 15:08, say)
+        # has the right date but misses the session's last candles, and was never replaced.
+        if name=='dashboard' and (snap.get('session_date')!=session.isoformat() or not snap.get('indices')):return False
+        try:stamp=datetime.fromisoformat(snap['updated_at']).astimezone(IST)
+        except (KeyError,TypeError,ValueError):return False
+        return stamp>=datetime.combine(session,datetime.min.time(),IST).replace(hour=15,minute=40)
+
+    def _reads_daily(self):
+        return all(callable(getattr(self.broker,n,None)) for n in ('configured','instruments','daily'))
+
+    def _refresh_dashboard(self,local,why):
+        """The dashboard from the latest completed candles. It is an extra: a failure is recorded and never stops the scan after it."""
+        if not self._reads_daily():return False
+        try:
+            self.dashboard(local);return True
+        except Exception as exc:  # noqa: BLE001 - the Pre-Market and daily scans must still run.
+            with self._lock:self._last_error=why+': '+str(exc)[:160]
+            return False
+
+    def _prepare_last_session(self,local,expected,longterm=True):
+        """Outside market hours, fill the dashboard and the daily tabs from the last completed session straight away
+        instead of waiting for the next scheduled scan. Each is done once per session; a dashboard that is still not
+        current is tried again in the next half hour."""
+        done=[];day=expected.isoformat();bucket=int(local.timestamp())//1800
+        if not self._current('dashboard',expected) and ('prepare-dashboard',day,bucket) not in self._done:
+            self._done.add(('prepare-dashboard',day,bucket))
+            if self._refresh_dashboard(local,'prepare dashboard'):done.append('dashboard')
+        if (longterm and self._reads_daily() and ('prepare-longterm',day) not in self._done
+                and not (self._current('swing-trades',expected) and self._current('multibagger',expected))):
+            self._done.add(('prepare-longterm',day))
+            self.scan_longterm(local,swing_keys={liquidity_key(x) for x in self.liquidity.selected('swing-trades',local)})
+            done.append('Swing Trades and Multibagger')
+        return dict(status='PREPARED FROM THE LAST SESSION: '+' and '.join(done)) if done else None
+
+    def _morning_prepare(self,local,calendar):
+        """Before 09:15: the long daily scan only until 08:55, so it never delays the session's first jobs."""
+        try:return self._prepare_last_session(local,completed_session(local,calendar),longterm=(local.hour,local.minute)<(8,55))
+        except (BrokerUnavailable,ValueError,KeyError,TypeError) as exc:
+            with self._lock:self._last_error='prepare: '+str(exc)[:160]
+            return None
 
     def snapshot(self,name):
-        with self._lock:return dict(self._snapshots.get(name,{'status':'UNKNOWN TAB'}))
+        with self._lock:out=dict(self._snapshots.get(name,{'status':'UNKNOWN TAB'}))
+        if name=='index-options' and getattr(self,'expiry',None):
+            # Setups found on the index are shown as option prices (the user, 30 Dec 2026).
+            for key in ('opening_setups','fib_setups'):
+                if out.get(key):out[key]=self.expiry.option_prices(out[key])
+        return out
 
     def health(self):
-        with self._lock:return dict(status=('CONNECTED' if getattr(self.broker,'_last_ok',None) and time.monotonic()-self.broker._last_ok<600 else 'CONFIGURED — UNVERIFIED') if self.broker.configured() else 'NEEDS_DHAN_CONFIGURATION',
-          source='DHAN',read_only=True,orders_enabled=False,data_layer=self.broker.data_status() if callable(getattr(self.broker,'data_status',None)) else {},updated_at=dict(self._timestamps),last_error=self._last_error,
+        token=self.broker.token_state() if callable(getattr(self.broker,'token_state',None)) else {}
+        with self._lock:return dict(status=('TOKEN EXPIRED' if token.get('expired') else 'CONNECTED' if getattr(self.broker,'_last_ok',None) and time.monotonic()-self.broker._last_ok<600 else 'CONFIGURED — UNVERIFIED') if self.broker.configured() else 'NEEDS_DHAN_CONFIGURATION',
+          token=token,
+          source='DHAN',read_only=True,orders_enabled=False,holidays=holidays.status(),data_layer=self.broker.data_status() if callable(getattr(self.broker,'data_status',None)) else {},updated_at=dict(self._timestamps),last_error=self._last_error,
           holiday_calendar='CONFIGURED' if _holiday_set() is not None else 'NOT CONFIGURED — scans blocked',
-          manual_refresh=dict(self._manual_refresh),disclaimer=DISCLAIMER)
+          manual_refresh=dict(self._manual_refresh),disclaimer=DISCLAIMER,
+          scan_lock=self._job_lock.usage() if callable(getattr(self._job_lock,'usage',None)) else None)
+
+    def _official_close(self,item,now,day):
+        """The official close of `item` on `day` from Dhan's daily candles, read once per session day; None if not there."""
+        cache=self.__dict__.setdefault('_official_closes',{})
+        key=(str(item.get('segment')),str(item.get('id')),day.isoformat())
+        if key in cache:return cache[key]
+        try:
+            d=self.broker.daily(item,now,days=12)
+            d=d[[x==day for x in d.index.date]]
+            value=float(d.close.iloc[-1]) if len(d) and float(d.close.iloc[-1])>0 else None
+        except Exception:value=None
+        if value:cache[key]=value
+        return value
+
+    def _beside_failed(self,exc):
+        with self._lock:self._last_error='fo-liquidity-monitor: '+(str(exc)[:160] if isinstance(exc,(BrokerUnavailable,ValueError,KeyError,TypeError)) else type(exc).__name__)
+
+    def keep_dashboard(self,now):
+        """The Dashboard once for every five-minute candle of the session, ten seconds after it closed. True when it was made now."""
+        now=now.astimezone(IST);minute=now.hour*60+now.minute;date=now.date().isoformat()
+        keys={(date,'dashboard'),(date,'dashboard-refresh',minute//5)}
+        if minute<560 or minute>=935 or minute%5==0 and now.second<10 or keys<=self._done or not self.broker.configured() or not is_market_session(now.replace(hour=12),_holiday_set() or ()):return False
+        self._done|=keys                                   # the round of the scans leaves it out
+        try:self.dashboard(now)
+        except Exception:
+            self._done-=keys;raise
+        return True
 
     def dashboard(self,now):
         """Snapshot the most recent *completed* Dhan session, not assumed live prices."""
@@ -247,14 +642,25 @@ class InsightsService:
                 if session.empty:continue
                 change=round((float(session.close.iloc[-1])/float(session.open.iloc[0])-1)*100,2)
                 metadata=dict(session_change=change,session_date=last.date().isoformat(),
-                              asof=last.isoformat())
+                              asof=(last+pd.Timedelta(minutes=5)).isoformat())      # when the candle closed, not when it began
+                # Day change against the previous session's close (the gap is included). The official close of an index
+                # (Dhan's daily candle, as NSE and brokers show it) differs from its last five-minute candle: NIFTY closed at
+                # 25,666.7 on 16 Dec 2026 while its 15:25 candle closed at 25,652.2. The candle is used only if the daily
+                # close for that same session is not available.
+                prior=f[f.index.date<last.date()]
+                if not prior.empty and float(prior.close.iloc[-1])>0:
+                    prev=float(prior.close.iloc[-1]);close=float(session.close.iloc[-1])
+                    official=self._official_close(item,now,prior.index[-1].date())
+                    if official:prev=official
+                    metadata.update(prev_close=round(prev,2),day_points=round(close-prev,2),day_change=round((close/prev-1)*100,2),
+                                    prev_date=prior.index[-1].date().isoformat())
                 if item['kind']=='volatility':
                     observed_vix=dict(value=float(session.close.iloc[-1]),asof=(last+pd.Timedelta(minutes=5)).isoformat(),source='Dhan India VIX completed candle')
                 elif item['kind']=='index':
                     result=index_bias(f,item['symbol']);result.update(metadata)
                     result['trend']=dashboard_trend(f)
                     result['session_points']=round(float(session.close.iloc[-1])-float(session.open.iloc[0]),2)
-                    result['not_live']=(last.date()!=now.date() or not is_market_session(now,_holiday_set()) or (pd.Timestamp(now)-last).total_seconds()>900)
+                    result['not_live']=(last.date()!=now.date() or not is_market_session(now,_holiday_set()) or (pd.Timestamp(now)-last).total_seconds()>900)      # from the start of the candle
                     indices.append(result)
                     if _norm(item['symbol']) in ('BANKNIFTY','NIFTYBANK'):
                         sectors.append(dict(symbol=item['symbol'],sector='Bank',**metadata))
@@ -272,7 +678,7 @@ class InsightsService:
         candle_at=pd.Timestamp(reference['asof']) if reference else None
         age_minutes=(pd.Timestamp(now)-candle_at).total_seconds()/60 if candle_at is not None else None
         not_live=(candle_at is None or candle_at.date()!=now.date()
-                  or not is_market_session(now,_holiday_set()) or age_minutes>15)
+                  or not is_market_session(now,_holiday_set()) or age_minutes>10)
         status=('HISTORICAL SNAPSHOT — NOT LIVE' if not_live else 'READY — SESSION DATA') if indices else 'NO VERIFIED INDEX DATA'
         payload=dict(indices=indices,sectors=sectors,status=status,
                      coverage=dict(indices=len(indices),sectors=len(sectors)),
@@ -296,7 +702,7 @@ class InsightsService:
                 return dict(status='BUSY',error='A manual refresh is already running')
             if self._manual_requested_at is not None and tick-self._manual_requested_at<45:
                 return dict(status='RATE_LIMITED',error='Please allow 45 seconds between refresh requests')
-            if not self._job_lock.acquire(blocking=False):
+            if not self._job_lock.acquire(timeout=10,priority=True):
                 return dict(status='BUSY',error='Scheduled scan is running; retry when it finishes')
             self._manual_requested_at=tick
             requested_at=now.isoformat()
@@ -517,7 +923,7 @@ class InsightsService:
                 quarter=te.fifteen_from_five(five,now)
                 charts=[te.chart(five.tail(320),'5m',item,now,cal),te.chart(quarter,'15m',item,now,cal)]
                 for pattern in te.patterns(charts):
-                    if pattern['pattern'] not in ('Opening Range Breakout','Inside Bar','Bull Flag','Bear Flag','Pennant'):continue
+                    if pattern['pattern'] not in ('Opening Range Breakout','Inside Bar','Bull Flag','Bear Flag','Bull Pennant','Bear Pennant'):continue
                     frame=five if pattern['timeframe']=='5m' else quarter
                     pick=te.pattern_plan(pattern,item,frame,now,vwap_filter=True)
                     if pick:
@@ -821,18 +1227,54 @@ class InsightsService:
         with self._lock:self._analyse_choices_cache=(tick,result)
         return dict(result)
 
-    def analyse(self,symbol,now=None,expiry=None):
+    def analyse_renko(self,symbol,now=None,expiry=None,box=None):
+        from insights import analyse_workflow
+        return analyse_workflow.renko_chart(self,symbol,now or datetime.now(IST),expiry,_holiday_set(),box)
+
+    def analyse_chart(self,symbol,tf,now=None):
+        from insights import analyse_workflow
+        return dict(analyse_workflow.price_chart(self,symbol,tf,now or datetime.now(IST),_holiday_set()),disclaimer=DISCLAIMER)
+
+    def analyse(self,symbol,now=None,expiry=None,record=True):
         from insights import analyse_workflow
         now=now or datetime.now(IST)
         result=dict(analyse_workflow.analyse(
-            self,symbol,now,expiry,_holiday_set(),_norm),
+            self,symbol,now,expiry,_holiday_set(),_norm,record=record),
             disclaimer=DISCLAIMER)
         plan=result.get('entry_plan')
-        if isinstance(plan,dict) and plan.get('entry'):
+        if record and isinstance(plan,dict) and plan.get('entry'):
             self._update('analyse-notification',dict(signals=[dict(plan,symbol=result.get('symbol',symbol),strategy='Analyse conditional scenario',reasons=result.get('reasons',[]),status='CONDITIONAL UNDERLYING RESEARCH')]),now)
         return result
 
-    def scan_premarket(self,now):
+    def _start_premarket_rebuild(self,local,why='late start'):
+        """Rebuild an old Pre-Market list outside the scheduler. Started at 09:12 on 22 Dec 2026, the rebuild ran inside the
+        scheduler and held the scan lock past 09:15 for over 12 minutes: no Dashboard, Index Options or Intraday scan was
+        saved until it ended. In the background it takes the lock one share at a time and steps aside for scheduled scans."""
+        t=getattr(self,'_premarket_thread',None)
+        if t is not None and t.is_alive():return False
+        def run():
+            try:self.scan_premarket(datetime.now(IST),background=True)
+            except (BrokerUnavailable,ValueError,KeyError,TypeError,OSError) as exc:
+                with self._lock:self._last_error='premarket (background): '+str(exc)[:160]
+        self._premarket_thread=threading.Thread(target=run,name='PremarketRebuild',daemon=True)
+        self._premarket_thread.start()
+        with self._lock:self._manual_refresh['pre-market']=dict(status='REBUILDING IN THE BACKGROUND',reason=why,started=local.isoformat(timespec='seconds'))
+        return True
+
+    def _evening_table_coming(self,local,expected):
+        """After a start in the evening or at a weekend the table of all prices is made first (two or three minutes): worth waiting for, up to twenty minutes."""
+        sm=getattr(self,'smart_money',None)
+        if sm is None or time.monotonic()-self._born>1200:return False
+        try:
+            want=sm.expected_day(local);have=(sm.daily() or {}).get('asof') or ''
+            return bool(sm.has_history() and want and str(want)>=expected and have<expected)
+        except Exception:return False
+
+    def premarket_rebuilding(self):
+        t=getattr(self,'_premarket_thread',None)
+        return bool(t is not None and t.is_alive())
+
+    def scan_premarket(self,now,background=False):
         """Dated latest-completed-session stock watchlist, never trade signals.
 
         No current-session quotes or future daily candle is used. Run on
@@ -852,9 +1294,19 @@ class InsightsService:
         universe=sorted(all_stocks,key=lambda x:_norm(x['symbol']))[:maximum]
         rows=[];unavailable=0;short=0;stale=0;audit=[]
         expected=completed_session(now,_holiday_set())
+        table=premarket_setups.evening_table(self.root,expected)          # all shares at once, without a request; Dhan only until the evening table has the day
         for item in universe:
             try:
-                daily=premarket_setups.fetch_daily(self.broker,item,now)
+                known=table(item.get('ticker') or item['symbol']) if table else None
+                if known is not None:daily=known
+                elif background:                                 # one share at a time; scheduled scans go first
+                    if not self._job_lock.acquire(timeout=120):
+                        unavailable+=1;audit.append(dict(symbol=item['symbol'],ticker=item.get('ticker',''),status='SOURCE ERROR',reason='Scan lock busy for 2 minutes'));continue
+                    try:daily=premarket_setups.fetch_daily(self.broker,item,now)
+                    finally:self._job_lock.release()
+                else:
+                    self._breathe('premarket-scan')
+                    daily=premarket_setups.fetch_daily(self.broker,item,now)
                 try:premarket_setups.prepare(daily,now)
                 except (ValueError,TypeError) as exc:
                     short+=1;audit.append(dict(symbol=item['symbol'],ticker=item.get('ticker',''),status='INVALID / SHORT HISTORY',reason=str(exc)));continue
@@ -892,6 +1344,9 @@ class InsightsService:
                 for row in rows:
                     observed=self.tab_integration.store.observations('NSE_EQ:'+row['instrument_id'],min(now,cutoff))
                     row['preopen_risk']={k:observed[k] for k in ('fo_ban','corporate_action_in_window','result_in_window') if k in observed}
+        kept=self.snapshot('pre-market')                                     # a later scan that got fewer shares never replaces a fuller list of the same session
+        if (kept.get('previous_session')==payload['previous_session']==expected.isoformat() and kept.get('scan_version')==premarket_setups.VERSION
+                and not kept.get('mixed_data_dates') and (kept.get('assessed') or 0)>len(rows)):return kept
         self._update('pre-market',payload,now)
         # Atomic local cache. A crash may leave the old watchlist, which
         # the morning scheduler validates against the expected session.
@@ -1038,7 +1493,7 @@ class InsightsService:
     def request_index_refresh(self):
         now=datetime.now(IST)
         if not is_market_session(now,_holiday_set()):return dict(status='BLOCKED',error='Verified market session required')
-        if not self._job_lock.acquire(blocking=False):return dict(status='BUSY',error='Another Dhan scan is running; automatic index scan will catch up')
+        if not self._job_lock.acquire(timeout=10,priority=True):return dict(status='BUSY',error='Another Dhan scan is running; automatic index scan will catch up')
         def work():
             try:self.scan_index_options(datetime.now(IST))
             except Exception:
@@ -1101,6 +1556,7 @@ class InsightsService:
         selected=self.liquidity.selected('fo-stocks',now)
         picks=list(selected)
         for item in picks:
+            self._breathe('fo-liquidity-monitor')           # about ten Dhan reads a share: let waiting batches in between shares
             opening_setups.extend(self._opening_setups(item,now))
             fib_setups.extend(self._fib_setups(item,now))
             future=item.get('future')
@@ -1307,6 +1763,7 @@ class InsightsService:
             verified_fpi_buys=set()
         failures=0;insufficient=0
         for item in universe:
+            self._breathe('longterm-scan')
             try:
                 # At least 20 fully completed months for EMA20 and 300
                 # completed sessions for 200-day/52w templates.
@@ -1421,7 +1878,7 @@ class InsightsService:
         regular_session=is_market_session(local.replace(hour=15,minute=20,second=0,microsecond=0),calendar)
         after_close=(regular_session
                      and (15,40)<=(local.hour,local.minute))
-        # At 08:00 or a later morning startup, use only PRIOR COMPLETED
+        # Whenever the app is open between two sessions the list is made; at 08:00 or a later morning startup, use only PRIOR COMPLETED
         # daily candles. No live 08:00 quote or pre-open trading is implied.
         is_trading_day=is_market_session(local.replace(hour=10,minute=0,second=0,microsecond=0),calendar)
         morning=(8,0)<=(local.hour,local.minute)<(9,15) and is_trading_day
@@ -1432,12 +1889,13 @@ class InsightsService:
                 return dict(status='BLOCKED — calendar unavailable or waiting for final daily candles')
             if not callable(getattr(self.broker,'daily',None)) or not callable(getattr(self.broker,'instruments',None)):
                 return dict(status='BLOCKED — daily source unavailable')
-            if not self._job_lock.acquire(blocking=False):return dict(status='SCAN ALREADY RUNNING')
+            if not self._job_lock.acquire(timeout=SCHEDULED_WAIT,priority=True):return dict(status='SCAN ALREADY RUNNING')
             try:
-                expected=completed_session(local,calendar).isoformat();cached=self.snapshot('pre-market')
-                if cached.get('previous_session')==expected and cached.get('assessed',0)>0 and not cached.get('mixed_data_dates'):
-                    return dict(status='PRE-MARKET WATCHLIST SAVED',watchlist_date=expected)
-                key=('offhours-premarket',int(local.timestamp())//300)
+                session=completed_session(local,calendar);expected=session.isoformat();cached=self.snapshot('pre-market')
+                if cached.get('previous_session')==expected and premarket_setups.complete(cached):
+                    return self._prepare_last_session(local,session) or dict(status='PRE-MARKET WATCHLIST SAVED',watchlist_date=expected)
+                if self._evening_table_coming(local,expected):return dict(status='WAITING FOR THE EVENING PRICE TABLE')
+                key=('offhours-premarket',int(local.timestamp())//(300 if cached.get('previous_session')!=expected else 1800))
                 if key in self._done:return dict(status='WAITING FOR SOURCE RETRY')
                 self._done.add(key);result=self.scan_premarket(local)
                 return dict(status='PRE-MARKET OFF-HOURS SCAN COMPLETE',assessed=result.get('assessed',0))
@@ -1445,12 +1903,15 @@ class InsightsService:
                 self._last_error='premarket: '+str(exc)[:160]
                 return dict(status='PRE-MARKET WATCHLIST UNAVAILABLE')
             finally:self._job_lock.release()
-        if not self._job_lock.acquire(blocking=False):
+        # Waits for the lock (background batches step aside) instead of giving up while a long batch runs.
+        if not self._job_lock.acquire(timeout=SCHEDULED_WAIT,priority=True):
             return dict(status='SCAN ALREADY RUNNING')
+        self._tick_holds=True;self._tick_thread=threading.get_ident()
         if morning:
             try:
                 key=(local.date().isoformat(),'premarket-8am')
-                if key in self._done:return dict(status='PRE-MARKET WATCHLIST ALREADY COMPLETE')
+                if key in self._done:
+                    return self._morning_prepare(local,calendar) or dict(status='PRE-MARKET WATCHLIST ALREADY COMPLETE')
                 # Reuse an after-close batch only if it belongs to the most
                 # recent actual eligible trading day. Weekends and configured
                 # holidays are skipped, without assuming calendar-day minus 1.
@@ -1463,18 +1924,24 @@ class InsightsService:
                 cached=self.snapshot('pre-market')
                 if (prior is not None and cached.get('previous_session')==prior.date().isoformat()
                     and cached.get('scan_version')==premarket_setups.VERSION
-                    and cached.get('assessed',0)>0 and not cached.get('mixed_data_dates')):
+                    and premarket_setups.complete(cached)):
                     self._done.add(key)
-                    return dict(status='PRE-MARKET WATCHLIST READY FROM PRIOR CLOSE',
-                                assessed=cached['assessed'])
-                result=self.scan_premarket(local)
-                self._done.add(key)
-                return dict(status='PRE-MARKET WATCHLIST COMPLETE',
-                            assessed=result.get('assessed',0))
+                    out=dict(status='PRE-MARKET WATCHLIST READY FROM PRIOR CLOSE',assessed=cached['assessed'])
+                elif (local.hour,local.minute)>=(9,0):
+                    self._done.add(key)
+                    self._start_premarket_rebuild(local,'the app started at '+local.strftime('%H:%M')+' with an older list')
+                    out=dict(status='PRE-MARKET WATCHLIST REBUILDING IN THE BACKGROUND')
+                else:
+                    result=self.scan_premarket(local)
+                    self._done.add(key)
+                    out=dict(status='PRE-MARKET WATCHLIST COMPLETE',assessed=result.get('assessed',0))
+                prepared=self._morning_prepare(local,calendar)       # In the same tick, so a repeat call finds nothing left to do.
+                if prepared:out['prepared']=prepared['status']
+                return out
             except (BrokerUnavailable,ValueError,KeyError,TypeError) as exc:
                 with self._lock:self._last_error='premarket: '+str(exc)[:160]
                 return dict(status='PRE-MARKET WATCHLIST UNAVAILABLE')
-            finally:self._job_lock.release()
+            finally:self._tick_holds=False;self._job_lock.release()
         if after_close:
             try:
                 retry_key=(local.date().isoformat(),'phase4-close-replay',int(local.timestamp())//300)
@@ -1485,12 +1952,16 @@ class InsightsService:
                 key=(local.date().isoformat(),'longterm-daily')
                 prepared_count=0
                 cached=self.snapshot('pre-market')
-                ready=(cached.get('previous_session')==local.date().isoformat() and cached.get('assessed',0)>0 and not cached.get('mixed_data_dates'))
-                attempt=('close-premarket',int(local.timestamp())//300)
+                ready=cached.get('previous_session')==local.date().isoformat() and premarket_setups.complete(cached)
+                attempt=('close-premarket',int(local.timestamp())//(300 if cached.get('previous_session')!=local.date().isoformat() else 1800))
                 if not ready and attempt not in self._done and callable(getattr(self.broker,'instruments',None)) and callable(getattr(self.broker,'daily',None)):
                     self._done.add(attempt)
                     try:prepared_count=self.scan_premarket(local).get('assessed',0)
                     except (BrokerUnavailable,ValueError,KeyError,TypeError) as exc:self._last_error='premarket-prep: '+str(exc)[:160]
+                if not self._current('dashboard',local.date()):     # The whole session, once Dhan or NSE has the day's candle.
+                    dash_key=(local.date().isoformat(),'dashboard-close',int(local.timestamp())//1800)
+                    if dash_key not in self._done:
+                        self._done.add(dash_key);self._refresh_dashboard(local,'dashboard')
                 if key in self._done:return dict(status='DAILY LONGTERM ALREADY COMPLETE',premarket_prepared=prepared_count)
                 result=self.scan_longterm(local,swing_keys={liquidity_key(x) for x in self.liquidity.selected('swing-trades',local)})
                 result['premarket_prepared']=prepared_count
@@ -1501,21 +1972,46 @@ class InsightsService:
                 with self._lock:self._last_error='longterm: '+str(exc)[:160]
                 return dict(status='DAILY LONGTERM UNAVAILABLE')
             finally:
-                self._job_lock.release()
+                self._tick_holds=False;self._job_lock.release()
         completed=[]
         try:
             date=now.date().isoformat()
+            pm=self.snapshot('pre-market')
+            try:want=completed_session(local,calendar).isoformat()
+            except (ValueError,TypeError):want=None
+            if want and pm.get('previous_session')!=want and ('premarket-catchup',date,(now.hour*60+now.minute)//15) not in self._done:
+                self._done.add(('premarket-catchup',date,(now.hour*60+now.minute)//15))
+                self._start_premarket_rebuild(local,'the list was from '+str(pm.get('previous_session'))+', not '+want)
             # Catch up once in every five-minute bucket, even at 09:31/09:36.
             # Run the small mapped-index universe before broad stock discovery.
+            # The Dashboard comes before all of them: after a start it used to wait for the liquidity scan, over two minutes (1 January 2027).
+            if (now.hour,now.minute)>=(9,20) and (date,'dashboard') not in self._done:
+                try:
+                    self._breathe('dashboard')
+                    self.dashboard(now);completed.append('dashboard')
+                    self._done|={(date,'dashboard'),(date,'dashboard-refresh',(now.hour*60+now.minute)//5)}
+                except (BrokerUnavailable,ValueError,KeyError,TypeError) as exc:
+                    with self._lock:self._last_error='dashboard: '+str(exc)[:160]
             if (now.hour,now.minute)>=(9,20):
                 index_key=(date,'index-options-monitor',(now.hour*60+now.minute)//5)
                 if index_key not in self._done:
                     try:
+                        self._breathe('index-options-monitor')
                         self.scan_index_options(now);completed.append('index-options-monitor')
                         self._done.add(index_key)
                     except (BrokerUnavailable,ValueError,KeyError,TypeError) as exc:
                         with self._lock:self._last_error='index-options: '+str(exc)[:160]
+            if (now.hour,now.minute)>=(9,20):
+                dash_key=(date,'dashboard-refresh',(now.hour*60+now.minute)//5)
+                if dash_key not in self._done and (date,'dashboard') in self._done:
+                    try:
+                        self._breathe('dashboard-refresh')
+                        self.dashboard(now);completed.append('dashboard-refresh')
+                        self._done.add(dash_key)
+                    except (BrokerUnavailable,ValueError,KeyError,TypeError) as exc:
+                        with self._lock:self._last_error='dashboard: '+str(exc)[:160]
             if (local.hour,local.minute)>=(9,45):
+                self._breathe('liquidity-refresh')
                 self.refresh_liquidity(local)
             jobs=[
                 ('dashboard',(9,20),self.dashboard),
@@ -1542,6 +2038,7 @@ class InsightsService:
                     self._done.add(key)
                     continue
                 try:
+                    self._breathe(name)
                     job(now)
                     completed.append(name)
                     self._done.add(key)
@@ -1554,7 +2051,12 @@ class InsightsService:
                     monitor_key=(date,name,minute//5)
                     if monitor_key in self._done:continue
                     self._done.add(monitor_key)
+                    if name=='fo-liquidity-monitor' and self._beside:
+                        # Thirty option lists at one in three seconds: the other scans do not wait for that.
+                        if self._beside.ask(now):completed.append(name+' (beside)')
+                        continue
                     try:
+                        self._breathe(name)
                         job(now);completed.append(name)
                     except (BrokerUnavailable,ValueError,KeyError,TypeError) as exc:
                         with self._lock:self._last_error=f'{name}: {str(exc)[:160]}'
@@ -1563,6 +2065,7 @@ class InsightsService:
                 if key not in self._done:
                     if 'dashboard' not in completed:
                         try:
+                            self._breathe('dashboard-refresh')
                             self.dashboard(now)
                             completed.append('dashboard-refresh')
                         except (BrokerUnavailable,ValueError,KeyError,TypeError) as exc:
@@ -1571,6 +2074,7 @@ class InsightsService:
                 key=(date,'outcomes',minute//5)
                 if key not in self._done:
                     try:
+                        self._breathe('outcomes')
                         self.reconcile_outcomes(now)
                         from insights.tab_outcomes import reconcile
                         reconcile(self,now,calendar)
@@ -1580,13 +2084,37 @@ class InsightsService:
                         shortlist_count=len(self._shortlist),
                         shortlist_finalized=self._shortlist_finalized)
         finally:
-            self._job_lock.release()
+            if self._tick_holds:
+                self._tick_holds=False
+                self._job_lock.release()
+
+    def _breathe(self,doing=None):
+        """Between two scheduled jobs, let a waiting background batch (Positional, the 09:30 follow-up, index order flow)
+        make one request, then take the lock back with priority. A tick held the lock through every job, 2.5 of every 5
+        minutes and over 4 minutes after a mid-session start, and the Positional scan got no turn all session (21 Dec 2026)."""
+        if getattr(self,'_tick_thread',None) not in (None,threading.get_ident()):return      # a scan beside the round does not hold the lock
+        lock=self._job_lock
+        lock.doing=doing                       # shown in the health report's scan_lock, to find a job that holds it long
+        if not getattr(self,'_tick_holds',False) or not callable(getattr(lock,'others_waiting',None)) or not lock.others_waiting():
+            return
+        self._tick_holds=False
+        lock.release()
+        time.sleep(.5)
+        lock.acquire(priority=True)            # a background batch holds it for one request at a time
+        self._tick_holds=True
 
     def start(self):
         if self._thread:return
-        self.positional_scanner.start()
+        def later():
+            # These three work through hundreds of shares at once. Started with the rest they held up the first page for 5 to 20 seconds
+            # (measured on 1 January 2027), so the page comes first.
+            if self._stop.wait(LATE_START):return
+            for part in (self.positional_scanner,self.gap_finder,self.triple_ema):part.start()
+            try:self.fundamentals.read_funds(datetime.now(IST).date())      # the fund portfolios of the hold check, once a month
+            except Exception:pass
+        threading.Thread(target=later,name='LateStarts',daemon=True).start()
         self.index_orderflow.start()
-        self.europe_markets.start()
+        self.smart_money.start()
         def context_worker():
             while not self._stop.is_set():
                 try:
@@ -1597,7 +2125,22 @@ class InsightsService:
                     self._last_error='Dashboard context: '+type(exc).__name__
                 self._stop.wait(60)
         threading.Thread(target=context_worker,name='MarketContext',daemon=True).start()
+        self._beside=Beside(self.scan_fo,self._stop,self._beside_failed)
+        def dashboard_worker():
+            # Its own rhythm: in the round of the scans, which take longer than five minutes together, the Dashboard came late (1 January 2027).
+            from insights.data_layer.transport import first
+            first()
+            while not self._stop.wait(5):
+                try:self.keep_dashboard(datetime.now(IST))
+                except Exception as exc:
+                    with self._lock:self._last_error='dashboard: '+type(exc).__name__
+        threading.Thread(target=dashboard_worker,name='DashboardRounds',daemon=True).start()
+        threading.Thread(target=holidays.keep,args=(self._stop,self.event_center.publish),name='Holidays',daemon=True).start()
         self.event_center.start()
+        self.desktop.start()
+        self.next_day.start()
+        self.option_retest.start()
+        self.expiry.start()
         self.premarket_followthrough.start()
         from insights.alpha.forward_lab import Forward
         import logging
@@ -1630,6 +2173,9 @@ class InsightsService:
                 # independent worker; no intraday scanner lock/network.
                 try:self.fii_deals_manager.start()
                 except Exception:pass
+                # After the close the Scanner reloads the F&O shares' daily candles once (its own worker and lock).
+                try:self.stock_scanner.daily_refresh(datetime.now(IST))
+                except Exception:pass
                 try:
                     if callable(getattr(self.broker,'check_profile',None)):self.broker.check_profile()
                     self.run_due()
@@ -1641,11 +2187,17 @@ class InsightsService:
     def stop(self):
         if getattr(self, "ai_dashboard", None) is not None:
             self.ai_dashboard.lab.cancel.set()
+        self.gap_finder.stop()
+        self.triple_ema.stop()
+        self.option_retest.stop()
+        self.expiry.stop()
         self._stop.set()
         self.stock_scanner.cancel()
         self.positional_scanner.stop()
         self.index_orderflow.stop()
-        self.europe_markets.stop()
+        self.smart_money.stop()
         self.event_center.stop()
+        self.desktop.stop()
+        self.next_day.stop()
         self.premarket_followthrough.stop()
 

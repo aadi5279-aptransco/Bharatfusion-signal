@@ -1,6 +1,7 @@
 """Price-only calculations: require complete, chronological licensed candles."""
 from __future__ import annotations
 import math
+import numpy as np
 import pandas as pd
 
 
@@ -10,23 +11,43 @@ def clean_bars(frame):
     if not set(cols).issubset(frame.columns):raise ValueError('Missing OHLCV columns')
     f=frame[cols].copy().astype(float).sort_index()
     if f.empty or f.index.has_duplicates or not f.index.is_monotonic_increasing:raise ValueError('Invalid candle ordering')
-    if not f.notna().all().all() or not (f[['open','high','low','close']]>0).all().all() or (f.volume<0).any():raise ValueError('Invalid candle values')
+    if not np.isfinite(f.to_numpy()).all() or not (f[['open','high','low','close']]>0).all().all() or (f.volume<0).any():raise ValueError('Invalid candle values')
     if (f.high<f[['open','close','low']].max(axis=1)).any() or (f.low>f[['open','close','high']].min(axis=1)).any():raise ValueError('Invalid OHLC')
     return f
+
+
+def seeded_average(values, period, alpha):
+    """Seed at the mean of the first period, then apply exponential smoothing."""
+    result = np.full(len(values), np.nan)
+    if len(values) >= period:
+        result[period-1] = np.mean(values[:period])
+        for i in range(period, len(values)):
+            result[i] = result[i-1] + alpha * (values[i] - result[i-1])
+    return result
 
 
 def add_features(frame):
     f=clean_bars(frame)
     if len(f)<201:raise ValueError('Need 201 completed candles for EMA200')
     c=f.close
-    for span in (9,20,21,50,200):f[f'ema{span}']=c.ewm(span=span,adjust=False).mean()
-    tr=pd.concat([(f.high-f.low),(f.high-c.shift()).abs(),(f.low-c.shift()).abs()],axis=1).max(axis=1)
-    f['atr']=tr.ewm(alpha=1/14,adjust=False,min_periods=14).mean()
-    up=f.high.diff();down=-f.low.diff()
-    plus=up.where((up>down)&(up>0),0).ewm(alpha=1/14,adjust=False,min_periods=14).mean()
-    minus=down.where((down>up)&(down>0),0).ewm(alpha=1/14,adjust=False,min_periods=14).mean()
-    dx=100*(plus-minus).abs()/(plus+minus).replace(0,float('nan'))
-    f['adx']=dx.ewm(alpha=1/14,adjust=False,min_periods=14).mean()
+    for span in (9,20,21,50,200):
+        f[f'ema{span}'] = seeded_average(c.to_numpy(), span, 2/(span+1))
+    high, low, close = (f[col].to_numpy() for col in ('high','low','close'))
+    tr = np.maximum.reduce([high[1:]-low[1:], np.abs(high[1:]-close[:-1]), np.abs(low[1:]-close[:-1])])
+    period = 14
+    f['atr'] = np.r_[np.nan, seeded_average(tr, period, 1/period)]
+    up, down = np.diff(high), -np.diff(low)
+    plus = np.where((up>down) & (up>0), up, 0.)
+    minus = np.where((down>up) & (down>0), down, 0.)
+    # Wilder starts directional sums with the first N-1 changes. The common
+    # true-range denominator cancels in DX. A flat interval contributes zero.
+    pos, neg = plus[:period-1].sum(), minus[:period-1].sum()
+    dx = []
+    for i in range(period-1,len(up)):
+        pos = pos - pos/period + plus[i]
+        neg = neg - neg/period + minus[i]
+        dx.append(100*abs(pos-neg)/(pos+neg) if pos+neg else 0.)
+    f['adx'] = np.r_[np.full(period,np.nan), seeded_average(dx,period,1/period)]
     d=f.index.date
     tp=(f.high+f.low+f.close)/3
     f['vwap']=(tp*f.volume).groupby(d).cumsum()/f.volume.groupby(d).cumsum().replace(0,float('nan'))

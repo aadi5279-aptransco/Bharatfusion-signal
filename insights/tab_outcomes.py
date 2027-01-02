@@ -99,10 +99,13 @@ def replay(row,issued,frame,now,calendar,cas_by_day=None):
     return None
 
 
-def reconcile(service,now,calendar,limit=4):
+def reconcile(service,now,calendar,limit=20):
+    # 20 a cycle (was 4): the pre-market live check alone issues about 100 a day, so 4 every five minutes never caught up.
     store=service.tab_integration.store
     for key,issued,row in store.pending(limit):
         if row.get('source_tab')=='model':continue
+        breathe=getattr(service,'_breathe',None)
+        if callable(breathe):breathe('outcomes')          # one Dhan read a signal: let waiting batches in between
         moment=ts(issued)
         if not moment or moment>=now:continue
         status='Waiting for completed execution bars'

@@ -11,11 +11,12 @@ GROUPS = 6
 BOOTSTRAPS = 999
 
 
-def partitions(days):
+def partitions(days,purge_days=1):
     """All 15 pairs of six chronological groups. Purge the whole date either side.
 
     Intraday labels cannot cross their verified session close. A further 24-hour
-    embargo is applied on both sides of each test group.
+    embargo is applied on both sides of each test group. Multi-day labels need a
+    purge longer than their holding period.
     """
     from datetime import date
     groups=[list(g) for g in np.array_split(sorted(set(days)),GROUPS)]
@@ -25,7 +26,7 @@ def partitions(days):
         test=groups[a]+groups[b]
         test_dates=[date.fromisoformat(str(d)) for d in test]
         train=[d for group in groups for d in group
-               if all(abs((date.fromisoformat(str(d))-t).days)>1 for t in test_dates)]
+               if all(abs((date.fromisoformat(str(d))-t).days)>purge_days for t in test_dates)]
         yield (a,b),train,sorted(test)
 
 

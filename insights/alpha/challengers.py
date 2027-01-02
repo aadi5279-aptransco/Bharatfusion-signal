@@ -55,8 +55,11 @@ def geometry_features(models,names,examples):
     return np.column_stack(cols)
 
 
-def splits(rows,dates):
-    """Last independent fit dates calibrate; still later dates set uncertainty."""
+def splits(rows,dates,gap_days=1):
+    """Last independent fit dates calibrate; still later dates set uncertainty.
+
+    gap_days must exceed the longest label so no outcome crosses a boundary.
+    """
     chosen=set(dates)
     groups=defaultdict(list)
     for s in rows:
@@ -66,7 +69,7 @@ def splits(rows,dates):
     if len(active)<MIN_REF+5:
         return None
     ref=active[-max(MIN_REF,len(active)//5):]
-    before=lambda d,b: datetime.fromisoformat(d)+timedelta(days=1)<datetime.fromisoformat(b)
+    before=lambda d,b: datetime.fromisoformat(d)+timedelta(days=gap_days)<datetime.fromisoformat(b)
     rest=[d for d in active if before(d,ref[0])]
     cal=[]
     for d in reversed(rest):
@@ -173,8 +176,8 @@ def regime_filter(base,rows,x,net,weights):
                 split_date=middle,feature_cap=cap)
 
 
-def fit_suite(rows,examples,dates, *, advanced=True):
-    split=splits(rows,dates)
+def fit_suite(rows,examples,dates, *, advanced=True,gap_days=1):
+    split=splits(rows,dates,gap_days)
     if split is None:
         return {}
     train_days,(train,cal,ref),groups,ref_days=split

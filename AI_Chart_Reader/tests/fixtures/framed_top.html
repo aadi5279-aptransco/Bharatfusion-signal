@@ -1,0 +1,11 @@
+<!DOCTYPE html>
+<!-- Broker page with the chart inside a frame (same site like Kite, or another site like a TradingView widget).
+     Placeholders: __SRC__, __LEFT__, __TOP__, __W__, __H__ -->
+<html><head><meta charset="utf-8"><title>Kite</title>
+<style>html, body { margin:0; background:#203040; color:#fff; font:13px Arial, sans-serif; overflow:hidden; }
+  .bar { height:90px; padding:12px 20px; color:#fbbf24; }
+  iframe { position:absolute; left:__LEFT__px; top:__TOP__px; width:__W__px; height:__H__px; border:0; }</style></head>
+<body>
+<div class="bar">Client ID AB1234 · Margin available 50,000 · Positions 2 · P&amp;L +1,250</div>
+<iframe src="__SRC__"></iframe>
+</body></html>

@@ -9,6 +9,17 @@ from insights.strategies import opening_redbar,momentum_query,fib_smc,swing,swin
 from insights.positional import daily_setups,r1_setups
 from insights import swing_gann_wave
 
+# Back-test of this live check (insights/premarket_live_study.py, 22 Dec 2026): the live function replayed on 119 shares'
+# five-minute candles over 466 sessions from Jan 2024 to Nov 2025, every 5 minutes from 09:30 to 11:00, out at the stop,
+# target 1 or 15:05 after 0.1% costs. It lost, and none of the changes written down before the run (BUY only, SELL only,
+# entries by 10:00, the list's own side, one strategy alone) reached a profit factor of 1.1 with 100 trades, so the
+# confirmed setups are watch-only. Dec 2025 onwards was not read: it is kept for a future change.
+BACKTEST=dict(tested=True,watch_only=True,profitable=False,study='insights/premarket_live_study.py',
+    earlier=dict(period='2024-01 to 2025-11',trades=12627,won_pct=44,avg_net_pct=-0.04,profit_factor=0.93),
+    label='Back-tested on 2 years of 5-minute candles (119 shares, Jan 2024 to Nov 2025, 0.1% costs): 12,627 setups, 44% won, '
+          '-0.04% a trade, profit factor 0.93. No tested change (BUY only, SELL only, by 10:00, the list\'s side, one strategy) '
+          'reached a profit factor of 1.1, so these setups are watch-only: a checklist, not trades.')
+
 def completed_session(now,holidays):
     now=now.astimezone(IST)
     if is_market_session(now.replace(hour=10,minute=0),holidays) and (now.hour,now.minute)>=(15,40):return now.date()
@@ -25,6 +36,16 @@ def completed(frame,now,minutes):
     f=clean_bars(frame);f.index=f.index.tz_convert(IST)
     f=f[(f.index+pd.Timedelta(minutes=minutes)<=pd.Timestamp(now))&(f.index.hour*60+f.index.minute>=555)&(f.index.hour*60+f.index.minute<930)]
     return f
+
+def fifteen_from(five):
+    """Fifteen-minute candles from the five-minute ones, aligned to 09:15 like Dhan's. One Dhan request a share instead of
+    two: the 4-minute pass ran out of time for 10 of 29 shares at 09:45 on 22 Dec 2026. A bar still forming is dropped by
+    completed(), which keeps only bars whose 15 minutes have ended."""
+    f=five[['open','high','low','close','volume']].copy()
+    if not isinstance(f.index,pd.DatetimeIndex) or f.index.tz is None:raise ValueError('Timezone-aware candles required')
+    f.index=f.index.tz_convert(IST)
+    return f.resample('15min',origin='start_day',offset='9h15min',label='left',closed='left').agg(
+        dict(open='first',high='max',low='min',close='last',volume='sum')).dropna(subset=['close'])
 
 def assess(five,daily,fifteen,item,now,holidays):
     symbol=item['symbol'];checks=[];plans=[];context=[]
@@ -52,7 +73,7 @@ def assess(five,daily,fifteen,item,now,holidays):
         entry,sl,t1,t2=(float(plan[k]) for k in ('entry','sl','t1','t2'));sign=1 if side=='BUY' else -1
         if not all(math.isfinite(v) and v>0 for v in (entry,sl,t1,t2)) or not (0<sign*(entry-sl)/entry<=.06 and sign*(t1-entry)>0 and sign*(t2-t1)>0):
             record(plan['strategy'],'FILTERED','Invalid target ordering or stop distance');return
-        plan.update(symbol=symbol,status='CONFIRMED CLOSED-CANDLE RESEARCH',signal_at=f.index[-1].isoformat(),level_basis='CASH STOCK PRICES — NOT OPTION PREMIUMS')
+        plan.update(symbol=symbol,status='CONFIRMED CLOSED-CANDLE RESEARCH',signal_at=f.index[-1].isoformat(),level_basis='CASH STOCK PRICES — NOT OPTION PREMIUMS',watch_only=True,backtest=BACKTEST['label'])
         plan['reasons']=list(plan.get('reasons',[]))+['Session liquidity, RVOL, ADX, VWAP, EMA and RSI alignment passed']
         plans.append(plan);record(plan['strategy'],'MATCH','; '.join(plan['reasons']))
     for r in opening_redbar.evaluate(f,now):
@@ -109,8 +130,14 @@ class PremarketFollowthrough:
         try:
             temp=self.path.with_suffix('.tmp');temp.write_text(json.dumps(self.state,allow_nan=False));temp.replace(self.path)
         except (OSError,ValueError,TypeError):self.error='Could not persist morning assessment'
+    # Waits its turn with priority, like a scheduled scan: with a 2-second wait, 25 of 29 shares at 09:35 and 13 of 14 at
+    # 09:40 on 22 Dec 2026 were skipped as busy while the scheduler and the Positional batch shared the lock.
+    WAIT=45
     def call(self,fn):
-        if not self.service._job_lock.acquire(timeout=2):raise ValueError('Dhan scanner busy; data unavailable for this pass')
+        lock=self.service._job_lock
+        try:got=lock.acquire(timeout=self.WAIT,priority=True)
+        except TypeError:got=lock.acquire(timeout=self.WAIT)          # a plain lock (tests)
+        if not got:raise ValueError('Dhan scanner busy; data unavailable for this pass')
         try:return fn()
         finally:self.service._job_lock.release()
     def freeze(self,now):
@@ -163,7 +190,7 @@ class PremarketFollowthrough:
                 daily=self.daily.get(symbol)
                 if daily is None:daily=self.call(lambda:self.service.broker.daily(item,cutoff,days=1300));self.daily[symbol]=daily
                 five=self.call(lambda:self.service.broker.history(item,cutoff,minutes=5,lookback_days=20))
-                fifteen=self.call(lambda:self.service.broker.history(item,cutoff,minutes=15,lookback_days=30))
+                fifteen=fifteen_from(five)
                 row=assess(five,daily,fifteen,item,cutoff,self.holidays())
                 from insights import tab_evidence as te
                 if row.get('signals') and getattr(self.service,'tab_integration',None):
@@ -186,6 +213,7 @@ class PremarketFollowthrough:
         latest=max(state.get('passes',{}).values(),key=lambda x:x.get('cutoff',''),default={})
         state.update(signals=latest.get('signals',[]) if not latest.get('historical',True) and latest.get('status')=='COMPLETE' else [],updated_at=latest.get('updated_at'),stale=latest.get('historical',True))
         state['latest']=latest
+        state['backtest']=BACKTEST
         state['buy_signals']=[r for r in state['signals'] if r.get('direction')=='BUY']
         state['sell_signals']=[r for r in state['signals'] if r.get('direction')=='SELL']
         return state

@@ -25,6 +25,9 @@ SORT_FIELDS=set(NUMERIC)|{'symbol','company','exchange','sector','asof'}
 SIGNALS=('','uptrend','downtrend','breakout20','breakdown20','high_volume','cross20_up','cross20_down')
 
 
+AUTO_AFTER=datetime.strptime('15:45','%H:%M').time()   # Daily candles are complete; the evening jobs follow.
+
+
 def session_date(now,holidays):
     if holidays is None:return None
     d=now.date() if (now.hour,now.minute)>=(15,40) else now.date()-timedelta(days=1)
@@ -300,6 +303,16 @@ class StockScanner:
             self._thread=threading.Thread(target=self._run,args=(opts,now or datetime.now(IST)),daemon=True,name='StockScanner')
             self._thread.start()
         return dict(status='STARTED')
+    def daily_refresh(self,now):
+        """Once a trading day, after the close, reload every F&O share's completed daily candles, so the Scanner never
+        opens on a month-old table. Skipped when today's scan is already saved or a batch is running."""
+        if now.time()<AUTO_AFTER or getattr(self,'_auto_day',None)==now.date() or not self.broker.configured():return None
+        if session_date(now,self.holidays())!=now.date():return None
+        saved=self._read('snapshot',dict(rows=[],coverage={}))
+        if saved['coverage'].get('analysis_date')==now.date().isoformat():self._auto_day=now.date();return None
+        result=self.start(dict(universe='fno',exchange='NSE',full_universe=True),now)
+        if result.get('status')=='STARTED':self._auto_day=now.date()
+        return result
     def cancel(self):
         self._cancel.set();return dict(status='CANCEL_REQUESTED')
     def _call(self,fn):
@@ -354,9 +367,9 @@ class StockScanner:
                             minutes={'5m':5,'15m':15,'1h':60}[tf]
                             data=self._call(lambda:self.broker.history(item,now,minutes=minutes,lookback_days=14))
                         else:data=frame
-                        c=te.chart(data,tf,item,now,self.holidays())
+                        c=te.chart(data,tf,item,now,self.holidays(),layered=False)
                         row.update(evidence_version=1,cache_slot=[tf,cache_stamp],pattern_asof=c['asof'],chart_status=c['status'],chart_timeframe=tf,
-                            turnover=row['price']*row['volume'],detections=[{k:p[k] for k in ('pattern','direction','timeframe','score','geometry_confirmed','context','available_at')}
+                            turnover=row['price']*row['volume'],detections=[{k:p[k] for k in ('pattern','direction','timeframe','score','geometry_confirmed','context','available_at','tested')}
                                 for p in c['patterns']])
                         if getattr(self,'integration',None) and c['patterns']:
                             flags=self.integration.store.observations(key,now)

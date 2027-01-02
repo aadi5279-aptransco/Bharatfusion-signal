@@ -1,0 +1,3767 @@
+{
+ "version": "pattern-policy-1",
+ "rules_hash": "2acf5b2c5cc636f7d32b78b5c89c6e08f158803d82bd1f9fa1210a4e6ef43b3f",
+ "tested_from": "2016-11-01",
+ "tested_to": "2025-11-28",
+ "holdout_from": "2025-12-01",
+ "holdout_to": "2026-12-07",
+ "stocks": 170,
+ "costs": "Delivery charges at 2026 rates plus slippage; entry at the next open, stop 1 ATR, target 1.5 ATR, ten candles at most",
+ "rows": [
+  {
+   "timeframe": "daily",
+   "pattern": "Doji",
+   "direction": "BUY",
+   "trades": 1289,
+   "win_rate": 0.4011,
+   "expectancy_r": -0.1051,
+   "profit_factor": 0.8359,
+   "holdout_trades": 250,
+   "holdout_expectancy_r": -0.1559,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "No better than buying other stocks on the same day",
+    "Fails higher costs or a late entry",
+    "Lost money in the hold-out year",
+    "No completed paper-forward record"
+   ]
+  },
+  {
+   "timeframe": "daily",
+   "pattern": "Doji",
+   "direction": "SELL",
+   "trades": 616,
+   "win_rate": 0.3782,
+   "expectancy_r": -0.195,
+   "profit_factor": 0.7098,
+   "holdout_trades": 161,
+   "holdout_expectancy_r": 0.1352,
+   "enabled": false,
+   "reasons": [
+    "Shares cannot be sold short for delivery",
+    "Loses money after costs",
+    "No better than buying other stocks on the same day",
+    "Fails higher costs or a late entry",
+    "No completed paper-forward record"
+   ]
+  },
+  {
+   "timeframe": "daily",
+   "pattern": "Dragonfly Doji",
+   "direction": "BUY",
+   "trades": 29,
+   "win_rate": 0.4138,
+   "expectancy_r": -0.0385,
+   "profit_factor": 0.9311,
+   "holdout_trades": 6,
+   "holdout_expectancy_r": -0.3724,
+   "enabled": false,
+   "reasons": [
+    "Too few past trades",
+    "Loses money after costs",
+    "No better than buying other stocks on the same day",
+    "Fails higher costs or a late entry",
+    "Too few hold-out trades",
+    "No completed paper-forward record"
+   ]
+  },
+  {
+   "timeframe": "daily",
+   "pattern": "Gravestone Doji",
+   "direction": "SELL",
+   "trades": 14,
+   "win_rate": 0.5,
+   "expectancy_r": 0.125,
+   "profit_factor": 1.2529,
+   "holdout_trades": 3,
+   "holdout_expectancy_r": -0.2609,
+   "enabled": false,
+   "reasons": [
+    "Shares cannot be sold short for delivery",
+    "Too few past trades",
+    "Profit could be chance",
+    "No better than buying other stocks on the same day",
+    "Too few hold-out trades",
+    "No completed paper-forward record"
+   ]
+  },
+  {
+   "timeframe": "daily",
+   "pattern": "Hammer",
+   "direction": "BUY",
+   "trades": 85,
+   "win_rate": 0.3882,
+   "expectancy_r": -0.1247,
+   "profit_factor": 0.798,
+   "holdout_trades": 34,
+   "holdout_expectancy_r": -0.0032,
+   "enabled": false,
+   "reasons": [
+    "Too few past trades",
+    "Loses money after costs",
+    "No better than buying other stocks on the same day",
+    "Fails higher costs or a late entry",
+    "Lost money in the hold-out year",
+    "No completed paper-forward record"
+   ]
+  },
+  {
+   "timeframe": "daily",
+   "pattern": "Inverted Hammer",
+   "direction": "BUY",
+   "trades": 44,
+   "win_rate": 0.4773,
+   "expectancy_r": 0.016,
+   "profit_factor": 1.0276,
+   "holdout_trades": 19,
+   "holdout_expectancy_r": -0.3074,
+   "enabled": false,
+   "reasons": [
+    "Too few past trades",
+    "Profit could be chance",
+    "No better than buying other stocks on the same day",
+    "Fails higher costs or a late entry",
+    "Too few hold-out trades",
+    "No completed paper-forward record"
+   ]
+  },
+  {
+   "timeframe": "daily",
+   "pattern": "Hanging Man",
+   "direction": "SELL",
+   "trades": 22,
+   "win_rate": 0.4545,
+   "expectancy_r": 0.0102,
+   "profit_factor": 1.0167,
+   "holdout_trades": 9,
+   "holdout_expectancy_r": 0.2276,
+   "enabled": false,
+   "reasons": [
+    "Shares cannot be sold short for delivery",
+    "Too few past trades",
+    "Profit could be chance",
+    "No better than buying other stocks on the same day",
+    "Fails higher costs or a late entry",
+    "Too few hold-out trades",
+    "No completed paper-forward record"
+   ]
+  },
+  {
+   "timeframe": "daily",
+   "pattern": "Shooting Star",
+   "direction": "SELL",
+   "trades": 56,
+   "win_rate": 0.375,
+   "expectancy_r": -0.2017,
+   "profit_factor": 0.7052,
+   "holdout_trades": 10,
+   "holdout_expectancy_r": -0.3784,
+   "enabled": false,
+   "reasons": [
+    "Shares cannot be sold short for delivery",
+    "Too few past trades",
+    "Loses money after costs",
+    "No better than buying other stocks on the same day",
+    "Fails higher costs or a late entry",
+    "Too few hold-out trades",
+    "No completed paper-forward record"
+   ]
+  },
+  {
+   "timeframe": "daily",
+   "pattern": "Bullish Marubozu",
+   "direction": "BUY",
+   "trades": 143,
+   "win_rate": 0.3147,
+   "expectancy_r": -0.3133,
+   "profit_factor": 0.5825,
+   "holdout_trades": 35,
+   "holdout_expectancy_r": 0.2385,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "No better than buying other stocks on the same day",
+    "Fails higher costs or a late entry",
+    "No completed paper-forward record"
+   ]
+  },
+  {
+   "timeframe": "daily",
+   "pattern": "Bearish Marubozu",
+   "direction": "SELL",
+   "trades": 119,
+   "win_rate": 0.2773,
+   "expectancy_r": -0.407,
+   "profit_factor": 0.4683,
+   "holdout_trades": 31,
+   "holdout_expectancy_r": -0.463,
+   "enabled": false,
+   "reasons": [
+    "Shares cannot be sold short for delivery",
+    "Loses money after costs",
+    "No better than buying other stocks on the same day",
+    "Fails higher costs or a late entry",
+    "Lost money in the hold-out year",
+    "No completed paper-forward record"
+   ]
+  },
+  {
+   "timeframe": "daily",
+   "pattern": "Spinning Top",
+   "direction": "BUY",
+   "trades": 1676,
+   "win_rate": 0.4033,
+   "expectancy_r": -0.108,
+   "profit_factor": 0.831,
+   "holdout_trades": 313,
+   "holdout_expectancy_r": -0.2224,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "No better than buying other stocks on the same day",
+    "Fails higher costs or a late entry",
+    "Lost money in the hold-out year",
+    "No completed paper-forward record"
+   ]
+  },
+  {
+   "timeframe": "daily",
+   "pattern": "Spinning Top",
+   "direction": "SELL",
+   "trades": 817,
+   "win_rate": 0.3941,
+   "expectancy_r": -0.1367,
+   "profit_factor": 0.7883,
+   "holdout_trades": 179,
+   "holdout_expectancy_r": -0.017,
+   "enabled": false,
+   "reasons": [
+    "Shares cannot be sold short for delivery",
+    "Loses money after costs",
+    "No better than buying other stocks on the same day",
+    "Fails higher costs or a late entry",
+    "Lost money in the hold-out year",
+    "No completed paper-forward record"
+   ]
+  },
+  {
+   "timeframe": "daily",
+   "pattern": "Bullish Engulfing",
+   "direction": "BUY",
+   "trades": 210,
+   "win_rate": 0.4,
+   "expectancy_r": -0.1182,
+   "profit_factor": 0.8163,
+   "holdout_trades": 59,
+   "holdout_expectancy_r": 0.0375,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "No better than buying other stocks on the same day",
+    "Fails higher costs or a late entry",
+    "No completed paper-forward record"
+   ]
+  },
+  {
+   "timeframe": "daily",
+   "pattern": "Bearish Engulfing",
+   "direction": "SELL",
+   "trades": 218,
+   "win_rate": 0.4174,
+   "expectancy_r": -0.1078,
+   "profit_factor": 0.8258,
+   "holdout_trades": 41,
+   "holdout_expectancy_r": 0.1036,
+   "enabled": false,
+   "reasons": [
+    "Shares cannot be sold short for delivery",
+    "Loses money after costs",
+    "No better than buying other stocks on the same day",
+    "Fails higher costs or a late entry",
+    "No completed paper-forward record"
+   ]
+  },
+  {
+   "timeframe": "daily",
+   "pattern": "Piercing",
+   "direction": "BUY",
+   "trades": 22,
+   "win_rate": 0.4091,
+   "expectancy_r": -0.028,
+   "profit_factor": 0.9541,
+   "holdout_trades": 13,
+   "holdout_expectancy_r": -0.279,
+   "enabled": false,
+   "reasons": [
+    "Too few past trades",
+    "Loses money after costs",
+    "No better than buying other stocks on the same day",
+    "Fails higher costs or a late entry",
+    "Too few hold-out trades",
+    "No completed paper-forward record"
+   ]
+  },
+  {
+   "timeframe": "daily",
+   "pattern": "Dark Cloud",
+   "direction": "SELL",
+   "trades": 34,
+   "win_rate": 0.3529,
+   "expectancy_r": -0.2489,
+   "profit_factor": 0.6251,
+   "holdout_trades": 3,
+   "holdout_expectancy_r": 0.2711,
+   "enabled": false,
+   "reasons": [
+    "Shares cannot be sold short for delivery",
+    "Too few past trades",
+    "Loses money after costs",
+    "No better than buying other stocks on the same day",
+    "Fails higher costs or a late entry",
+    "Too few hold-out trades",
+    "No completed paper-forward record"
+   ]
+  },
+  {
+   "timeframe": "daily",
+   "pattern": "Bullish Harami",
+   "direction": "BUY",
+   "trades": 69,
+   "win_rate": 0.3623,
+   "expectancy_r": -0.1942,
+   "profit_factor": 0.7079,
+   "holdout_trades": 13,
+   "holdout_expectancy_r": 0.2156,
+   "enabled": false,
+   "reasons": [
+    "Too few past trades",
+    "Loses money after costs",
+    "No better than buying other stocks on the same day",
+    "Fails higher costs or a late entry",
+    "Too few hold-out trades",
+    "No completed paper-forward record"
+   ]
+  },
+  {
+   "timeframe": "daily",
+   "pattern": "Bearish Harami",
+   "direction": "SELL",
+   "trades": 14,
+   "win_rate": 0.5,
+   "expectancy_r": 0.2275,
+   "profit_factor": 1.4769,
+   "holdout_trades": 1,
+   "holdout_expectancy_r": 1.4509,
+   "enabled": false,
+   "reasons": [
+    "Shares cannot be sold short for delivery",
+    "Too few past trades",
+    "Profit could be chance",
+    "No better than buying other stocks on the same day",
+    "Fails higher costs or a late entry",
+    "Too few hold-out trades",
+    "No completed paper-forward record"
+   ]
+  },
+  {
+   "timeframe": "daily",
+   "pattern": "Tweezer Bottom",
+   "direction": "BUY",
+   "trades": 337,
+   "win_rate": 0.4243,
+   "expectancy_r": -0.0425,
+   "profit_factor": 0.931,
+   "holdout_trades": 86,
+   "holdout_expectancy_r": -0.0447,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "No better than buying other stocks on the same day",
+    "Fails higher costs or a late entry",
+    "Lost money in the hold-out year",
+    "No completed paper-forward record"
+   ]
+  },
+  {
+   "timeframe": "daily",
+   "pattern": "Tweezer Top",
+   "direction": "SELL",
+   "trades": 182,
+   "win_rate": 0.3901,
+   "expectancy_r": -0.1546,
+   "profit_factor": 0.7536,
+   "holdout_trades": 29,
+   "holdout_expectancy_r": 0.1819,
+   "enabled": false,
+   "reasons": [
+    "Shares cannot be sold short for delivery",
+    "Loses money after costs",
+    "No better than buying other stocks on the same day",
+    "Fails higher costs or a late entry",
+    "No completed paper-forward record"
+   ]
+  },
+  {
+   "timeframe": "daily",
+   "pattern": "Morning Star",
+   "direction": "BUY",
+   "trades": 44,
+   "win_rate": 0.3636,
+   "expectancy_r": -0.177,
+   "profit_factor": 0.7342,
+   "holdout_trades": 13,
+   "holdout_expectancy_r": -0.4422,
+   "enabled": false,
+   "reasons": [
+    "Too few past trades",
+    "Loses money after costs",
+    "No better than buying other stocks on the same day",
+    "Fails higher costs or a late entry",
+    "Too few hold-out trades",
+    "No completed paper-forward record"
+   ]
+  },
+  {
+   "timeframe": "daily",
+   "pattern": "Evening Star",
+   "direction": "SELL",
+   "trades": 9,
+   "win_rate": 0.3333,
+   "expectancy_r": -0.2578,
+   "profit_factor": 0.6488,
+   "holdout_trades": 3,
+   "holdout_expectancy_r": -1.1146,
+   "enabled": false,
+   "reasons": [
+    "Shares cannot be sold short for delivery",
+    "Too few past trades",
+    "Loses money after costs",
+    "No better than buying other stocks on the same day",
+    "Fails higher costs or a late entry",
+    "Too few hold-out trades",
+    "No completed paper-forward record"
+   ]
+  },
+  {
+   "timeframe": "daily",
+   "pattern": "Three White Soldiers",
+   "direction": "BUY",
+   "trades": 4,
+   "win_rate": 1.0,
+   "expectancy_r": 1.4043,
+   "profit_factor": null,
+   "holdout_trades": 0,
+   "holdout_expectancy_r": null,
+   "enabled": false,
+   "reasons": [
+    "Too few past trades",
+    "Profit could be chance",
+    "No better than buying other stocks on the same day",
+    "Too few hold-out trades",
+    "No completed paper-forward record"
+   ]
+  },
+  {
+   "timeframe": "daily",
+   "pattern": "Three Black Crows",
+   "direction": "SELL",
+   "trades": 12,
+   "win_rate": 0.4167,
+   "expectancy_r": -0.0298,
+   "profit_factor": 0.9522,
+   "holdout_trades": 0,
+   "holdout_expectancy_r": null,
+   "enabled": false,
+   "reasons": [
+    "Shares cannot be sold short for delivery",
+    "Too few past trades",
+    "Loses money after costs",
+    "No better than buying other stocks on the same day",
+    "Fails higher costs or a late entry",
+    "Too few hold-out trades",
+    "No completed paper-forward record"
+   ]
+  },
+  {
+   "timeframe": "daily",
+   "pattern": "Three Inside Up",
+   "direction": "BUY",
+   "trades": 26,
+   "win_rate": 0.3846,
+   "expectancy_r": -0.1393,
+   "profit_factor": 0.7752,
+   "holdout_trades": 2,
+   "holdout_expectancy_r": 0.151,
+   "enabled": false,
+   "reasons": [
+    "Too few past trades",
+    "Loses money after costs",
+    "No better than buying other stocks on the same day",
+    "Fails higher costs or a late entry",
+    "Too few hold-out trades",
+    "No completed paper-forward record"
+   ]
+  },
+  {
+   "timeframe": "daily",
+   "pattern": "Three Inside Down",
+   "direction": "SELL",
+   "trades": 2,
+   "win_rate": 0.5,
+   "expectancy_r": 0.1819,
+   "profit_factor": 1.3355,
+   "holdout_trades": 1,
+   "holdout_expectancy_r": -1.0846,
+   "enabled": false,
+   "reasons": [
+    "Shares cannot be sold short for delivery",
+    "Too few past trades",
+    "Profit could be chance",
+    "No better than buying other stocks on the same day",
+    "Fails higher costs or a late entry",
+    "Too few hold-out trades",
+    "No completed paper-forward record"
+   ]
+  },
+  {
+   "timeframe": "daily",
+   "pattern": "Double Top",
+   "direction": "SELL",
+   "trades": 202,
+   "win_rate": 0.3614,
+   "expectancy_r": -0.2092,
+   "profit_factor": 0.6885,
+   "holdout_trades": 47,
+   "holdout_expectancy_r": 0.0991,
+   "enabled": false,
+   "reasons": [
+    "Shares cannot be sold short for delivery",
+    "Loses money after costs",
+    "No better than buying other stocks on the same day",
+    "Fails higher costs or a late entry",
+    "No completed paper-forward record"
+   ]
+  },
+  {
+   "timeframe": "daily",
+   "pattern": "Double Bottom",
+   "direction": "BUY",
+   "trades": 480,
+   "win_rate": 0.3917,
+   "expectancy_r": -0.1282,
+   "profit_factor": 0.8028,
+   "holdout_trades": 73,
+   "holdout_expectancy_r": -0.4531,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "No better than buying other stocks on the same day",
+    "Fails higher costs or a late entry",
+    "Lost money in the hold-out year",
+    "No completed paper-forward record"
+   ]
+  },
+  {
+   "timeframe": "daily",
+   "pattern": "Triple Top",
+   "direction": "SELL",
+   "trades": 38,
+   "win_rate": 0.3421,
+   "expectancy_r": -0.2185,
+   "profit_factor": 0.6875,
+   "holdout_trades": 14,
+   "holdout_expectancy_r": 0.5257,
+   "enabled": false,
+   "reasons": [
+    "Shares cannot be sold short for delivery",
+    "Too few past trades",
+    "Loses money after costs",
+    "No better than buying other stocks on the same day",
+    "Fails higher costs or a late entry",
+    "Too few hold-out trades",
+    "No completed paper-forward record"
+   ]
+  },
+  {
+   "timeframe": "daily",
+   "pattern": "Triple Bottom",
+   "direction": "BUY",
+   "trades": 153,
+   "win_rate": 0.4118,
+   "expectancy_r": -0.0896,
+   "profit_factor": 0.856,
+   "holdout_trades": 22,
+   "holdout_expectancy_r": -0.1755,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "No better than buying other stocks on the same day",
+    "Fails higher costs or a late entry",
+    "Lost money in the hold-out year",
+    "No completed paper-forward record"
+   ]
+  },
+  {
+   "timeframe": "daily",
+   "pattern": "Head and Shoulders",
+   "direction": "SELL",
+   "trades": 25,
+   "win_rate": 0.6,
+   "expectancy_r": 0.2799,
+   "profit_factor": 1.6269,
+   "holdout_trades": 7,
+   "holdout_expectancy_r": -0.3743,
+   "enabled": false,
+   "reasons": [
+    "Shares cannot be sold short for delivery",
+    "Too few past trades",
+    "Profit could be chance",
+    "No better than buying other stocks on the same day",
+    "Fails higher costs or a late entry",
+    "Too few hold-out trades",
+    "No completed paper-forward record"
+   ]
+  },
+  {
+   "timeframe": "daily",
+   "pattern": "Inverse Head and Shoulders",
+   "direction": "BUY",
+   "trades": 38,
+   "win_rate": 0.3684,
+   "expectancy_r": -0.1738,
+   "profit_factor": 0.7492,
+   "holdout_trades": 8,
+   "holdout_expectancy_r": 0.1581,
+   "enabled": false,
+   "reasons": [
+    "Too few past trades",
+    "Loses money after costs",
+    "No better than buying other stocks on the same day",
+    "Fails higher costs or a late entry",
+    "Too few hold-out trades",
+    "No completed paper-forward record"
+   ]
+  },
+  {
+   "timeframe": "daily",
+   "pattern": "Rounding Bottom",
+   "direction": "BUY",
+   "trades": 32,
+   "win_rate": 0.4688,
+   "expectancy_r": 0.0824,
+   "profit_factor": 1.142,
+   "holdout_trades": 6,
+   "holdout_expectancy_r": 0.0561,
+   "enabled": false,
+   "reasons": [
+    "Too few past trades",
+    "Profit could be chance",
+    "No better than buying other stocks on the same day",
+    "Fails higher costs or a late entry",
+    "Too few hold-out trades",
+    "No completed paper-forward record"
+   ]
+  },
+  {
+   "timeframe": "daily",
+   "pattern": "Rising Wedge",
+   "direction": "SELL",
+   "trades": 3,
+   "win_rate": 0.0,
+   "expectancy_r": -1.087,
+   "profit_factor": 0.0,
+   "holdout_trades": 0,
+   "holdout_expectancy_r": null,
+   "enabled": false,
+   "reasons": [
+    "Shares cannot be sold short for delivery",
+    "Too few past trades",
+    "Loses money after costs",
+    "No better than buying other stocks on the same day",
+    "Fails higher costs or a late entry",
+    "Too few hold-out trades",
+    "No completed paper-forward record"
+   ]
+  },
+  {
+   "timeframe": "daily",
+   "pattern": "Falling Wedge",
+   "direction": "BUY",
+   "trades": 1,
+   "win_rate": 1.0,
+   "expectancy_r": 1.3795,
+   "profit_factor": null,
+   "holdout_trades": 1,
+   "holdout_expectancy_r": -1.0766,
+   "enabled": false,
+   "reasons": [
+    "Too few past trades",
+    "Profit could be chance",
+    "No better than buying other stocks on the same day",
+    "Fails higher costs or a late entry",
+    "Too few hold-out trades",
+    "No completed paper-forward record"
+   ]
+  },
+  {
+   "timeframe": "daily",
+   "pattern": "Bull Flag",
+   "direction": "ANY",
+   "trades": 0,
+   "win_rate": null,
+   "expectancy_r": null,
+   "profit_factor": null,
+   "holdout_trades": 0,
+   "holdout_expectancy_r": null,
+   "enabled": false,
+   "reasons": [
+    "Never confirmed in history",
+    "Too few past trades",
+    "Loses money after costs",
+    "No better than buying other stocks on the same day",
+    "Fails higher costs or a late entry",
+    "Too few hold-out trades",
+    "No completed paper-forward record"
+   ]
+  },
+  {
+   "timeframe": "daily",
+   "pattern": "Bear Flag",
+   "direction": "ANY",
+   "trades": 0,
+   "win_rate": null,
+   "expectancy_r": null,
+   "profit_factor": null,
+   "holdout_trades": 0,
+   "holdout_expectancy_r": null,
+   "enabled": false,
+   "reasons": [
+    "Never confirmed in history",
+    "Too few past trades",
+    "Loses money after costs",
+    "No better than buying other stocks on the same day",
+    "Fails higher costs or a late entry",
+    "Too few hold-out trades",
+    "No completed paper-forward record"
+   ]
+  },
+  {
+   "timeframe": "daily",
+   "pattern": "Bull Pennant",
+   "direction": "ANY",
+   "trades": 0,
+   "win_rate": null,
+   "expectancy_r": null,
+   "profit_factor": null,
+   "holdout_trades": 0,
+   "holdout_expectancy_r": null,
+   "enabled": false,
+   "reasons": [
+    "Never confirmed in history",
+    "Too few past trades",
+    "Loses money after costs",
+    "No better than buying other stocks on the same day",
+    "Fails higher costs or a late entry",
+    "Too few hold-out trades",
+    "No completed paper-forward record"
+   ]
+  },
+  {
+   "timeframe": "daily",
+   "pattern": "Bear Pennant",
+   "direction": "ANY",
+   "trades": 0,
+   "win_rate": null,
+   "expectancy_r": null,
+   "profit_factor": null,
+   "holdout_trades": 0,
+   "holdout_expectancy_r": null,
+   "enabled": false,
+   "reasons": [
+    "Never confirmed in history",
+    "Too few past trades",
+    "Loses money after costs",
+    "No better than buying other stocks on the same day",
+    "Fails higher costs or a late entry",
+    "Too few hold-out trades",
+    "No completed paper-forward record"
+   ]
+  },
+  {
+   "timeframe": "daily",
+   "pattern": "Ascending Triangle",
+   "direction": "BUY",
+   "trades": 4,
+   "win_rate": 0.75,
+   "expectancy_r": 0.7604,
+   "profit_factor": 3.6554,
+   "holdout_trades": 0,
+   "holdout_expectancy_r": null,
+   "enabled": false,
+   "reasons": [
+    "Too few past trades",
+    "Profit could be chance",
+    "No better than buying other stocks on the same day",
+    "Too few hold-out trades",
+    "No completed paper-forward record"
+   ]
+  },
+  {
+   "timeframe": "daily",
+   "pattern": "Descending Triangle",
+   "direction": "SELL",
+   "trades": 2,
+   "win_rate": 0.5,
+   "expectancy_r": 0.15,
+   "profit_factor": 1.2662,
+   "holdout_trades": 0,
+   "holdout_expectancy_r": null,
+   "enabled": false,
+   "reasons": [
+    "Shares cannot be sold short for delivery",
+    "Too few past trades",
+    "Profit could be chance",
+    "No better than buying other stocks on the same day",
+    "Too few hold-out trades",
+    "No completed paper-forward record"
+   ]
+  },
+  {
+   "timeframe": "daily",
+   "pattern": "Symmetrical Triangle",
+   "direction": "ANY",
+   "trades": 0,
+   "win_rate": null,
+   "expectancy_r": null,
+   "profit_factor": null,
+   "holdout_trades": 0,
+   "holdout_expectancy_r": null,
+   "enabled": false,
+   "reasons": [
+    "Never confirmed in history",
+    "Too few past trades",
+    "Loses money after costs",
+    "No better than buying other stocks on the same day",
+    "Fails higher costs or a late entry",
+    "Too few hold-out trades",
+    "No completed paper-forward record"
+   ]
+  },
+  {
+   "timeframe": "daily",
+   "pattern": "Rectangle",
+   "direction": "BUY",
+   "trades": 5,
+   "win_rate": 1.0,
+   "expectancy_r": 1.1379,
+   "profit_factor": null,
+   "holdout_trades": 0,
+   "holdout_expectancy_r": null,
+   "enabled": false,
+   "reasons": [
+    "Too few past trades",
+    "Profit could be chance",
+    "No better than buying other stocks on the same day",
+    "Too few hold-out trades",
+    "No completed paper-forward record"
+   ]
+  },
+  {
+   "timeframe": "daily",
+   "pattern": "Rectangle",
+   "direction": "SELL",
+   "trades": 1,
+   "win_rate": 1.0,
+   "expectancy_r": 0.0615,
+   "profit_factor": null,
+   "holdout_trades": 2,
+   "holdout_expectancy_r": 1.4238,
+   "enabled": false,
+   "reasons": [
+    "Shares cannot be sold short for delivery",
+    "Too few past trades",
+    "Profit could be chance",
+    "No better than buying other stocks on the same day",
+    "Fails higher costs or a late entry",
+    "Too few hold-out trades",
+    "No completed paper-forward record"
+   ]
+  },
+  {
+   "timeframe": "daily",
+   "pattern": "Cup and Handle",
+   "direction": "BUY",
+   "trades": 21,
+   "win_rate": 0.4762,
+   "expectancy_r": 0.0977,
+   "profit_factor": 1.1713,
+   "holdout_trades": 7,
+   "holdout_expectancy_r": 1.0426,
+   "enabled": false,
+   "reasons": [
+    "Too few past trades",
+    "Profit could be chance",
+    "No better than buying other stocks on the same day",
+    "Fails higher costs or a late entry",
+    "Too few hold-out trades",
+    "No completed paper-forward record"
+   ]
+  },
+  {
+   "timeframe": "daily",
+   "pattern": "52-week Breakout",
+   "direction": "BUY",
+   "trades": 1740,
+   "win_rate": 0.381,
+   "expectancy_r": -0.1561,
+   "profit_factor": 0.7653,
+   "holdout_trades": 349,
+   "holdout_expectancy_r": -0.1428,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "No better than buying other stocks on the same day",
+    "Fails higher costs or a late entry",
+    "Lost money in the hold-out year",
+    "No completed paper-forward record"
+   ]
+  },
+  {
+   "timeframe": "daily",
+   "pattern": "All-time High Breakout",
+   "direction": "ANY",
+   "trades": 0,
+   "win_rate": null,
+   "expectancy_r": null,
+   "profit_factor": null,
+   "holdout_trades": 0,
+   "holdout_expectancy_r": null,
+   "enabled": false,
+   "reasons": [
+    "Never confirmed in history",
+    "Too few past trades",
+    "Loses money after costs",
+    "No better than buying other stocks on the same day",
+    "Fails higher costs or a late entry",
+    "Too few hold-out trades",
+    "No completed paper-forward record"
+   ]
+  },
+  {
+   "timeframe": "daily",
+   "pattern": "Darvas Box",
+   "direction": "BUY",
+   "trades": 1795,
+   "win_rate": 0.3905,
+   "expectancy_r": -0.1314,
+   "profit_factor": 0.8009,
+   "holdout_trades": 321,
+   "holdout_expectancy_r": -0.2945,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "No better than buying other stocks on the same day",
+    "Fails higher costs or a late entry",
+    "Lost money in the hold-out year",
+    "No completed paper-forward record"
+   ]
+  },
+  {
+   "timeframe": "daily",
+   "pattern": "VCP",
+   "direction": "BUY",
+   "trades": 170,
+   "win_rate": 0.4118,
+   "expectancy_r": -0.1029,
+   "profit_factor": 0.8438,
+   "holdout_trades": 24,
+   "holdout_expectancy_r": -0.683,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "No better than buying other stocks on the same day",
+    "Fails higher costs or a late entry",
+    "Lost money in the hold-out year",
+    "No completed paper-forward record"
+   ]
+  },
+  {
+   "timeframe": "daily",
+   "pattern": "NR4",
+   "direction": "BUY",
+   "trades": 1226,
+   "win_rate": 0.3997,
+   "expectancy_r": -0.12,
+   "profit_factor": 0.8148,
+   "holdout_trades": 200,
+   "holdout_expectancy_r": -0.2202,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "No better than buying other stocks on the same day",
+    "Fails higher costs or a late entry",
+    "Lost money in the hold-out year",
+    "No completed paper-forward record"
+   ]
+  },
+  {
+   "timeframe": "daily",
+   "pattern": "NR4",
+   "direction": "SELL",
+   "trades": 660,
+   "win_rate": 0.397,
+   "expectancy_r": -0.1283,
+   "profit_factor": 0.8004,
+   "holdout_trades": 136,
+   "holdout_expectancy_r": -0.0613,
+   "enabled": false,
+   "reasons": [
+    "Shares cannot be sold short for delivery",
+    "Loses money after costs",
+    "No better than buying other stocks on the same day",
+    "Fails higher costs or a late entry",
+    "Lost money in the hold-out year",
+    "No completed paper-forward record"
+   ]
+  },
+  {
+   "timeframe": "daily",
+   "pattern": "NR7",
+   "direction": "BUY",
+   "trades": 568,
+   "win_rate": 0.3908,
+   "expectancy_r": -0.1427,
+   "profit_factor": 0.7814,
+   "holdout_trades": 84,
+   "holdout_expectancy_r": -0.2541,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "No better than buying other stocks on the same day",
+    "Fails higher costs or a late entry",
+    "Lost money in the hold-out year",
+    "No completed paper-forward record"
+   ]
+  },
+  {
+   "timeframe": "daily",
+   "pattern": "NR7",
+   "direction": "SELL",
+   "trades": 313,
+   "win_rate": 0.3674,
+   "expectancy_r": -0.2222,
+   "profit_factor": 0.6758,
+   "holdout_trades": 62,
+   "holdout_expectancy_r": -0.1262,
+   "enabled": false,
+   "reasons": [
+    "Shares cannot be sold short for delivery",
+    "Loses money after costs",
+    "No better than buying other stocks on the same day",
+    "Fails higher costs or a late entry",
+    "Lost money in the hold-out year",
+    "No completed paper-forward record"
+   ]
+  },
+  {
+   "timeframe": "daily",
+   "pattern": "Inside Bar",
+   "direction": "BUY",
+   "trades": 1060,
+   "win_rate": 0.3934,
+   "expectancy_r": -0.1104,
+   "profit_factor": 0.828,
+   "holdout_trades": 169,
+   "holdout_expectancy_r": -0.2553,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "No better than buying other stocks on the same day",
+    "Fails higher costs or a late entry",
+    "Lost money in the hold-out year",
+    "No completed paper-forward record"
+   ]
+  },
+  {
+   "timeframe": "daily",
+   "pattern": "Inside Bar",
+   "direction": "SELL",
+   "trades": 446,
+   "win_rate": 0.3969,
+   "expectancy_r": -0.144,
+   "profit_factor": 0.7752,
+   "holdout_trades": 93,
+   "holdout_expectancy_r": 0.057,
+   "enabled": false,
+   "reasons": [
+    "Shares cannot be sold short for delivery",
+    "Loses money after costs",
+    "No better than buying other stocks on the same day",
+    "Fails higher costs or a late entry",
+    "No completed paper-forward record"
+   ]
+  },
+  {
+   "timeframe": "daily",
+   "pattern": "Opening Range Breakout",
+   "direction": "ANY",
+   "trades": 0,
+   "win_rate": null,
+   "expectancy_r": null,
+   "profit_factor": null,
+   "holdout_trades": 0,
+   "holdout_expectancy_r": null,
+   "enabled": false,
+   "reasons": [
+    "Never confirmed in history",
+    "Too few past trades",
+    "Loses money after costs",
+    "No better than buying other stocks on the same day",
+    "Fails higher costs or a late entry",
+    "Too few hold-out trades",
+    "No completed paper-forward record"
+   ]
+  },
+  {
+   "timeframe": "weekly",
+   "pattern": "Bearish Engulfing",
+   "direction": "SELL",
+   "trades": 45,
+   "win_rate": 0.3111,
+   "expectancy_r": -0.3316,
+   "profit_factor": 0.5363,
+   "holdout_trades": 7,
+   "holdout_expectancy_r": 0.7459,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "weekly",
+   "pattern": "Bearish Harami",
+   "direction": "SELL",
+   "trades": 1,
+   "win_rate": 1.0,
+   "expectancy_r": 1.4769,
+   "profit_factor": null,
+   "holdout_trades": 1,
+   "holdout_expectancy_r": 1.4699,
+   "enabled": false,
+   "reasons": [
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "weekly",
+   "pattern": "Bearish Marubozu",
+   "direction": "SELL",
+   "trades": 26,
+   "win_rate": 0.2308,
+   "expectancy_r": -0.4394,
+   "profit_factor": 0.4176,
+   "holdout_trades": 4,
+   "holdout_expectancy_r": -0.4079,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "weekly",
+   "pattern": "Bullish Engulfing",
+   "direction": "BUY",
+   "trades": 42,
+   "win_rate": 0.4524,
+   "expectancy_r": 0.1494,
+   "profit_factor": 1.2904,
+   "holdout_trades": 18,
+   "holdout_expectancy_r": 0.2992,
+   "enabled": false,
+   "reasons": [
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "weekly",
+   "pattern": "Bullish Harami",
+   "direction": "BUY",
+   "trades": 11,
+   "win_rate": 0.1818,
+   "expectancy_r": -0.5776,
+   "profit_factor": 0.3163,
+   "holdout_trades": 7,
+   "holdout_expectancy_r": -1.0957,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "weekly",
+   "pattern": "Bullish Marubozu",
+   "direction": "BUY",
+   "trades": 32,
+   "win_rate": 0.4375,
+   "expectancy_r": 0.0349,
+   "profit_factor": 1.0578,
+   "holdout_trades": 10,
+   "holdout_expectancy_r": 0.4532,
+   "enabled": false,
+   "reasons": [
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "weekly",
+   "pattern": "Cup and Handle",
+   "direction": "BUY",
+   "trades": 3,
+   "win_rate": 0.6667,
+   "expectancy_r": 0.6337,
+   "profit_factor": 2.8524,
+   "holdout_trades": 1,
+   "holdout_expectancy_r": 0.0595,
+   "enabled": false,
+   "reasons": [
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "weekly",
+   "pattern": "Dark Cloud",
+   "direction": "SELL",
+   "trades": 7,
+   "win_rate": 0.0,
+   "expectancy_r": -1.0312,
+   "profit_factor": 0.0,
+   "holdout_trades": 3,
+   "holdout_expectancy_r": -0.7589,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "weekly",
+   "pattern": "Darvas Box",
+   "direction": "BUY",
+   "trades": 316,
+   "win_rate": 0.4146,
+   "expectancy_r": -0.0116,
+   "profit_factor": 0.9804,
+   "holdout_trades": 72,
+   "holdout_expectancy_r": 0.1486,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "weekly",
+   "pattern": "Descending Triangle",
+   "direction": "SELL",
+   "trades": 1,
+   "win_rate": 1.0,
+   "expectancy_r": 1.4777,
+   "profit_factor": null,
+   "holdout_trades": 0,
+   "holdout_expectancy_r": null,
+   "enabled": false,
+   "reasons": [
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "weekly",
+   "pattern": "Doji",
+   "direction": "BUY",
+   "trades": 215,
+   "win_rate": 0.4326,
+   "expectancy_r": 0.0076,
+   "profit_factor": 1.0131,
+   "holdout_trades": 64,
+   "holdout_expectancy_r": 0.0352,
+   "enabled": false,
+   "reasons": [
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "weekly",
+   "pattern": "Doji",
+   "direction": "SELL",
+   "trades": 120,
+   "win_rate": 0.4,
+   "expectancy_r": -0.0994,
+   "profit_factor": 0.8323,
+   "holdout_trades": 34,
+   "holdout_expectancy_r": -0.2826,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "weekly",
+   "pattern": "Double Bottom",
+   "direction": "BUY",
+   "trades": 84,
+   "win_rate": 0.4405,
+   "expectancy_r": 0.0668,
+   "profit_factor": 1.1221,
+   "holdout_trades": 18,
+   "holdout_expectancy_r": 0.0689,
+   "enabled": false,
+   "reasons": [
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "weekly",
+   "pattern": "Double Top",
+   "direction": "SELL",
+   "trades": 28,
+   "win_rate": 0.1786,
+   "expectancy_r": -0.6205,
+   "profit_factor": 0.2533,
+   "holdout_trades": 5,
+   "holdout_expectancy_r": -0.0424,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "weekly",
+   "pattern": "Dragonfly Doji",
+   "direction": "BUY",
+   "trades": 7,
+   "win_rate": 0.5714,
+   "expectancy_r": 0.2721,
+   "profit_factor": 1.6081,
+   "holdout_trades": 0,
+   "holdout_expectancy_r": null,
+   "enabled": false,
+   "reasons": [
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "weekly",
+   "pattern": "Evening Star",
+   "direction": "SELL",
+   "trades": 2,
+   "win_rate": 0.5,
+   "expectancy_r": 0.2158,
+   "profit_factor": 1.4193,
+   "holdout_trades": 1,
+   "holdout_expectancy_r": -1.0517,
+   "enabled": false,
+   "reasons": [
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "weekly",
+   "pattern": "Gravestone Doji",
+   "direction": "SELL",
+   "trades": 11,
+   "win_rate": 0.0,
+   "expectancy_r": -0.9729,
+   "profit_factor": 0.0,
+   "holdout_trades": 1,
+   "holdout_expectancy_r": -1.0399,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "weekly",
+   "pattern": "Hammer",
+   "direction": "BUY",
+   "trades": 15,
+   "win_rate": 0.4,
+   "expectancy_r": -0.0974,
+   "profit_factor": 0.8348,
+   "holdout_trades": 5,
+   "holdout_expectancy_r": -0.545,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "weekly",
+   "pattern": "Hanging Man",
+   "direction": "SELL",
+   "trades": 5,
+   "win_rate": 0.2,
+   "expectancy_r": -0.5699,
+   "profit_factor": 0.3386,
+   "holdout_trades": 1,
+   "holdout_expectancy_r": 1.4588,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "weekly",
+   "pattern": "Head and Shoulders",
+   "direction": "SELL",
+   "trades": 1,
+   "win_rate": 0.0,
+   "expectancy_r": -1.0285,
+   "profit_factor": 0.0,
+   "holdout_trades": 2,
+   "holdout_expectancy_r": 1.4746,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "weekly",
+   "pattern": "Inside Bar",
+   "direction": "BUY",
+   "trades": 224,
+   "win_rate": 0.4598,
+   "expectancy_r": 0.0903,
+   "profit_factor": 1.1633,
+   "holdout_trades": 39,
+   "holdout_expectancy_r": -0.4476,
+   "enabled": false,
+   "reasons": [
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "weekly",
+   "pattern": "Inside Bar",
+   "direction": "SELL",
+   "trades": 77,
+   "win_rate": 0.3506,
+   "expectancy_r": -0.2673,
+   "profit_factor": 0.5956,
+   "holdout_trades": 15,
+   "holdout_expectancy_r": 0.2174,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "weekly",
+   "pattern": "Inverse Head and Shoulders",
+   "direction": "BUY",
+   "trades": 6,
+   "win_rate": 0.1667,
+   "expectancy_r": -0.7322,
+   "profit_factor": 0.249,
+   "holdout_trades": 1,
+   "holdout_expectancy_r": 1.4657,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "weekly",
+   "pattern": "Inverted Hammer",
+   "direction": "BUY",
+   "trades": 7,
+   "win_rate": 0.4286,
+   "expectancy_r": -0.0333,
+   "profit_factor": 0.9309,
+   "holdout_trades": 7,
+   "holdout_expectancy_r": -0.6827,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "weekly",
+   "pattern": "Morning Star",
+   "direction": "BUY",
+   "trades": 15,
+   "win_rate": 0.4,
+   "expectancy_r": -0.1352,
+   "profit_factor": 0.7866,
+   "holdout_trades": 6,
+   "holdout_expectancy_r": -0.6653,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "weekly",
+   "pattern": "NR4",
+   "direction": "BUY",
+   "trades": 240,
+   "win_rate": 0.4833,
+   "expectancy_r": 0.1442,
+   "profit_factor": 1.2769,
+   "holdout_trades": 38,
+   "holdout_expectancy_r": -0.2323,
+   "enabled": false,
+   "reasons": [
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "weekly",
+   "pattern": "NR4",
+   "direction": "SELL",
+   "trades": 135,
+   "win_rate": 0.3926,
+   "expectancy_r": -0.1223,
+   "profit_factor": 0.8012,
+   "holdout_trades": 38,
+   "holdout_expectancy_r": 0.0084,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "weekly",
+   "pattern": "NR7",
+   "direction": "BUY",
+   "trades": 102,
+   "win_rate": 0.5,
+   "expectancy_r": 0.1803,
+   "profit_factor": 1.3664,
+   "holdout_trades": 17,
+   "holdout_expectancy_r": -0.5967,
+   "enabled": false,
+   "reasons": [
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "weekly",
+   "pattern": "NR7",
+   "direction": "SELL",
+   "trades": 60,
+   "win_rate": 0.3833,
+   "expectancy_r": -0.1387,
+   "profit_factor": 0.7768,
+   "holdout_trades": 22,
+   "holdout_expectancy_r": 0.3291,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "weekly",
+   "pattern": "Piercing",
+   "direction": "BUY",
+   "trades": 5,
+   "win_rate": 0.4,
+   "expectancy_r": -0.0316,
+   "profit_factor": 0.9491,
+   "holdout_trades": 0,
+   "holdout_expectancy_r": null,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "weekly",
+   "pattern": "Rectangle",
+   "direction": "BUY",
+   "trades": 1,
+   "win_rate": 1.0,
+   "expectancy_r": 1.4646,
+   "profit_factor": null,
+   "holdout_trades": 0,
+   "holdout_expectancy_r": null,
+   "enabled": false,
+   "reasons": [
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "weekly",
+   "pattern": "Rounding Bottom",
+   "direction": "BUY",
+   "trades": 3,
+   "win_rate": 0.3333,
+   "expectancy_r": -0.1973,
+   "profit_factor": 0.7129,
+   "holdout_trades": 2,
+   "holdout_expectancy_r": -1.0494,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "weekly",
+   "pattern": "Shooting Star",
+   "direction": "SELL",
+   "trades": 24,
+   "win_rate": 0.625,
+   "expectancy_r": 0.3801,
+   "profit_factor": 2.1796,
+   "holdout_trades": 4,
+   "holdout_expectancy_r": -0.4106,
+   "enabled": false,
+   "reasons": [
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "weekly",
+   "pattern": "Spinning Top",
+   "direction": "BUY",
+   "trades": 295,
+   "win_rate": 0.4271,
+   "expectancy_r": 0.0081,
+   "profit_factor": 1.0137,
+   "holdout_trades": 77,
+   "holdout_expectancy_r": -0.0186,
+   "enabled": false,
+   "reasons": [
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "weekly",
+   "pattern": "Spinning Top",
+   "direction": "SELL",
+   "trades": 134,
+   "win_rate": 0.403,
+   "expectancy_r": -0.1253,
+   "profit_factor": 0.7864,
+   "holdout_trades": 39,
+   "holdout_expectancy_r": -0.5035,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "weekly",
+   "pattern": "Three Black Crows",
+   "direction": "SELL",
+   "trades": 1,
+   "win_rate": 0.0,
+   "expectancy_r": -1.0337,
+   "profit_factor": 0.0,
+   "holdout_trades": 0,
+   "holdout_expectancy_r": null,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "weekly",
+   "pattern": "Three Inside Down",
+   "direction": "SELL",
+   "trades": 1,
+   "win_rate": 0.0,
+   "expectancy_r": -1.0231,
+   "profit_factor": 0.0,
+   "holdout_trades": 0,
+   "holdout_expectancy_r": null,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "weekly",
+   "pattern": "Three Inside Up",
+   "direction": "BUY",
+   "trades": 7,
+   "win_rate": 0.2857,
+   "expectancy_r": -0.5343,
+   "profit_factor": 0.3047,
+   "holdout_trades": 2,
+   "holdout_expectancy_r": 0.2044,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "weekly",
+   "pattern": "Three White Soldiers",
+   "direction": "BUY",
+   "trades": 1,
+   "win_rate": 1.0,
+   "expectancy_r": 1.4454,
+   "profit_factor": null,
+   "holdout_trades": 0,
+   "holdout_expectancy_r": null,
+   "enabled": false,
+   "reasons": [
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "weekly",
+   "pattern": "Triple Bottom",
+   "direction": "BUY",
+   "trades": 18,
+   "win_rate": 0.4444,
+   "expectancy_r": -0.0165,
+   "profit_factor": 0.9736,
+   "holdout_trades": 9,
+   "holdout_expectancy_r": -0.2086,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "weekly",
+   "pattern": "Triple Top",
+   "direction": "SELL",
+   "trades": 12,
+   "win_rate": 0.4167,
+   "expectancy_r": -0.1088,
+   "profit_factor": 0.819,
+   "holdout_trades": 1,
+   "holdout_expectancy_r": -1.0368,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "weekly",
+   "pattern": "Tweezer Bottom",
+   "direction": "BUY",
+   "trades": 90,
+   "win_rate": 0.4333,
+   "expectancy_r": 0.0569,
+   "profit_factor": 1.1028,
+   "holdout_trades": 19,
+   "holdout_expectancy_r": -0.2085,
+   "enabled": false,
+   "reasons": [
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "weekly",
+   "pattern": "Tweezer Top",
+   "direction": "SELL",
+   "trades": 26,
+   "win_rate": 0.1923,
+   "expectancy_r": -0.527,
+   "profit_factor": 0.3487,
+   "holdout_trades": 7,
+   "holdout_expectancy_r": -0.9267,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "weekly",
+   "pattern": "VCP",
+   "direction": "BUY",
+   "trades": 29,
+   "win_rate": 0.5172,
+   "expectancy_r": 0.2505,
+   "profit_factor": 1.4979,
+   "holdout_trades": 5,
+   "holdout_expectancy_r": -0.5444,
+   "enabled": false,
+   "reasons": [
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "15m",
+   "pattern": "Bearish Engulfing",
+   "direction": "SELL",
+   "trades": 39,
+   "win_rate": 0.4359,
+   "expectancy_r": -0.1008,
+   "profit_factor": 0.8075,
+   "holdout_trades": 39,
+   "holdout_expectancy_r": -0.1008,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "15m",
+   "pattern": "Bearish Marubozu",
+   "direction": "SELL",
+   "trades": 9,
+   "win_rate": 0.2222,
+   "expectancy_r": -0.6771,
+   "profit_factor": 0.2215,
+   "holdout_trades": 9,
+   "holdout_expectancy_r": -0.6771,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "15m",
+   "pattern": "Bullish Engulfing",
+   "direction": "BUY",
+   "trades": 37,
+   "win_rate": 0.5135,
+   "expectancy_r": 0.0086,
+   "profit_factor": 1.0182,
+   "holdout_trades": 37,
+   "holdout_expectancy_r": 0.0086,
+   "enabled": false,
+   "reasons": [
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "15m",
+   "pattern": "Bullish Harami",
+   "direction": "BUY",
+   "trades": 4,
+   "win_rate": 0.75,
+   "expectancy_r": 0.3214,
+   "profit_factor": 1.9863,
+   "holdout_trades": 4,
+   "holdout_expectancy_r": 0.3214,
+   "enabled": false,
+   "reasons": [
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "15m",
+   "pattern": "Bullish Marubozu",
+   "direction": "BUY",
+   "trades": 32,
+   "win_rate": 0.4375,
+   "expectancy_r": -0.1184,
+   "profit_factor": 0.8025,
+   "holdout_trades": 32,
+   "holdout_expectancy_r": -0.1184,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "15m",
+   "pattern": "Dark Cloud",
+   "direction": "SELL",
+   "trades": 1,
+   "win_rate": 0.0,
+   "expectancy_r": -0.1993,
+   "profit_factor": 0.0,
+   "holdout_trades": 1,
+   "holdout_expectancy_r": -0.1993,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "15m",
+   "pattern": "Darvas Box",
+   "direction": "BUY",
+   "trades": 89,
+   "win_rate": 0.427,
+   "expectancy_r": -0.2132,
+   "profit_factor": 0.65,
+   "holdout_trades": 89,
+   "holdout_expectancy_r": -0.2132,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "15m",
+   "pattern": "Doji",
+   "direction": "BUY",
+   "trades": 77,
+   "win_rate": 0.3896,
+   "expectancy_r": -0.2807,
+   "profit_factor": 0.5604,
+   "holdout_trades": 77,
+   "holdout_expectancy_r": -0.2807,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "15m",
+   "pattern": "Doji",
+   "direction": "SELL",
+   "trades": 78,
+   "win_rate": 0.3462,
+   "expectancy_r": -0.287,
+   "profit_factor": 0.5219,
+   "holdout_trades": 78,
+   "holdout_expectancy_r": -0.287,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "15m",
+   "pattern": "Double Bottom",
+   "direction": "BUY",
+   "trades": 15,
+   "win_rate": 0.4667,
+   "expectancy_r": -0.1253,
+   "profit_factor": 0.8085,
+   "holdout_trades": 15,
+   "holdout_expectancy_r": -0.1253,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "15m",
+   "pattern": "Double Top",
+   "direction": "SELL",
+   "trades": 11,
+   "win_rate": 0.6364,
+   "expectancy_r": 0.2726,
+   "profit_factor": 1.7978,
+   "holdout_trades": 11,
+   "holdout_expectancy_r": 0.2726,
+   "enabled": false,
+   "reasons": [
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "15m",
+   "pattern": "Dragonfly Doji",
+   "direction": "BUY",
+   "trades": 4,
+   "win_rate": 0.25,
+   "expectancy_r": -0.6973,
+   "profit_factor": 0.0928,
+   "holdout_trades": 4,
+   "holdout_expectancy_r": -0.6973,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "15m",
+   "pattern": "Evening Star",
+   "direction": "SELL",
+   "trades": 3,
+   "win_rate": 0.3333,
+   "expectancy_r": -0.399,
+   "profit_factor": 0.5006,
+   "holdout_trades": 3,
+   "holdout_expectancy_r": -0.399,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "15m",
+   "pattern": "Gravestone Doji",
+   "direction": "SELL",
+   "trades": 6,
+   "win_rate": 0.5,
+   "expectancy_r": -0.0068,
+   "profit_factor": 0.9797,
+   "holdout_trades": 6,
+   "holdout_expectancy_r": -0.0068,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "15m",
+   "pattern": "Hammer",
+   "direction": "BUY",
+   "trades": 11,
+   "win_rate": 0.3636,
+   "expectancy_r": -0.108,
+   "profit_factor": 0.7393,
+   "holdout_trades": 11,
+   "holdout_expectancy_r": -0.108,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "15m",
+   "pattern": "Hanging Man",
+   "direction": "SELL",
+   "trades": 11,
+   "win_rate": 0.3636,
+   "expectancy_r": -0.2667,
+   "profit_factor": 0.4639,
+   "holdout_trades": 11,
+   "holdout_expectancy_r": -0.2667,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "15m",
+   "pattern": "Head and Shoulders",
+   "direction": "SELL",
+   "trades": 3,
+   "win_rate": 0.0,
+   "expectancy_r": -1.1373,
+   "profit_factor": 0.0,
+   "holdout_trades": 3,
+   "holdout_expectancy_r": -1.1373,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "15m",
+   "pattern": "Inside Bar",
+   "direction": "BUY",
+   "trades": 95,
+   "win_rate": 0.3579,
+   "expectancy_r": -0.2933,
+   "profit_factor": 0.5547,
+   "holdout_trades": 95,
+   "holdout_expectancy_r": -0.2933,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "15m",
+   "pattern": "Inside Bar",
+   "direction": "SELL",
+   "trades": 75,
+   "win_rate": 0.44,
+   "expectancy_r": -0.207,
+   "profit_factor": 0.6288,
+   "holdout_trades": 75,
+   "holdout_expectancy_r": -0.207,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "15m",
+   "pattern": "Inverse Head and Shoulders",
+   "direction": "BUY",
+   "trades": 4,
+   "win_rate": 0.25,
+   "expectancy_r": -0.369,
+   "profit_factor": 0.4437,
+   "holdout_trades": 4,
+   "holdout_expectancy_r": -0.369,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "15m",
+   "pattern": "Inverted Hammer",
+   "direction": "BUY",
+   "trades": 2,
+   "win_rate": 0.0,
+   "expectancy_r": -1.226,
+   "profit_factor": 0.0,
+   "holdout_trades": 2,
+   "holdout_expectancy_r": -1.226,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "15m",
+   "pattern": "Morning Star",
+   "direction": "BUY",
+   "trades": 3,
+   "win_rate": 0.0,
+   "expectancy_r": -0.8038,
+   "profit_factor": 0.0,
+   "holdout_trades": 3,
+   "holdout_expectancy_r": -0.8038,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "15m",
+   "pattern": "NR4",
+   "direction": "BUY",
+   "trades": 121,
+   "win_rate": 0.3802,
+   "expectancy_r": -0.1732,
+   "profit_factor": 0.7024,
+   "holdout_trades": 121,
+   "holdout_expectancy_r": -0.1732,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "15m",
+   "pattern": "NR4",
+   "direction": "SELL",
+   "trades": 94,
+   "win_rate": 0.4255,
+   "expectancy_r": -0.1868,
+   "profit_factor": 0.6847,
+   "holdout_trades": 94,
+   "holdout_expectancy_r": -0.1868,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "15m",
+   "pattern": "NR7",
+   "direction": "BUY",
+   "trades": 48,
+   "win_rate": 0.3125,
+   "expectancy_r": -0.2609,
+   "profit_factor": 0.5751,
+   "holdout_trades": 48,
+   "holdout_expectancy_r": -0.2609,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "15m",
+   "pattern": "NR7",
+   "direction": "SELL",
+   "trades": 54,
+   "win_rate": 0.4444,
+   "expectancy_r": -0.1379,
+   "profit_factor": 0.765,
+   "holdout_trades": 54,
+   "holdout_expectancy_r": -0.1379,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "15m",
+   "pattern": "Opening Range Breakout",
+   "direction": "BUY",
+   "trades": 161,
+   "win_rate": 0.441,
+   "expectancy_r": -0.1434,
+   "profit_factor": 0.766,
+   "holdout_trades": 161,
+   "holdout_expectancy_r": -0.1434,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "15m",
+   "pattern": "Opening Range Breakout",
+   "direction": "SELL",
+   "trades": 127,
+   "win_rate": 0.4488,
+   "expectancy_r": -0.0855,
+   "profit_factor": 0.8455,
+   "holdout_trades": 127,
+   "holdout_expectancy_r": -0.0855,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "15m",
+   "pattern": "Piercing",
+   "direction": "BUY",
+   "trades": 3,
+   "win_rate": 0.3333,
+   "expectancy_r": -0.4907,
+   "profit_factor": 0.1602,
+   "holdout_trades": 3,
+   "holdout_expectancy_r": -0.4907,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "15m",
+   "pattern": "Shooting Star",
+   "direction": "SELL",
+   "trades": 10,
+   "win_rate": 0.7,
+   "expectancy_r": 0.4559,
+   "profit_factor": 2.447,
+   "holdout_trades": 10,
+   "holdout_expectancy_r": 0.4559,
+   "enabled": false,
+   "reasons": [
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "15m",
+   "pattern": "Spinning Top",
+   "direction": "BUY",
+   "trades": 119,
+   "win_rate": 0.4286,
+   "expectancy_r": -0.132,
+   "profit_factor": 0.7711,
+   "holdout_trades": 119,
+   "holdout_expectancy_r": -0.132,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "15m",
+   "pattern": "Spinning Top",
+   "direction": "SELL",
+   "trades": 79,
+   "win_rate": 0.3165,
+   "expectancy_r": -0.3854,
+   "profit_factor": 0.4018,
+   "holdout_trades": 79,
+   "holdout_expectancy_r": -0.3854,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "15m",
+   "pattern": "Three Black Crows",
+   "direction": "SELL",
+   "trades": 3,
+   "win_rate": 0.0,
+   "expectancy_r": -0.885,
+   "profit_factor": 0.0,
+   "holdout_trades": 3,
+   "holdout_expectancy_r": -0.885,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "15m",
+   "pattern": "Three Inside Up",
+   "direction": "BUY",
+   "trades": 2,
+   "win_rate": 0.0,
+   "expectancy_r": -0.5995,
+   "profit_factor": 0.0,
+   "holdout_trades": 2,
+   "holdout_expectancy_r": -0.5995,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "15m",
+   "pattern": "Three White Soldiers",
+   "direction": "BUY",
+   "trades": 3,
+   "win_rate": 0.3333,
+   "expectancy_r": -0.389,
+   "profit_factor": 0.5378,
+   "holdout_trades": 3,
+   "holdout_expectancy_r": -0.389,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "15m",
+   "pattern": "Triple Bottom",
+   "direction": "BUY",
+   "trades": 8,
+   "win_rate": 0.5,
+   "expectancy_r": 0.1288,
+   "profit_factor": 1.2473,
+   "holdout_trades": 8,
+   "holdout_expectancy_r": 0.1288,
+   "enabled": false,
+   "reasons": [
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "15m",
+   "pattern": "Triple Top",
+   "direction": "SELL",
+   "trades": 2,
+   "win_rate": 1.0,
+   "expectancy_r": 0.6345,
+   "profit_factor": null,
+   "holdout_trades": 2,
+   "holdout_expectancy_r": 0.6345,
+   "enabled": false,
+   "reasons": [
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "15m",
+   "pattern": "Tweezer Bottom",
+   "direction": "BUY",
+   "trades": 39,
+   "win_rate": 0.4359,
+   "expectancy_r": -0.0716,
+   "profit_factor": 0.8656,
+   "holdout_trades": 39,
+   "holdout_expectancy_r": -0.0716,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "15m",
+   "pattern": "Tweezer Top",
+   "direction": "SELL",
+   "trades": 28,
+   "win_rate": 0.3571,
+   "expectancy_r": -0.173,
+   "profit_factor": 0.6583,
+   "holdout_trades": 28,
+   "holdout_expectancy_r": -0.173,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "15m",
+   "pattern": "VCP",
+   "direction": "BUY",
+   "trades": 8,
+   "win_rate": 0.5,
+   "expectancy_r": -0.2022,
+   "profit_factor": 0.6636,
+   "holdout_trades": 8,
+   "holdout_expectancy_r": -0.2022,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "1h",
+   "pattern": "Bearish Engulfing",
+   "direction": "SELL",
+   "trades": 7,
+   "win_rate": 0.5714,
+   "expectancy_r": 0.1205,
+   "profit_factor": 1.3102,
+   "holdout_trades": 7,
+   "holdout_expectancy_r": 0.1205,
+   "enabled": false,
+   "reasons": [
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "1h",
+   "pattern": "Bearish Marubozu",
+   "direction": "SELL",
+   "trades": 8,
+   "win_rate": 0.125,
+   "expectancy_r": -0.4654,
+   "profit_factor": 0.1165,
+   "holdout_trades": 8,
+   "holdout_expectancy_r": -0.4654,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "1h",
+   "pattern": "Bullish Engulfing",
+   "direction": "BUY",
+   "trades": 13,
+   "win_rate": 0.3077,
+   "expectancy_r": -0.4086,
+   "profit_factor": 0.2787,
+   "holdout_trades": 13,
+   "holdout_expectancy_r": -0.4086,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "1h",
+   "pattern": "Bullish Marubozu",
+   "direction": "BUY",
+   "trades": 11,
+   "win_rate": 0.2727,
+   "expectancy_r": -0.118,
+   "profit_factor": 0.7243,
+   "holdout_trades": 11,
+   "holdout_expectancy_r": -0.118,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "1h",
+   "pattern": "Cup and Handle",
+   "direction": "BUY",
+   "trades": 1,
+   "win_rate": 0.0,
+   "expectancy_r": -1.1383,
+   "profit_factor": 0.0,
+   "holdout_trades": 1,
+   "holdout_expectancy_r": -1.1383,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "1h",
+   "pattern": "Dark Cloud",
+   "direction": "SELL",
+   "trades": 1,
+   "win_rate": 0.0,
+   "expectancy_r": -1.1246,
+   "profit_factor": 0.0,
+   "holdout_trades": 1,
+   "holdout_expectancy_r": -1.1246,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "1h",
+   "pattern": "Darvas Box",
+   "direction": "BUY",
+   "trades": 36,
+   "win_rate": 0.5278,
+   "expectancy_r": 0.0257,
+   "profit_factor": 1.0838,
+   "holdout_trades": 36,
+   "holdout_expectancy_r": 0.0257,
+   "enabled": false,
+   "reasons": [
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "1h",
+   "pattern": "Doji",
+   "direction": "BUY",
+   "trades": 46,
+   "win_rate": 0.4348,
+   "expectancy_r": -0.0706,
+   "profit_factor": 0.7764,
+   "holdout_trades": 46,
+   "holdout_expectancy_r": -0.0706,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "1h",
+   "pattern": "Doji",
+   "direction": "SELL",
+   "trades": 29,
+   "win_rate": 0.3793,
+   "expectancy_r": -0.1303,
+   "profit_factor": 0.6645,
+   "holdout_trades": 29,
+   "holdout_expectancy_r": -0.1303,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "1h",
+   "pattern": "Double Bottom",
+   "direction": "BUY",
+   "trades": 10,
+   "win_rate": 0.4,
+   "expectancy_r": -0.0691,
+   "profit_factor": 0.8471,
+   "holdout_trades": 10,
+   "holdout_expectancy_r": -0.0691,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "1h",
+   "pattern": "Double Top",
+   "direction": "SELL",
+   "trades": 8,
+   "win_rate": 0.375,
+   "expectancy_r": -0.3985,
+   "profit_factor": 0.3184,
+   "holdout_trades": 8,
+   "holdout_expectancy_r": -0.3985,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "1h",
+   "pattern": "Dragonfly Doji",
+   "direction": "BUY",
+   "trades": 2,
+   "win_rate": 0.0,
+   "expectancy_r": -0.8062,
+   "profit_factor": 0.0,
+   "holdout_trades": 2,
+   "holdout_expectancy_r": -0.8062,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "1h",
+   "pattern": "Evening Star",
+   "direction": "SELL",
+   "trades": 1,
+   "win_rate": 1.0,
+   "expectancy_r": 1.3917,
+   "profit_factor": null,
+   "holdout_trades": 1,
+   "holdout_expectancy_r": 1.3917,
+   "enabled": false,
+   "reasons": [
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "1h",
+   "pattern": "Gravestone Doji",
+   "direction": "SELL",
+   "trades": 2,
+   "win_rate": 0.5,
+   "expectancy_r": -0.0711,
+   "profit_factor": 0.7338,
+   "holdout_trades": 2,
+   "holdout_expectancy_r": -0.0711,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "1h",
+   "pattern": "Hammer",
+   "direction": "BUY",
+   "trades": 6,
+   "win_rate": 0.5,
+   "expectancy_r": -0.1097,
+   "profit_factor": 0.7309,
+   "holdout_trades": 6,
+   "holdout_expectancy_r": -0.1097,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "1h",
+   "pattern": "Inside Bar",
+   "direction": "BUY",
+   "trades": 61,
+   "win_rate": 0.4426,
+   "expectancy_r": -0.0189,
+   "profit_factor": 0.9489,
+   "holdout_trades": 61,
+   "holdout_expectancy_r": -0.0189,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "1h",
+   "pattern": "Inside Bar",
+   "direction": "SELL",
+   "trades": 32,
+   "win_rate": 0.3438,
+   "expectancy_r": -0.2098,
+   "profit_factor": 0.5234,
+   "holdout_trades": 32,
+   "holdout_expectancy_r": -0.2098,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "1h",
+   "pattern": "Inverted Hammer",
+   "direction": "BUY",
+   "trades": 2,
+   "win_rate": 0.0,
+   "expectancy_r": -0.9188,
+   "profit_factor": 0.0,
+   "holdout_trades": 2,
+   "holdout_expectancy_r": -0.9188,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "1h",
+   "pattern": "Morning Star",
+   "direction": "BUY",
+   "trades": 3,
+   "win_rate": 0.3333,
+   "expectancy_r": -0.1408,
+   "profit_factor": 0.3355,
+   "holdout_trades": 3,
+   "holdout_expectancy_r": -0.1408,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "1h",
+   "pattern": "NR4",
+   "direction": "BUY",
+   "trades": 68,
+   "win_rate": 0.3971,
+   "expectancy_r": -0.1471,
+   "profit_factor": 0.5556,
+   "holdout_trades": 68,
+   "holdout_expectancy_r": -0.1471,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "1h",
+   "pattern": "NR4",
+   "direction": "SELL",
+   "trades": 44,
+   "win_rate": 0.3864,
+   "expectancy_r": -0.177,
+   "profit_factor": 0.5611,
+   "holdout_trades": 44,
+   "holdout_expectancy_r": -0.177,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "1h",
+   "pattern": "NR7",
+   "direction": "BUY",
+   "trades": 26,
+   "win_rate": 0.4231,
+   "expectancy_r": -0.1318,
+   "profit_factor": 0.6309,
+   "holdout_trades": 26,
+   "holdout_expectancy_r": -0.1318,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "1h",
+   "pattern": "NR7",
+   "direction": "SELL",
+   "trades": 15,
+   "win_rate": 0.5333,
+   "expectancy_r": -0.0238,
+   "profit_factor": 0.9264,
+   "holdout_trades": 15,
+   "holdout_expectancy_r": -0.0238,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "1h",
+   "pattern": "Piercing",
+   "direction": "BUY",
+   "trades": 1,
+   "win_rate": 1.0,
+   "expectancy_r": 0.8709,
+   "profit_factor": null,
+   "holdout_trades": 1,
+   "holdout_expectancy_r": 0.8709,
+   "enabled": false,
+   "reasons": [
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "1h",
+   "pattern": "Rounding Bottom",
+   "direction": "BUY",
+   "trades": 1,
+   "win_rate": 0.0,
+   "expectancy_r": -1.0867,
+   "profit_factor": 0.0,
+   "holdout_trades": 1,
+   "holdout_expectancy_r": -1.0867,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "1h",
+   "pattern": "Shooting Star",
+   "direction": "SELL",
+   "trades": 4,
+   "win_rate": 0.25,
+   "expectancy_r": -0.7883,
+   "profit_factor": 0.0425,
+   "holdout_trades": 4,
+   "holdout_expectancy_r": -0.7883,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "1h",
+   "pattern": "Spinning Top",
+   "direction": "BUY",
+   "trades": 44,
+   "win_rate": 0.4773,
+   "expectancy_r": -0.0674,
+   "profit_factor": 0.8029,
+   "holdout_trades": 44,
+   "holdout_expectancy_r": -0.0674,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "1h",
+   "pattern": "Spinning Top",
+   "direction": "SELL",
+   "trades": 33,
+   "win_rate": 0.4242,
+   "expectancy_r": -0.0564,
+   "profit_factor": 0.8264,
+   "holdout_trades": 33,
+   "holdout_expectancy_r": -0.0564,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "1h",
+   "pattern": "Three Black Crows",
+   "direction": "SELL",
+   "trades": 1,
+   "win_rate": 1.0,
+   "expectancy_r": 0.3377,
+   "profit_factor": null,
+   "holdout_trades": 1,
+   "holdout_expectancy_r": 0.3377,
+   "enabled": false,
+   "reasons": [
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "1h",
+   "pattern": "Triple Bottom",
+   "direction": "BUY",
+   "trades": 3,
+   "win_rate": 0.3333,
+   "expectancy_r": -0.0154,
+   "profit_factor": 0.9259,
+   "holdout_trades": 3,
+   "holdout_expectancy_r": -0.0154,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "1h",
+   "pattern": "Triple Top",
+   "direction": "SELL",
+   "trades": 1,
+   "win_rate": 1.0,
+   "expectancy_r": 1.3889,
+   "profit_factor": null,
+   "holdout_trades": 1,
+   "holdout_expectancy_r": 1.3889,
+   "enabled": false,
+   "reasons": [
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "1h",
+   "pattern": "Tweezer Bottom",
+   "direction": "BUY",
+   "trades": 10,
+   "win_rate": 0.4,
+   "expectancy_r": -0.2094,
+   "profit_factor": 0.4851,
+   "holdout_trades": 10,
+   "holdout_expectancy_r": -0.2094,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "1h",
+   "pattern": "Tweezer Top",
+   "direction": "SELL",
+   "trades": 7,
+   "win_rate": 0.5714,
+   "expectancy_r": -0.0729,
+   "profit_factor": 0.8108,
+   "holdout_trades": 7,
+   "holdout_expectancy_r": -0.0729,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "1h",
+   "pattern": "VCP",
+   "direction": "BUY",
+   "trades": 8,
+   "win_rate": 0.625,
+   "expectancy_r": 0.0605,
+   "profit_factor": 1.1981,
+   "holdout_trades": 8,
+   "holdout_expectancy_r": 0.0605,
+   "enabled": false,
+   "reasons": [
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "5m",
+   "pattern": "Ascending Triangle",
+   "direction": "BUY",
+   "trades": 2,
+   "win_rate": 0.0,
+   "expectancy_r": -1.7003,
+   "profit_factor": 0.0,
+   "holdout_trades": 2,
+   "holdout_expectancy_r": -1.7003,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "5m",
+   "pattern": "Bearish Engulfing",
+   "direction": "SELL",
+   "trades": 324,
+   "win_rate": 0.3241,
+   "expectancy_r": -0.6055,
+   "profit_factor": 0.3311,
+   "holdout_trades": 324,
+   "holdout_expectancy_r": -0.6055,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "5m",
+   "pattern": "Bearish Harami",
+   "direction": "SELL",
+   "trades": 6,
+   "win_rate": 0.1667,
+   "expectancy_r": -0.8335,
+   "profit_factor": 0.1771,
+   "holdout_trades": 6,
+   "holdout_expectancy_r": -0.8335,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "5m",
+   "pattern": "Bearish Marubozu",
+   "direction": "SELL",
+   "trades": 194,
+   "win_rate": 0.3711,
+   "expectancy_r": -0.4989,
+   "profit_factor": 0.4204,
+   "holdout_trades": 194,
+   "holdout_expectancy_r": -0.4989,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "5m",
+   "pattern": "Bull Flag",
+   "direction": "BUY",
+   "trades": 1,
+   "win_rate": 0.0,
+   "expectancy_r": -1.4755,
+   "profit_factor": 0.0,
+   "holdout_trades": 1,
+   "holdout_expectancy_r": -1.4755,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "5m",
+   "pattern": "Bullish Engulfing",
+   "direction": "BUY",
+   "trades": 334,
+   "win_rate": 0.3683,
+   "expectancy_r": -0.5185,
+   "profit_factor": 0.3972,
+   "holdout_trades": 334,
+   "holdout_expectancy_r": -0.5185,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "5m",
+   "pattern": "Bullish Harami",
+   "direction": "BUY",
+   "trades": 10,
+   "win_rate": 0.3,
+   "expectancy_r": -0.8591,
+   "profit_factor": 0.1842,
+   "holdout_trades": 10,
+   "holdout_expectancy_r": -0.8591,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "5m",
+   "pattern": "Bullish Marubozu",
+   "direction": "BUY",
+   "trades": 316,
+   "win_rate": 0.4019,
+   "expectancy_r": -0.3615,
+   "profit_factor": 0.5357,
+   "holdout_trades": 316,
+   "holdout_expectancy_r": -0.3615,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "5m",
+   "pattern": "Cup and Handle",
+   "direction": "BUY",
+   "trades": 13,
+   "win_rate": 0.3077,
+   "expectancy_r": -0.6068,
+   "profit_factor": 0.3431,
+   "holdout_trades": 13,
+   "holdout_expectancy_r": -0.6068,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "5m",
+   "pattern": "Dark Cloud",
+   "direction": "SELL",
+   "trades": 17,
+   "win_rate": 0.2941,
+   "expectancy_r": -0.7849,
+   "profit_factor": 0.2159,
+   "holdout_trades": 17,
+   "holdout_expectancy_r": -0.7849,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "5m",
+   "pattern": "Darvas Box",
+   "direction": "BUY",
+   "trades": 1327,
+   "win_rate": 0.3595,
+   "expectancy_r": -0.525,
+   "profit_factor": 0.4,
+   "holdout_trades": 1327,
+   "holdout_expectancy_r": -0.525,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "5m",
+   "pattern": "Doji",
+   "direction": "BUY",
+   "trades": 810,
+   "win_rate": 0.3173,
+   "expectancy_r": -0.6247,
+   "profit_factor": 0.3263,
+   "holdout_trades": 810,
+   "holdout_expectancy_r": -0.6247,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "5m",
+   "pattern": "Doji",
+   "direction": "SELL",
+   "trades": 705,
+   "win_rate": 0.3106,
+   "expectancy_r": -0.6388,
+   "profit_factor": 0.3091,
+   "holdout_trades": 705,
+   "holdout_expectancy_r": -0.6388,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "5m",
+   "pattern": "Double Bottom",
+   "direction": "BUY",
+   "trades": 240,
+   "win_rate": 0.3083,
+   "expectancy_r": -0.6759,
+   "profit_factor": 0.2814,
+   "holdout_trades": 240,
+   "holdout_expectancy_r": -0.6759,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "5m",
+   "pattern": "Double Top",
+   "direction": "SELL",
+   "trades": 187,
+   "win_rate": 0.2781,
+   "expectancy_r": -0.7421,
+   "profit_factor": 0.268,
+   "holdout_trades": 187,
+   "holdout_expectancy_r": -0.7421,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "5m",
+   "pattern": "Dragonfly Doji",
+   "direction": "BUY",
+   "trades": 58,
+   "win_rate": 0.2759,
+   "expectancy_r": -0.5796,
+   "profit_factor": 0.3195,
+   "holdout_trades": 58,
+   "holdout_expectancy_r": -0.5796,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "5m",
+   "pattern": "Evening Star",
+   "direction": "SELL",
+   "trades": 41,
+   "win_rate": 0.2927,
+   "expectancy_r": -0.5615,
+   "profit_factor": 0.3233,
+   "holdout_trades": 41,
+   "holdout_expectancy_r": -0.5615,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "5m",
+   "pattern": "Falling Wedge",
+   "direction": "BUY",
+   "trades": 3,
+   "win_rate": 0.3333,
+   "expectancy_r": -0.7537,
+   "profit_factor": 0.2846,
+   "holdout_trades": 3,
+   "holdout_expectancy_r": -0.7537,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "5m",
+   "pattern": "Gravestone Doji",
+   "direction": "SELL",
+   "trades": 38,
+   "win_rate": 0.1842,
+   "expectancy_r": -0.8477,
+   "profit_factor": 0.1662,
+   "holdout_trades": 38,
+   "holdout_expectancy_r": -0.8477,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "5m",
+   "pattern": "Hammer",
+   "direction": "BUY",
+   "trades": 120,
+   "win_rate": 0.3167,
+   "expectancy_r": -0.6496,
+   "profit_factor": 0.309,
+   "holdout_trades": 120,
+   "holdout_expectancy_r": -0.6496,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "5m",
+   "pattern": "Hanging Man",
+   "direction": "SELL",
+   "trades": 47,
+   "win_rate": 0.383,
+   "expectancy_r": -0.5636,
+   "profit_factor": 0.349,
+   "holdout_trades": 47,
+   "holdout_expectancy_r": -0.5636,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "5m",
+   "pattern": "Head and Shoulders",
+   "direction": "SELL",
+   "trades": 18,
+   "win_rate": 0.1667,
+   "expectancy_r": -0.9619,
+   "profit_factor": 0.1305,
+   "holdout_trades": 18,
+   "holdout_expectancy_r": -0.9619,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "5m",
+   "pattern": "Inside Bar",
+   "direction": "BUY",
+   "trades": 767,
+   "win_rate": 0.3572,
+   "expectancy_r": -0.4953,
+   "profit_factor": 0.4138,
+   "holdout_trades": 767,
+   "holdout_expectancy_r": -0.4953,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "5m",
+   "pattern": "Inside Bar",
+   "direction": "SELL",
+   "trades": 655,
+   "win_rate": 0.3115,
+   "expectancy_r": -0.6173,
+   "profit_factor": 0.3259,
+   "holdout_trades": 655,
+   "holdout_expectancy_r": -0.6173,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "5m",
+   "pattern": "Inverse Head and Shoulders",
+   "direction": "BUY",
+   "trades": 15,
+   "win_rate": 0.5333,
+   "expectancy_r": -0.1525,
+   "profit_factor": 0.7362,
+   "holdout_trades": 15,
+   "holdout_expectancy_r": -0.1525,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "5m",
+   "pattern": "Inverted Hammer",
+   "direction": "BUY",
+   "trades": 36,
+   "win_rate": 0.3889,
+   "expectancy_r": -0.3996,
+   "profit_factor": 0.4889,
+   "holdout_trades": 36,
+   "holdout_expectancy_r": -0.3996,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "5m",
+   "pattern": "Morning Star",
+   "direction": "BUY",
+   "trades": 35,
+   "win_rate": 0.3143,
+   "expectancy_r": -0.5057,
+   "profit_factor": 0.4008,
+   "holdout_trades": 35,
+   "holdout_expectancy_r": -0.5057,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "5m",
+   "pattern": "NR4",
+   "direction": "BUY",
+   "trades": 1023,
+   "win_rate": 0.3216,
+   "expectancy_r": -0.6019,
+   "profit_factor": 0.3342,
+   "holdout_trades": 1023,
+   "holdout_expectancy_r": -0.6019,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "5m",
+   "pattern": "NR4",
+   "direction": "SELL",
+   "trades": 857,
+   "win_rate": 0.3174,
+   "expectancy_r": -0.6339,
+   "profit_factor": 0.3112,
+   "holdout_trades": 857,
+   "holdout_expectancy_r": -0.6339,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "5m",
+   "pattern": "NR7",
+   "direction": "BUY",
+   "trades": 509,
+   "win_rate": 0.3084,
+   "expectancy_r": -0.6334,
+   "profit_factor": 0.3119,
+   "holdout_trades": 509,
+   "holdout_expectancy_r": -0.6334,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "5m",
+   "pattern": "NR7",
+   "direction": "SELL",
+   "trades": 388,
+   "win_rate": 0.3222,
+   "expectancy_r": -0.6318,
+   "profit_factor": 0.3077,
+   "holdout_trades": 388,
+   "holdout_expectancy_r": -0.6318,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "5m",
+   "pattern": "Opening Range Breakout",
+   "direction": "BUY",
+   "trades": 1143,
+   "win_rate": 0.3727,
+   "expectancy_r": -0.4341,
+   "profit_factor": 0.4763,
+   "holdout_trades": 1143,
+   "holdout_expectancy_r": -0.4341,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "5m",
+   "pattern": "Opening Range Breakout",
+   "direction": "SELL",
+   "trades": 677,
+   "win_rate": 0.325,
+   "expectancy_r": -0.5933,
+   "profit_factor": 0.3449,
+   "holdout_trades": 677,
+   "holdout_expectancy_r": -0.5933,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "5m",
+   "pattern": "Piercing",
+   "direction": "BUY",
+   "trades": 12,
+   "win_rate": 0.25,
+   "expectancy_r": -0.8907,
+   "profit_factor": 0.1168,
+   "holdout_trades": 12,
+   "holdout_expectancy_r": -0.8907,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "5m",
+   "pattern": "Rectangle",
+   "direction": "BUY",
+   "trades": 2,
+   "win_rate": 1.0,
+   "expectancy_r": 0.9065,
+   "profit_factor": null,
+   "holdout_trades": 2,
+   "holdout_expectancy_r": 0.9065,
+   "enabled": false,
+   "reasons": [
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "5m",
+   "pattern": "Rectangle",
+   "direction": "SELL",
+   "trades": 1,
+   "win_rate": 0.0,
+   "expectancy_r": -1.5582,
+   "profit_factor": 0.0,
+   "holdout_trades": 1,
+   "holdout_expectancy_r": -1.5582,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "5m",
+   "pattern": "Rounding Bottom",
+   "direction": "BUY",
+   "trades": 20,
+   "win_rate": 0.2,
+   "expectancy_r": -0.8821,
+   "profit_factor": 0.1898,
+   "holdout_trades": 20,
+   "holdout_expectancy_r": -0.8821,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "5m",
+   "pattern": "Shooting Star",
+   "direction": "SELL",
+   "trades": 137,
+   "win_rate": 0.3139,
+   "expectancy_r": -0.6857,
+   "profit_factor": 0.291,
+   "holdout_trades": 137,
+   "holdout_expectancy_r": -0.6857,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "5m",
+   "pattern": "Spinning Top",
+   "direction": "BUY",
+   "trades": 981,
+   "win_rate": 0.3558,
+   "expectancy_r": -0.519,
+   "profit_factor": 0.3978,
+   "holdout_trades": 981,
+   "holdout_expectancy_r": -0.519,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "5m",
+   "pattern": "Spinning Top",
+   "direction": "SELL",
+   "trades": 760,
+   "win_rate": 0.3132,
+   "expectancy_r": -0.6565,
+   "profit_factor": 0.301,
+   "holdout_trades": 760,
+   "holdout_expectancy_r": -0.6565,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "5m",
+   "pattern": "Three Black Crows",
+   "direction": "SELL",
+   "trades": 12,
+   "win_rate": 0.25,
+   "expectancy_r": -0.7318,
+   "profit_factor": 0.184,
+   "holdout_trades": 12,
+   "holdout_expectancy_r": -0.7318,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "5m",
+   "pattern": "Three Inside Down",
+   "direction": "SELL",
+   "trades": 3,
+   "win_rate": 0.3333,
+   "expectancy_r": -0.7389,
+   "profit_factor": 0.2692,
+   "holdout_trades": 3,
+   "holdout_expectancy_r": -0.7389,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "5m",
+   "pattern": "Three Inside Up",
+   "direction": "BUY",
+   "trades": 2,
+   "win_rate": 0.0,
+   "expectancy_r": -1.4586,
+   "profit_factor": 0.0,
+   "holdout_trades": 2,
+   "holdout_expectancy_r": -1.4586,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "5m",
+   "pattern": "Three White Soldiers",
+   "direction": "BUY",
+   "trades": 21,
+   "win_rate": 0.2857,
+   "expectancy_r": -0.7885,
+   "profit_factor": 0.2367,
+   "holdout_trades": 21,
+   "holdout_expectancy_r": -0.7885,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "5m",
+   "pattern": "Triple Bottom",
+   "direction": "BUY",
+   "trades": 39,
+   "win_rate": 0.3846,
+   "expectancy_r": -0.5337,
+   "profit_factor": 0.4069,
+   "holdout_trades": 39,
+   "holdout_expectancy_r": -0.5337,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "5m",
+   "pattern": "Triple Top",
+   "direction": "SELL",
+   "trades": 36,
+   "win_rate": 0.25,
+   "expectancy_r": -0.7743,
+   "profit_factor": 0.2331,
+   "holdout_trades": 36,
+   "holdout_expectancy_r": -0.7743,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "5m",
+   "pattern": "Tweezer Bottom",
+   "direction": "BUY",
+   "trades": 281,
+   "win_rate": 0.3843,
+   "expectancy_r": -0.4561,
+   "profit_factor": 0.4482,
+   "holdout_trades": 281,
+   "holdout_expectancy_r": -0.4561,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "5m",
+   "pattern": "Tweezer Top",
+   "direction": "SELL",
+   "trades": 274,
+   "win_rate": 0.292,
+   "expectancy_r": -0.6705,
+   "profit_factor": 0.2698,
+   "holdout_trades": 274,
+   "holdout_expectancy_r": -0.6705,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  },
+  {
+   "timeframe": "5m",
+   "pattern": "VCP",
+   "direction": "BUY",
+   "trades": 99,
+   "win_rate": 0.3939,
+   "expectancy_r": -0.4105,
+   "profit_factor": 0.4965,
+   "holdout_trades": 99,
+   "holdout_expectancy_r": -0.4105,
+   "enabled": false,
+   "reasons": [
+    "Loses money after costs",
+    "Too little history to approve"
+   ]
+  }
+ ]
+}

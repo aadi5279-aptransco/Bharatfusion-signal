@@ -21,15 +21,20 @@ def credentials_available():
     return bool(os.getenv('DHAN_CLIENT_ID') and os.getenv('DHAN_ACCESS_TOKEN'))
 
 
-# Official NSE 2026 exchange closures; supplement a user-reviewed calendar.
+# Reviewed exchange closures supplement the user's calendar file.
 # Always block these dates, even if the configured calendar is incomplete.
-_KNOWN_2026_NSE_CLOSURES = frozenset({'2026-11-10'})
+from insights.exchange_calendar import CLOSURES_2026 as _KNOWN_2026_NSE_CLOSURES, session_kind
 
 def is_market_session(now, holidays=None):
     """Holiday calendar must be supplied; unknown holiday status fails closed."""
     local = now.astimezone(IST)
     if holidays is None:
         return False
-    if local.year == 2026 and local.date().isoformat() in _KNOWN_2026_NSE_CLOSURES:
-        return False
-    return local.weekday() < 5 and local.date().isoformat() not in holidays and (9,15) <= (local.hour,local.minute) <= (15,30)
+    # Weekend Budget days and one-hour Muhurat sessions stay closed to the regular scanners.
+    return session_kind(local.date(),holidays) == 'REGULAR' and (9,15) <= (local.hour,local.minute) <= (15,30)
+
+
+def backoff(pause, fails, cap=300):
+    """Seconds to wait after `fails` failures in a row: the normal pause doubled each time, at most `cap`.
+    A loop whose data source is down (an expired token, no network) then stops asking every few seconds."""
+    return pause if fails<=0 else min(cap, pause*2**min(fails, 10))

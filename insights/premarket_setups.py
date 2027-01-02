@@ -69,3 +69,39 @@ def fetch_daily(broker, item, now):
         try:return broker.daily(item,now,days=180)
         except BrokerUnavailable:
             if attempt:raise
+
+
+def evening_table(root, session, days=130):
+    """NSE's own daily prices of every share from the evening table (smart_money/panel.npz), when it has `session`: a function ticker -> daily candles, or None.
+
+    On 31 December 2026 Dhan refused 216 of 220 shares and the four it gave were kept as the whole list; on the first session of a month its daily candles come late and every share
+    failed. The table has all shares, needs no request, and was the same as Dhan's candles to the last digit (five shares, 125 sessions each, compared on 2 January 2027)."""
+    from pathlib import Path
+    import numpy as np
+    try:
+        with np.load(Path(root)/'smart_money'/'panel.npz', allow_pickle=False) as z:
+            have = z['days'].astype(str)
+            if not len(have) or str(have[-1]) < str(session):
+                return None
+            stop = int(np.searchsorted(have, str(session), side='right'))
+            if not stop or have[stop-1] != str(session):
+                return None
+            cut = slice(max(0, stop-days), stop)
+            where = {s: j for j, s in enumerate(z['symbols'].astype(str))}
+            data = {c: z[c][cut].astype(float) for c in ('open', 'high', 'low', 'close', 'volume')}
+            index = pd.DatetimeIndex(pd.to_datetime(have[cut])).tz_localize(IST)
+    except (OSError, KeyError, ValueError):
+        return None
+
+    def frame(ticker):
+        j = where.get(str(ticker or '').strip().upper())
+        if j is None:
+            return None
+        f = pd.DataFrame({c: v[:, j] for c, v in data.items()}, index=index).dropna()
+        return f if len(f) and str(f.index[-1].date()) == str(session) else None
+    return frame
+
+
+def complete(saved, least=80.):
+    """Is a saved list the whole one? At least 80% of the shares were read."""
+    return bool(saved.get('assessed') and not saved.get('mixed_data_dates') and (saved.get('coverage_pct') is None or saved['coverage_pct'] >= least))

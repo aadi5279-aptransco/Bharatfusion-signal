@@ -98,9 +98,14 @@ export default function ScannerPanel({onAnalyse}){
  };
  const exportURL='/api/v1/market-insights/scanner/export?'+params;
  return e('div',{className:'stock-scanner'},
-   e('div',{className:'scanner-title'},e('div',null,e('h2',null,'Indian Stock Scanner'),
-     e('p',null,'NSE / BSE · Completed daily candles · ₹ INR')),
-     e('span',{className:'badge'},'READ-ONLY RESEARCH')),
+   e('div',{className:'scanner-toolbar'},
+     e('label',null,'My presets',e('select',{value:preset,onChange:ev=>choosePreset(ev.target.value)},
+       e('option',{value:''},'Custom filters'),e('optgroup',{label:'Built-in'},...Object.keys(BUILTINS).map(x=>e('option',{key:x,value:'built:'+x},x))),
+       e('optgroup',{label:'Saved in this browser'},...Object.keys(presets).map(x=>e('option',{key:x,value:'saved:'+x},x))))),
+     e('label',null,'Signal',e('select',{value:filters.signal||'',onChange:ev=>put('signal',ev.target.value)},
+       ...[['','All stocks'],['uptrend','SMA uptrend'],['downtrend','SMA downtrend'],['breakout20','20D breakout'],['breakdown20','20D breakdown'],['high_volume','Relative volume ≥2'],['cross20_up','Crossed SMA20 above'],['cross20_down','Crossed SMA20 below']].map(([v,t])=>e('option',{value:v,key:v},t)))),
+     e('label',null,'Search loaded stocks',e('input',{value:filters.search||'',onChange:ev=>put('search',ev.target.value),placeholder:'Symbol, company, ID'}))),
+   e('details',{className:'scanner-more',open:data.loaded===0},e('summary',null,'More filters, saved presets and data'),
    e('details',{className:'scanner-universe',open:data.loaded===0},
      e('summary',null,'Data universe & refresh · ',data.coverage.selection?.universe==='all'?'All mapped cash equities':'F&O cash equities',
        ' · ',data.loaded||0,' loaded'),
@@ -116,15 +121,6 @@ export default function ScannerPanel({onAnalyse}){
        running?e('button',{onClick:()=>action('cancel',{})},'Cancel scan'):null),
      e('p',{className:'small muted'},'One background Dhan request at a time. Reuses cached completed-session features; intraday jobs share the broker lock. Loading all listed stocks may require multiple batches. Filters below apply to loaded data.'),
      changed&&data.loaded?e('p',{className:'small'},'Universe selection changed. Load the first batch before continuing. Existing results still show the previous selection.'):null),
-   e('div',{className:'scanner-toolbar'},
-     e('label',null,'My presets',e('select',{value:preset,onChange:ev=>choosePreset(ev.target.value)},
-       e('option',{value:''},'Custom filters'),e('optgroup',{label:'Built-in'},...Object.keys(BUILTINS).map(x=>e('option',{key:x,value:'built:'+x},x))),
-       e('optgroup',{label:'Saved in this browser'},...Object.keys(presets).map(x=>e('option',{key:x,value:'saved:'+x},x))))),
-     e('label',null,'Order by',e('select',{value:sort,onChange:ev=>{setSort(ev.target.value);setPage(1)}},...SORTABLE.map(x=>e('option',{key:x,value:x},LABELS[x]||x)))),
-     e('label',null,'Direction',e('select',{value:order,onChange:ev=>setOrder(ev.target.value)},e('option',{value:'asc'},'Ascending'),e('option',{value:'desc'},'Descending'))),
-     e('label',null,'Signal',e('select',{value:filters.signal||'',onChange:ev=>put('signal',ev.target.value)},
-       ...[['','All stocks'],['uptrend','SMA uptrend'],['downtrend','SMA downtrend'],['breakout20','20D breakout'],['breakdown20','20D breakdown'],['high_volume','Relative volume ≥2'],['cross20_up','Crossed SMA20 above'],['cross20_down','Crossed SMA20 below']].map(([v,t])=>e('option',{value:v,key:v},t)))),
-     e('label',null,'Search loaded stocks',e('input',{value:filters.search||'',onChange:ev=>put('search',ev.target.value),placeholder:'Symbol, company, ID'}))),
    e('div',{className:'scanner-filter-box'},
      e('div',{className:'scanner-group-tabs'},
        ...[...Object.keys(GROUPS),'All'].map(name=>e('button',{key:name,className:group===name?'active':'',onClick:()=>setGroup(name)},name,
@@ -135,17 +131,25 @@ export default function ScannerPanel({onAnalyse}){
      ['Descriptive','All'].includes(group)&&!data.facets.sector?.length?e('p',{className:'small muted'},'Sector, industry and index dropdowns populate from dated metadata imports.'):null),
    e('div',{className:'scanner-preset-save'},e('input',{value:presetName,onChange:ev=>setPresetName(ev.target.value),placeholder:'Name this preset',maxLength:60,'aria-label':'New preset name'}),
      e('button',{onClick:save},'Save preset'),preset.startsWith('saved:')?e('button',{onClick:()=>{const next={...presets};delete next[preset.slice(6)];updatePresets(next);setPreset('')}},'Delete selected preset'):null),
+   e('details',{className:'scanner-import'},e('summary',null,'Import sector, index and fundamental data'),
+     e('p',{className:'small'},'Use a dated CSV from your own source. Match by exchange and Dhan Security ID (shown in Fundamental view/export), not guessed names. Source URLs and dates are required. Imports replace the scanner metadata only; data older than 180 days is ignored.'),
+     e('a',{href:'/api/v1/market-insights/scanner/metadata-template'},'Download CSV headers'),
+     e('div',{className:'scanner-preset-save'},e('input',{type:'file',accept:'.csv,text/csv','aria-label':'Scanner metadata CSV',onChange:ev=>setFile(ev.target.files?.[0]||null)}),
+       e('button',{disabled:!file||busy,onClick:async()=>{
+         setBusy(true);setError('');setImportMessage('');try{const form=new FormData();form.append('file',file);
+           const r=await api('/api/v1/market-insights/scanner/metadata',{method:'POST',body:form});setImportMessage(`${r.rows} metadata rows imported`);setReload(x=>x+1);
+         }catch(err){setError(err.message)}finally{setBusy(false)}
+       }},'Import metadata')),
+     importMessage?e('p',{role:'status'},importMessage):null)),
    error?e('div',{className:'notice warning',role:'alert'},error):null,
    data.refresh.error?e('div',{className:'notice warning'},data.refresh.error):null,
    e('div',{className:'scanner-results-bar'},
      e('div',{className:'scanner-view-tabs'},...Object.keys(VIEWS).map(name=>e('button',{key:name,className:view===name?'active':'',onClick:()=>setView(name)},name))),
-     e('label',null,'Table refresh ',e('select',{value:poll,onChange:ev=>setPoll(ev.target.value)},e('option',{value:'10'},'10 sec'),e('option',{value:'60'},'1 min'),e('option',{value:'off'},'Off'))),
      e('a',{className:'scanner-export',href:exportURL},'Export filtered CSV')),
    e('div',{className:'scanner-status',role:'status'},
-     e('strong',null,data.total||0,' matches'), ' / ',data.loaded||0,' loaded · Mapped universe: ',data.coverage.available_master??'not loaded',
-     ' · ',data.refresh.status||'IDLE',running?` ${data.refresh.completed||0}/${data.refresh.requested||0} · ${data.refresh.current_symbol||''}`:'',
-     ' · Last query ',data.query_ms??'—',' ms · Last scan ',data.coverage.elapsed_seconds??'—',' s · Saved: ',data.coverage.saved_at||'—',
-     data.refresh.previous_retained?' · Previous data retained after failed refresh':''),
+     e('strong',null,data.total||0,' matches'),' of ',data.loaded||0,' shares',data.coverage.saved_at?' · read '+new Date(data.coverage.saved_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata',dateStyle:'medium',timeStyle:'short'}):'',
+     running?` · scanning ${data.refresh.completed||0} of ${data.refresh.requested||0} ${data.refresh.current_symbol||''}`:'',
+     data.refresh.previous_retained?' · the last refresh failed, older data shown':''),
    e('div',{className:'scanner-table-wrap'},e('table',{className:'scanner-table'},
      e('thead',null,e('tr',null,e('th',null,'#'),...VIEWS[view].map(key=>e('th',{key},
        SORTABLE.includes(key)?e('button',{onClick:()=>{setSort(key);setOrder(sort===key&&order==='asc'?'desc':'asc');setPage(1)}},LABELS[key],sort===key?(order==='asc'?' ↑':' ↓'):''):LABELS[key])))),
@@ -166,15 +170,5 @@ export default function ScannerPanel({onAnalyse}){
      e('label',null,'Rows ',e('select',{value:size,onChange:ev=>{setSize(Number(ev.target.value));setPage(1)}},...[25,50,100].map(x=>e('option',{key:x,value:x},x))))),
    (data.refresh.coverage?.failures||data.coverage.failures||[]).length?e('details',{className:'scanner-errors'},e('summary',null,'Unavailable stocks / source errors'),
      ...(data.refresh.coverage?.failures||data.coverage.failures).map((x,i)=>e('p',{key:i},x.symbol,': ',x.error))):null,
-   e('details',{className:'scanner-import'},e('summary',null,'Import sector, index and fundamental data'),
-     e('p',{className:'small'},'Use a dated CSV from your own source. Match by exchange and Dhan Security ID (shown in Fundamental view/export), not guessed names. Source URLs and dates are required. Imports replace the scanner metadata only; data older than 180 days is ignored.'),
-     e('a',{href:'/api/v1/market-insights/scanner/metadata-template'},'Download CSV headers'),
-     e('div',{className:'scanner-preset-save'},e('input',{type:'file',accept:'.csv,text/csv','aria-label':'Scanner metadata CSV',onChange:ev=>setFile(ev.target.files?.[0]||null)}),
-       e('button',{disabled:!file||busy,onClick:async()=>{
-         setBusy(true);setError('');setImportMessage('');try{const form=new FormData();form.append('file',file);
-           const r=await api('/api/v1/market-insights/scanner/metadata',{method:'POST',body:form});setImportMessage(`${r.rows} metadata rows imported`);setReload(x=>x+1);
-         }catch(err){setError(err.message)}finally{setBusy(false)}
-       }},'Import metadata')),
-     importMessage?e('p',{role:'status'},importMessage):null),
-   e('p',{className:'small muted'},'Daily change = latest completed close vs prior close. Relative volume = completed-session volume / preceding 20-session average. Table polling does not fetch live prices. Presets are saved in this browser. ',data.note||''));
+   e('p',{className:'small muted'},'Completed daily candles, not live prices. Click a column name to sort. Relative volume compares the session with the 20 before it.'));
 }

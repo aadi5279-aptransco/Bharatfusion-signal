@@ -4,6 +4,7 @@ from unittest.mock import patch
 import numpy as np
 import pandas as pd
 from insights.config import IST
+from insights.exchange_calendar import session_kind
 from insights.strategies.ema9_trendline import check_signal,descending_trendline,completed,hourly_close,make_row,EMA9Scanner
 
 NOW=datetime(2026,11,13,16,tzinfo=IST)
@@ -61,6 +62,7 @@ class SignalTests(unittest.TestCase):
 class PeriodTests(unittest.TestCase):
     def daily(self):
         idx=pd.bdate_range('2016-01-01','2026-11-30',tz=IST)
+        idx=idx[[session_kind(d)=='REGULAR' for d in idx.date]] # The exchange never prints candles on its own holidays.
         return pd.DataFrame(dict(open=100.,high=101.,low=99.,close=100.,volume=200000.),index=idx)
     def test_daily_drops_today_before_close(self):
         f=completed(self.daily(),'1D',NOW.replace(hour=10),set())
@@ -70,7 +72,7 @@ class PeriodTests(unittest.TestCase):
         self.assertEqual(w.index[-1].date().isoformat(),'2026-11-06')
         self.assertEqual(m.index[-1].date().isoformat(),'2026-10-31')
         w=completed(d,'1W',NOW,set());self.assertEqual(w.index[-1].date().isoformat(),'2026-11-13')
-        self.assertEqual(w.volume.iloc[-1],1000000)
+        self.assertEqual(w.volume.iloc[-1],800000) # Four sessions: 10 November 2026 was closed.
     def test_friday_holiday_week_finishes_thursday(self):
         d=self.daily();d=d[d.index.date!=NOW.date()]
         thursday=NOW-timedelta(days=1);f=completed(d,'1W',thursday,{'2026-11-13'})

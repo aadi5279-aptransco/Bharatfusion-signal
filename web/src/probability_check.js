@@ -1,3 +1,4 @@
+import {when} from './format.js';
 import React,{useState} from 'react';
 
 const h=React.createElement;
@@ -34,7 +35,7 @@ function Predictions({rows,Table}){
   const pageRows=rows.slice(Math.max(0,rows.length-start-PAGE),rows.length-start).reverse();
   return h('details',null,h('summary',null,'Historical trade predictions'),
     h(Table,{heads:['Stock and decision (IST)','Side','Raw probability','Calibrated probability','Possible outcomes','Expected net R','Net R interval','Realised net R'],
-      rows:pageRows.map(r=>[r.isin+r.known_at,r.ticker+' · '+r.known_at.slice(0,16).replace('T',' '),r.direction,
+      rows:pageRows.map(r=>[r.isin+r.known_at,r.ticker+' · '+when(r.known_at).slice(0,16).replace('T',' '),r.direction,
         percent(r.raw_probability),percent(r.probability),r.outcome_set.length===2?'Both outcomes':
         r.outcome_set.length===0?'Empty set':r.outcome_set[0]==='PROFITABLE'?'Profitable':'Nonprofitable',
         number(r.expected_net_r),r.low_r==null?'Unbounded':number(r.low_r)+' to '+number(r.high_r),

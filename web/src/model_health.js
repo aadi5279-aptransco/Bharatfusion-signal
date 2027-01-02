@@ -1,7 +1,26 @@
 import ResearchWorkbench,{request as researchRequest} from './research_workbench.js';
 import MultiValidation from './multi_validation.js';
 import React,{useEffect,useState,useRef} from 'react';
+import {Few,Tools} from './compact.jsx';
 const e=React.createElement;
+const whole=n=>Number.isFinite(n)?n.toLocaleString('en-IN'):'—';
+const risk=n=>Number.isFinite(n)?(n>0?'+':n<0?'−':'')+Math.abs(n).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2})+' R':'—';
+const day=s=>new Date(s+'T00:00:00+05:30').toLocaleDateString('en-IN',{timeZone:'Asia/Kolkata',day:'numeric',month:'short',year:'numeric'});
+
+function PatternTests({tests}){
+ const [chart,setChart]=useState('daily');
+ if(!tests)return e(React.Fragment,null,e('h3',null,'Chart patterns on past data'),e('p',null,'No test record is installed, so no pattern can create entry levels.'));
+ const charts=[...new Set(tests.rows.map(r=>r.timeframe))],rows=tests.rows.filter(r=>r.timeframe===chart).sort((a,b)=>(b.trades>=30)-(a.trades>=30)||(b.expectancy_r??-9)-(a.expectancy_r??-9));
+ return e('section',{className:'section','aria-label':'Chart patterns on past data'},e('h3',null,'Chart patterns on past data'),
+  e('p',null,tests.enabled?whole(tests.enabled)+' of '+whole(tests.rows.length)+' tested pattern, side and chart combinations may create entry levels.':'No pattern passed every test, so entry levels are withheld. Patterns still appear on charts.'),
+  e('p',{className:'small muted'},'Patterns with 30 trades or more first. ',whole(tests.stocks),' stocks · ',day(tests.tested_from),' to ',day(tests.tested_to),' · sealed check ',day(tests.holdout_from),' to ',day(tests.holdout_to),'. ',tests.costs,'. R is the amount risked between entry and stop.'),
+  e('label',null,'Chart ',e('select',{value:chart,onChange:ev=>setChart(ev.target.value)},charts.map(x=>e('option',{key:x,value:x},x)))),
+  e(Few,{rows,first:10,key:chart},few=>e('div',{className:'tablewrap'},e('table',null,e('thead',null,e('tr',null,...['Pattern','Trades','Won','Average after costs','Sealed year','Why not used'].map(x=>e('th',{key:x},x)))),
+   e('tbody',null,few.map(r=>e('tr',{key:r.pattern+r.direction},e('td',null,r.pattern,' ',e('b',{className:r.direction==='BUY'?'positive-text':'negative-text'},r.direction)),e('td',null,whole(r.trades)),
+    e('td',null,Number.isFinite(r.win_rate)?Math.round(100*r.win_rate)+'%':'—'),e('td',null,risk(r.expectancy_r)),e('td',null,risk(r.holdout_expectancy_r)),
+    e('td',{title:r.enabled?'':r.reasons.join('; ')},r.enabled?'Entry levels allowed':r.reasons[0]+(r.reasons.length>1?` (and ${r.reasons.length-1} more)`:'')))))))));
+}
+
 export default function ModelHealth({data={}}){
  const [symbol,setSymbol]=useState('RELIANCE'),[days,setDays]=useState(7),[busy,setBusy]=useState(false),[message,setMessage]=useState(''),[datasets,setDatasets]=useState([]);
  const [endDate,setEndDate]=useState('');
@@ -30,12 +49,7 @@ export default function ModelHealth({data={}}){
    setMessage('Repair comparison saved: '+d.repair.added_rows+' rows recovered; '+d.repair.remaining_regular_grid_gaps+' regular-grid gaps remain; '+d.repair.conflicts+' conflicts. Original snapshot retained. Training remains blocked.');
   }catch(ex){if(live.current)setMessage(ex.message);}finally{if(live.current)setBusy(false);}
  };
- return e('section',{className:'panel',style:{padding:24}},
-  e('h2',null,'Phase 3 · Model Health'),
-  e('p',null,data.status||'Waiting for model health status…'),
-  e('p',null,'Open Multi-stock validation to run a model experiment, inspect its results and track a frozen candidate.'),
-  e('p',null,'Champion: ',data.champion||'None',' · Automatic training: ',data.automatic_training?'Enabled':'Disabled'),
-  e(MultiValidation,{request:researchRequest}),
+ const history=()=>e('section',{className:'section'},
   e('h3',null,'Save research history'),
   e('p',null,'Select one mapped stock. Saves up to 30 calendar days of completed 5-minute candles. This can run after market close; no training or orders are started.'),
   e('form',{onSubmit:capture},
@@ -70,10 +84,16 @@ export default function ModelHealth({data={}}){
      e('tbody',null,d.readiness.sessions.map(s=>e('tr',{key:s.date},
       e('td',null,s.date),e('td',null,s.expected_regular_bars_max>s.expected_regular_bars?s.expected_regular_bars+'–'+s.expected_regular_bars_max:s.expected_regular_bars),e('td',null,s.present),
       e('td',null,s.missing_regular_bars),e('td',null,s.classification))))))):null)),
-  e(ResearchWorkbench,{datasets,reports:data.research_reports||[]}),
+  );
+ const needs=()=>e('section',{className:'section'},
   ['implemented','blocked_by','pending'].map(key=>e('div',{key},
    e('h3',null,{implemented:'Research foundation',blocked_by:'Data acceptance required',pending:'Evidence needed for model approval'}[key]),
    e('ul',null,(data[key]||[]).map(x=>e('li',{key:x},x))))),
   e('p',null,data.fallback||'Deterministic strategies remain unchanged.'));
+ return e(React.Fragment,null,e('section',{className:'section','aria-label':'Model status'},e('h3',null,'Model status'),
+   e('p',null,data.champion?'Approved model: '+data.champion:'No model is approved, so every signal in the app comes from fixed rules.',' Automatic training is ',data.automatic_training?'on':'off','.')),
+  e(PatternTests,{tests:data.pattern_tests}),
+  e(Tools,{label:'Research tools:',tools:[['Multi-stock validation',()=>e(MultiValidation,{request:researchRequest})],['Save and check history',history,datasets.length||null],
+   ['Pattern review',()=>e(ResearchWorkbench,{datasets,reports:data.research_reports||[]})],['What a model still needs',needs]]}));
 }
 

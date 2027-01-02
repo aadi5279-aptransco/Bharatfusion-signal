@@ -17,7 +17,8 @@ from insights.alpha.sessions import cash_session_bounds
 from insights.config import IST
 
 INDICES = {"NIFTY": "^NSEI", "BANKNIFTY": "^NSEBANK", "SENSEX": "^BSESN"}
-INTERVALS = {"1m": "5d", "5m": "1mo", "15m": "1mo", "60m": "1y", "1d": "5y"}
+INTERVALS = {"1m": "8d", "3m": "8d", "5m": "1mo", "15m": "1mo", "60m": "1y", "1d": "5y"}
+JOINED = {"3m": ("1m", 3)}              # The public source has no 3-minute candles, so three 1-minute ones are joined.
 NSE = "https://www.nseindia.com"
 _local = threading.local()
 
@@ -180,16 +181,33 @@ def completed(rows, stamps, tf, ticker, now=None):
     return data[~data.index.duplicated()].sort_index()
 
 
+def joined(data, step, now=None):
+    """Candles of `step` minutes on the 09:15 grid from one-minute candles. The one still forming is left out.
+
+    The source can be late with the last minute. The candle then waits for it, at most two minutes, so that it never changes.
+    """
+    now = pd.Timestamp(now or pd.Timestamp.now(tz=IST)).tz_convert(IST)
+    minutes = data.index.hour * 60 + data.index.minute - 555
+    start = data.index - pd.to_timedelta(minutes % step, unit="min")
+    rows = data.groupby(start).agg({"open": "first", "high": "max", "low": "min", "close": "last", "volume": lambda v: v.sum(min_count=1)})
+    end = rows.index + pd.Timedelta(minutes=step)
+    minute = pd.Timedelta(minutes=1)
+    return rows[(end <= now) & ((end <= data.index[-1] + minute) | (end + 2*minute <= now))]
+
+
 def history(ticker, tf):
     ticker = symbol(ticker)
     if tf not in INTERVALS:
         raise ValueError("Unsupported chart timeframe")
+    base, step = JOINED.get(tf, (tf, 1))
     name = INDICES.get(ticker, ticker + ".NS")
-    path = "/v8/finance/chart/" + quote(name, safe="") + "?" + urlencode({"interval": tf, "range": INTERVALS[tf]})
+    path = "/v8/finance/chart/" + quote(name, safe="") + "?" + urlencode({"interval": base, "range": INTERVALS[tf]})
     for host in ("query1.finance.yahoo.com", "query2.finance.yahoo.com"):
         try:
             item = get_json("https://" + host + path)["chart"]["result"][0]
-            df = completed(item["indicators"]["quote"][0], item["timestamp"], tf, ticker)
+            df = completed(item["indicators"]["quote"][0], item["timestamp"], base, ticker)
+            if step > 1 and not df.empty:
+                df = joined(df, step)
             if not df.empty:
                 return df
         except (KeyError, TypeError, IndexError, ValueError, SourceError):

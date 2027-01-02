@@ -25,7 +25,8 @@ class FlowTests(unittest.TestCase):
         for value in (b'',b'bad',binary(packet())[:-1]):
             if not value:continue
             with self.assertRaises(ValueError):decode(value)
-        with self.assertRaises(ConnectionError):decode(struct.pack('<BHBIH',50,10,2,123,805))
+        with self.assertRaises(ConnectionError) as got:decode(struct.pack('<BHBIH',50,10,2,123,805))
+        self.assertEqual(got.exception.reason,805);self.assertIn('code 805',str(got.exception))
     def test_initial_volume_baseline_and_duplicate_ltq(self):
         e=FlowEngine(.05);p=packet(volume=10000);e.feed(p,BASE);self.assertIsNone(e.bar)
         e.feed(packet(t=BASE+1,volume=10010,price=100.05),BASE+1)
@@ -42,6 +43,17 @@ class FlowTests(unittest.TestCase):
         e=FlowEngine(.05)
         self.assertFalse(e.feed(packet(),BASE+11));self.assertFalse(e.feed(packet(t=BASE+1),BASE))
         with self.assertRaises(ValueError):e.feed(packet(price=100.02),BASE)
+    def test_float32_price_near_sensex_level_is_on_the_grid(self):
+        import struct as st
+        raw=st.unpack('<f',st.pack('<f',83600.05))[0]              # What Dhan's 32-bit float carries: 83600.046875.
+        e=FlowEngine(.05)
+        self.assertTrue(e.feed(packet(price=raw),BASE))
+        self.assertEqual(e.last['price'],83600.05)                  # Snapped to the tick.
+    def test_thin_contract_is_not_called_a_dead_feed(self):
+        e=FlowEngine(.05);e.feed(packet(),BASE)
+        self.assertEqual(e.snapshot(BASE+5)['status'],'LIVE — INFERRED FLOW')
+        self.assertTrue(e.snapshot(BASE+40)['status'].startswith('THIN TRADING'))      # A trade 40 s ago: thin, not stale.
+        self.assertEqual(e.snapshot(BASE+300)['status'],'STALE / WAITING FOR FEED')
     def test_gap_reset_and_day_reset(self):
         e=FlowEngine(.05);e.feed(packet(),BASE);e.cvd=100
         e.feed(packet(t=BASE+31,volume=130),BASE+31);self.assertEqual(e.cvd,0);self.assertIsNone(e.bar)

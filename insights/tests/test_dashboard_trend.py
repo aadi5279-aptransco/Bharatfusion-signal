@@ -74,7 +74,7 @@ class DashboardIntegrationTests(unittest.TestCase):
             self.assertIn('trend', row)
             self.assertIn('session_points', row)
             self.assertTrue(row['asof'].endswith('+05:30'))
-            self.assertLess(pd.Timestamp(row['asof']), now)
+            self.assertLessEqual(pd.Timestamp(row['asof']), now)               # the time the last candle closed
             self.assertEqual(row['not_live'], row['symbol'] == 'SENSEX')
         original = frame.iloc[:-1].copy(); original.index = original.index.tz_convert('Asia/Kolkata')
         row = result['indices'][0]

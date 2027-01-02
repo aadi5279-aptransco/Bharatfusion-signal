@@ -52,6 +52,13 @@ class Signal:
 
 
 def structure(bars, raw, context=None):
+    # Older callers supply a pre-sliced window. A dated signal also enforces its
+    # own decision boundary when the loader supplies a longer replay.
+    if 'known_at' in raw:
+        decision = timestamp(raw['known_at'])
+        bars = tuple(bar for bar in bars if bar.closed_at <= decision)
+        if not bars or bars[-1].closed_at != decision:
+            raise ValueError('Signal decision requires its completed candle')
     context=context or {}
     atr = atr_series(bars,PATTERNS.atr_period)[-1]
     base = features(bars,raw)

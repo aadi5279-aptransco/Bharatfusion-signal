@@ -13,6 +13,24 @@ ALIASES = {
 def normal(value):
     return ''.join(c for c in str(value).upper() if c.isalnum())
 
+def corroborated_derivative_id(raw, exchange, aliases, spot_id, foreign_id):
+    """The official spot and derivatives segments can assign different IDs to one index."""
+    if 'SEGMENT' not in raw or not foreign_id.isdigit():
+        return False
+    exchange_rows = raw.EXCH_ID.eq(exchange)
+    spot = raw.loc[exchange_rows & raw.SEGMENT.eq('I') & raw.INSTRUMENT.eq('INDEX')]
+    names = spot.UNDERLYING_SYMBOL.fillna('').map(normal)
+    ids = spot.SECURITY_ID.astype(str).str.strip().str.removesuffix('.0')
+    if set(ids[names.isin(aliases)]) != {spot_id} or not names[ids.eq(spot_id)].isin(aliases).all() or ids.eq(foreign_id).any():
+        return False
+    deriv = raw.loc[exchange_rows & raw.SEGMENT.eq('D') & raw.INSTRUMENT.isin(['FUTIDX','OPTIDX'])]
+    names = deriv.UNDERLYING_SYMBOL.fillna('').map(normal)
+    ids = deriv.UNDERLYING_SECURITY_ID.fillna('').astype(str).str.strip().str.removesuffix('.0')
+    owner = ids.eq(foreign_id)
+    return (set(ids[names.isin(aliases)]) == {foreign_id}
+            and names[owner].isin(aliases).all()
+            and set(deriv.loc[owner, 'INSTRUMENT']) == {'FUTIDX','OPTIDX'})
+
 def resolve_index_future(raw,item,now):
     needed={'EXCH_ID','INSTRUMENT','SECURITY_ID','UNDERLYING_SECURITY_ID','SM_EXPIRY_DATE'}
     if raw is None or not needed.issubset(raw.columns):
@@ -21,10 +39,11 @@ def resolve_index_future(raw,item,now):
     if not source:
         return None
     identity=next((v for v in ALIASES.values() if normal(item.get('symbol','')) in v[1]),None)
-    rows=raw.copy()
+    rows=raw.loc[raw.INSTRUMENT.eq('FUTIDX')].copy()
+    if 'SEGMENT' in rows:
+        rows=rows[rows.SEGMENT.eq('D')].copy()
     for col in needed-{'SM_EXPIRY_DATE'}:
         rows[col]=rows[col].fillna('').astype(str).str.strip()
-    rows=rows[rows.INSTRUMENT.eq('FUTIDX')].copy()
     if identity:
         rows=rows[rows.EXCH_ID.eq(identity[0])].copy()
     rows['exp']=pd.to_datetime(rows.SM_EXPIRY_DATE,errors='coerce',utc=True)
@@ -36,11 +55,14 @@ def resolve_index_future(raw,item,now):
         names=rows.UNDERLYING_SYMBOL.fillna('').map(normal)
         named=rows[names.isin(identity[1])].copy()
         named_ids=named.UNDERLYING_SECURITY_ID.str.removesuffix('.0')
-        # An explicit different ID is a conflict, not permission to guess.
-        if (~named_ids.isin(['','0','-1','nan','None'])).any():
-            return None
+        explicit=set(named_ids)-{'','0','-1','nan','None'}
+        if explicit:
+            if len(explicit)!=1 or not corroborated_derivative_id(raw, *identity, source, next(iter(explicit))):
+                return None
+            method='SPOT_AND_DERIVATIVE_MASTER_CROSSWALK'
+        else:
+            method='EXACT_UNDERLYING_SYMBOL'
         candidates=named
-        method='EXACT_UNDERLYING_SYMBOL'
     if candidates.empty:
         return None
     # Reject a conflicting symbol even when the ID matches.

@@ -8,8 +8,11 @@ from __future__ import annotations
 import pandas as pd
 
 
-def current_completed_bar(value, now, interval_minutes=5, max_lag_minutes=20):
-    """True only if a finished candle is recent, today, and timezone-aware."""
+NSE_CANDLES = ((9, 15), (15, 25))       # Start of the first and the last five-minute candle.
+
+
+def current_completed_bar(value, now, interval_minutes=5, max_lag_minutes=20, hours=NSE_CANDLES):
+    """True only if a finished candle is recent, today, inside the market's hours, and timezone-aware."""
     try:
         timestamp = pd.Timestamp(value)
         current = pd.Timestamp(now)
@@ -20,18 +23,18 @@ def current_completed_bar(value, now, interval_minutes=5, max_lag_minutes=20):
         return (
             timestamp.date() == current.date()
             and interval_minutes <= age <= max_lag_minutes
-            and (9, 15) <= (timestamp.hour, timestamp.minute) <= (15, 25)
+            and hours[0] <= (timestamp.hour, timestamp.minute) <= hours[1]
         )
     except (TypeError, ValueError, AttributeError):
         return False
 
 
-def recent_frame(frame, now, interval_minutes=5, max_lag_minutes=20):
+def recent_frame(frame, now, interval_minutes=5, max_lag_minutes=20, hours=NSE_CANDLES):
     if frame is None or not isinstance(frame, pd.DataFrame) or frame.empty:
         return False
     if not isinstance(frame.index, pd.DatetimeIndex) or frame.index.tz is None:
         return False
-    return current_completed_bar(frame.index[-1], now, interval_minutes, max_lag_minutes)
+    return current_completed_bar(frame.index[-1], now, interval_minutes, max_lag_minutes, hours)
 
 
 def recent_context(item, now, max_lag_minutes=20):

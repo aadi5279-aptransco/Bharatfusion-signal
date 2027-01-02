@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>AI Chart Reader · Install guide</title>
+<style>
+  @page { size: A4; margin: 16mm 15mm 18mm 15mm; }
+  :root { --ink:#14202e; --muted:#5b6878; --line:#d5dbe3; --accent:#1d5fbf; --soft:#eef4fc; --warn:#a15c00; --warnbg:#fff6e6; --ok:#1a7f45; --okbg:#ecf8f0; }
+  * { box-sizing: border-box; }
+  body { font-family: "Segoe UI", system-ui, sans-serif; color: var(--ink); font-size: 10.2pt; line-height: 1.45; margin: 0; }
+  h1 { font-size: 23pt; margin: 0 0 6px; letter-spacing: -.01em; }
+  h2 { font-size: 15.5pt; margin: 0 0 10px; padding-bottom: 6px; border-bottom: 2px solid var(--accent); color: var(--accent); }
+  h3 { font-size: 11.8pt; margin: 16px 0 6px; }
+  p { margin: 6px 0; }
+  .page { break-after: page; }
+  .page:last-child { break-after: auto; }
+  .cover { display: flex; flex-direction: column; justify-content: space-between; min-height: 0; }
+  .cover .toc { columns: 2; column-gap: 24px; }
+  .cover .band { background: linear-gradient(135deg, #123e7c, #1d5fbf); color: #fff; padding: 16px 22px 12px; border-radius: 14px; }
+  .cover .band p { color: #dbe7fb; font-size: 11.5pt; }
+  .kicker { text-transform: uppercase; letter-spacing: .14em; font-size: 8.5pt; font-weight: 700; color: var(--muted); }
+  .band .kicker { color: #b8cff4; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .card { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; break-inside: avoid; }
+  .card h4 { margin: 0 0 4px; font-size: 10.8pt; }
+  .note { background: var(--soft); border-left: 4px solid var(--accent); padding: 8px 12px; border-radius: 6px; margin: 10px 0; break-inside: avoid; }
+  .warn { background: var(--warnbg); border-left: 4px solid var(--warn); padding: 8px 12px; border-radius: 6px; margin: 10px 0; break-inside: avoid; }
+  .ok { background: var(--okbg); border-left: 4px solid var(--ok); padding: 8px 12px; border-radius: 6px; margin: 10px 0; break-inside: avoid; }
+  ol.steps { counter-reset: s; list-style: none; padding: 0; margin: 8px 0; }
+  ol.steps > li { counter-increment: s; position: relative; padding: 6px 0 6px 40px; border-bottom: 1px dashed var(--line); break-inside: avoid; }
+  ol.steps > li:last-child { border-bottom: 0; }
+  ol.steps > li::before { content: counter(s); position: absolute; left: 0; top: 7px; width: 27px; height: 27px; border-radius: 50%;
+    background: var(--accent); color: #fff; font-weight: 700; text-align: center; line-height: 27px; font-size: 10.5pt; }
+  ol.steps > li b.t { display: block; font-size: 10.9pt; }
+  code, .k { font-family: Consolas, "Cascadia Mono", monospace; font-size: 9.4pt; background: #f1f3f6; border: 1px solid #e1e5ea; border-radius: 4px; padding: 0 4px; }
+  pre { font-family: Consolas, "Cascadia Mono", monospace; font-size: 9.2pt; background: #0f1b2a; color: #e6edf6; border-radius: 8px; padding: 8px 12px; margin: 6px 0; white-space: pre-wrap; break-inside: avoid; }
+  .screen { font-family: Consolas, monospace; font-size: 8.9pt; background: #111; color: #d6e2d6; border-radius: 6px; padding: 6px 10px; margin: 4px 0; white-space: pre-wrap; }
+  table { width: 100%; border-collapse: collapse; margin: 8px 0; font-size: 9.8pt; }
+  th, td { border: 1px solid var(--line); padding: 6px 8px; vertical-align: top; text-align: left; }
+  th { background: #f4f6f9; font-weight: 700; }
+  tr { break-inside: avoid; }
+  .muted { color: var(--muted); }
+  .small { font-size: 9pt; }
+  .toc li { margin: 3px 0; }
+  .arch { display: grid; grid-template-columns: 1fr 26px 1fr 26px 1fr; align-items: center; margin: 10px 0; }
+  .arch .box { border: 2px solid var(--accent); border-radius: 10px; padding: 8px; text-align: center; font-size: 9.4pt; background: #fff; min-height: 86px; }
+  .arch .box b { display: block; font-size: 10.2pt; }
+  .arch .arrow { text-align: center; font-size: 16pt; color: var(--accent); }
+  .tick { color: var(--ok); font-weight: 700; }
+</style>
+</head>
+<body>
+
+<section class="page">
+  <div class="cover"><div class="band" style="margin-bottom:14px">
+    <div class="kicker">Install guide · Windows 10 / 11 · version 0.11.0</div>
+    <h1>AI Chart Reader</h1>
+    <p>From the ZIP file to the first chart, in about ten minutes. It needs no broker API and no password.</p>
+  </div></div>
+
+  <h2>1 · What you need</h2>
+  <table>
+    <tr><td style="width:30%"><b>Windows 10 or 11, 64-bit</b></td><td>About 1 GB of free disk space.</td></tr>
+    <tr><td><b>Chrome or Edge</b></td><td>The browser you open your broker's chart in.</td></tr>
+    <tr><td><b>Python 3.11</b><br><span class="small muted">3.12, 3.13 and 3.14 also work</span></td><td>If it is missing, the setup offers to install it: press <b>Y</b>. By hand, in a Command Prompt:
+      <pre>winget install -e --id Python.Python.3.11</pre>
+      <b>Python 3.15 does not work yet</b>, because the picture reader has no files for it. It can stay installed: the setup looks for 3.11 to 3.14 beside it.</td></tr>
+    <tr><td><b>The complete ZIP</b><br><span class="small muted">AI_Chart_Reader_0.11.0.zip, 230 MB</span></td><td>It holds the program, the extension, the guides and all 32 Python packages, so the setup needs no internet once Python is there.</td></tr>
+  </table>
+
+  <h2 style="margin-top:16px">2 · Get the files</h2>
+  <div class="grid2">
+    <div class="card"><h4>Way A · The complete ZIP (best)</h4>
+      <ol class="small">
+        <li>On the PC where the Chart Reader already works, double-click <code>MAKE_PACKAGE.bat</code> in the <code>AI_Chart_Reader</code> folder.</li>
+        <li>Copy <code>out\AI_Chart_Reader_0.11.0.zip</code> to the new PC with a USB drive or a cloud folder.</li>
+      </ol></div>
+    <div class="card"><h4>Way B · From GitHub (needs internet)</h4>
+      <p class="small">GitHub's first page shows an older branch <b>without</b> the Chart Reader. Use this link, which gives the right one:</p>
+      <p class="small" style="word-break:break-all"><a href="https://github.com/aadi5279-aptransco/Bharatfusion-signal/archive/refs/heads/feature/phase5-dhan-validation-20261208.zip">https://github.com/aadi5279-aptransco/Bharatfusion-signal/archive/refs/heads/feature/phase5-dhan-validation-20261208.zip</a></p>
+      <p class="small muted">The setup then downloads the packages, about 90 MB.</p></div>
+  </div>
+  <div class="warn"><b>Extract first, and use a short folder.</b> Right-click the ZIP → <b>Extract All…</b>, then move the
+    <code>AI_Chart_Reader</code> folder to <code>C:\AI_Chart_Reader</code>. Never run the setup from inside the ZIP. Windows
+    cannot write files whose folder names are very long. Keep the folder there: Chrome loads the extension from it.</div>
+  <h3>With and without the BharatSignal app</h3>
+  <p>The Chart Reader works on its own on any chart: price, candles, zones, trendlines, trap checks. With the BharatSignal app running on the
+    same PC it also shows candle dates, period levels, the option writers card, the company card and the tested STRONG BUY / STRONG SELL rules.</p>
+  <div class="ok"><b>Safe by design.</b> It never places orders, never asks for your broker password and never clicks or types on the
+    broker's page. Pictures stay on your PC. How to use it every day: <b>AI_Chart_Reader_User_Manual.pdf</b>.</div>
+</section>
+
+<section class="page">
+  <h2>3 · Run the setup</h2>
+  <ol class="steps">
+    <li><b class="t">Open <code>C:\AI_Chart_Reader</code> and double-click <code>SETUP_CHART_READER.bat</code></b>
+      If Windows shows "Windows protected your PC", press <b>More info → Run anyway</b>.</li>
+    <li><b class="t">Wait one to five minutes</b>You should see this:
+      <div class="screen">[1/6] Checking this PC, and closing the engine if it is running, so its files can be updated...
+This PC is ready: Python, files, folder, disk space and the Visual C++ library are fine.
+[2/6] Checking the Python environment, .venv...
+[3/6] Installing the Python packages from the "packages" folder, no internet needed, about a minute...
+All 32 Python packages are installed and load.
+[4/6] Checking the picture reader, the engine and the extension files, under a minute...
+All 32 Python packages are installed and load, and the picture reader read the test chart correctly.
+The engine and extension files passed their checks.
+[5/6] Setting up the Engine On switch for Chrome and Edge, this Windows user only...
+[6/6] Add the extension to Chrome or Edge, once per PC:
+SETUP COMPLETE.</div></li>
+    <li><b class="t">Press <b>Y</b> to start the engine</b>Only <code>SETUP COMPLETE.</code> means it worked. If a line says
+      <b>PROBLEM</b> or <b>MISSING</b>, it also says what to do (section 6).</li>
+  </ol>
+
+  <h2 style="margin-top:14px">4 · Add the extension to Chrome (once)</h2>
+  <ol class="steps">
+    <li><b class="t">Open <code>chrome://extensions</code></b>In Edge: <code>edge://extensions</code>.</li>
+    <li><b class="t">Turn on <b>Developer mode</b></b>At the top right in Chrome, on the left in Edge.</li>
+    <li><b class="t">Press <b>Load unpacked</b> and choose <code>C:\AI_Chart_Reader\extension</code></b>The setup put this name on the clipboard: paste it with <b>Ctrl+V</b>.</li>
+    <li><b class="t">Pin it</b>Puzzle-piece button in the toolbar → pin <b>AI Chart Reader</b>.</li>
+  </ol>
+
+  <h2 style="margin-top:14px">5 · First chart</h2>
+  <ol class="steps">
+    <li><b class="t">Click the AI Chart Reader icon</b>It says <b>Engine on (version 0.11.0)</b>. If it says <b>Engine off</b>, press <b>Engine On</b>.</li>
+    <li><b class="t">Open a chart at your broker and press <b>Start monitoring</b></b>After a few seconds the price in the popup equals the price on the chart. Keep the chart tab in front; hidden tabs pause.</li>
+  </ol>
+</section>
+
+<section class="page">
+  <h2>6 · When something is not right</h2>
+  <table>
+    <tr><th style="width:40%">You see</th><th>Do this</th></tr>
+    <tr><td><code>No module named 'uvicorn'</code></td><td>The packages were not installed. Older versions did this on PCs with Python 3.13 or newer. Use version 0.11.0 or later and run <code>SETUP_CHART_READER.bat</code> again.</td></tr>
+    <tr><td><code>The setup is not finished on this PC</code></td><td>The same: run <code>SETUP_CHART_READER.bat</code> and wait for <code>SETUP COMPLETE.</code></td></tr>
+    <tr><td><code>Python 3.11, 3.12, 3.13 or 3.14 (64-bit) was not found</code></td><td>Press <b>Y</b> to install Python 3.11, or run the <code>winget</code> command from section 1. Then run the setup again.</td></tr>
+    <tr><td><code>This folder is not complete</code></td><td>The setup was opened inside the ZIP, or files are missing. Extract the whole ZIP, then run the setup from the extracted folder.</td></tr>
+    <tr><td><code>The folder name is too long for Windows</code></td><td>Move the folder to <code>C:\AI_Chart_Reader</code> and run the setup there.</td></tr>
+    <tr><td><code>Microsoft's Visual C++ library is missing</code></td><td>Run <code>winget install -e --id Microsoft.VCRedist.2015+.x64</code>, then the setup again.</td></tr>
+    <tr><td><code>The Python packages did not install</code></td><td>No internet, an office proxy or an antivirus stopped the download. Use the complete ZIP (section 2, way A).</td></tr>
+    <tr><td><code>MISSING OR BROKEN: …</code></td><td>The line names the part. Run the setup once more; if it stays, send a picture of the window.</td></tr>
+    <tr><td><b>Engine off</b>, and Engine On does nothing</td><td>Run the setup again (it registers the switch), press <b>Reload</b> on the card at <code>chrome://extensions</code>; or double-click <code>START_CHART_READER.bat</code>.</td></tr>
+    <tr><td>The popup says <b>Chrome is running extension …</b></td><td>Press <b>Reload the extension</b> in the popup, then <b>Start monitoring</b>.</td></tr>
+  </table>
+
+  <h2 style="margin-top:16px">7 · Updating, moving, removing</h2>
+  <table>
+    <tr><td style="width:24%"><b>Update</b></td><td>Extract the new ZIP over the old folder → <code>SETUP_CHART_READER.bat</code> → <b>Reload</b> on the card at <code>chrome://extensions</code>. Your pictures in <code>data</code> stay.</td></tr>
+    <tr><td><b>Move the folder</b></td><td>Press <b>Engine Off</b>, move it, run the setup there, then <b>Remove</b> the old card and <b>Load unpacked</b> from the new place.</td></tr>
+    <tr><td><b>Remove</b></td><td><b>Engine Off</b> → <b>Remove</b> on the card → run <code>.venv\Scripts\python.exe tools\register_native_host.py --remove</code> in the folder → delete the folder.</td></tr>
+  </table>
+</section>
+
+</body>
+</html>

@@ -31,6 +31,21 @@ class ServiceTests(unittest.TestCase):
    self.assertTrue(result['not_live'])
    self.assertEqual(result['source'],'DHAN COMPLETED CANDLES')
    self.assertEqual(result['indices'][0]['session_date'],'2026-11-09')
+ def test_day_change_uses_the_official_close_not_the_last_candle(self):
+  class TwoDays(FakeBroker):
+   def history(self,item,now,minutes=5,lookback_days=6,oi=False):
+    idx=pd.DatetimeIndex([pd.Timestamp('2026-11-09 15:25',tz=IST),pd.Timestamp('2026-11-10 09:15',tz=IST),pd.Timestamp('2026-11-10 09:20',tz=IST)])
+    return pd.DataFrame(dict(open=[100,99,98],high=[101,100,99],low=[99,98,97],close=[100,98.5,98],volume=[5,5,5]),index=idx)
+   def daily(self,item,now,days=450,oi=False):
+    return pd.DataFrame(dict(open=[100],high=[101],low=[99],close=[100.5],volume=[5]),index=pd.DatetimeIndex([pd.Timestamp('2026-11-09',tz=IST)]))
+  with tempfile.TemporaryDirectory() as d:
+   x=InsightsService(TwoDays(),d).dashboard(datetime(2026,11,10,9,30,tzinfo=IST))['indices'][0]
+   self.assertEqual(x['prev_close'],100.5)                     # The daily (official) close, not the 15:25 candle's 100.
+   self.assertEqual(x['day_change'],round((98/100.5-1)*100,2))
+  with tempfile.TemporaryDirectory() as d:
+   class NoDaily(TwoDays):
+    def daily(self,item,now,days=450,oi=False):raise ValueError('not published yet')
+   self.assertEqual(InsightsService(NoDaily(),d).dashboard(datetime(2026,11,10,9,30,tzinfo=IST))['indices'][0]['prev_close'],100.0)
  def test_manual_refresh_runs_without_starting_orders(self):
   with tempfile.TemporaryDirectory() as d, patch('insights.service.time.monotonic',return_value=0.0):
    service=InsightsService(FakeBroker(),d)
