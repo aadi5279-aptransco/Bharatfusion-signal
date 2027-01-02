@@ -31,9 +31,9 @@ class ScreenTests(unittest.TestCase):
             'Pre-Market 8 AM': ['PreOpenImbalance', 'PremarketWatch', 'PremarketFollowthrough'],
             'Intraday': ['StrongStocks', 'Stretch0930', 'OpeningTop5', 'PreOpenImbalance', 'SectorFlow', 'IntradaySignals', 'smart()', 'evidence()', 'scan()'],
             'BTST': ['GapFinder', 'BTSTClosingStrength', 'Signals', 'evidence()', 'scan()'],
-            'Swing Trades': ['StrongStocks', 'WeeklyWatch', "setup:'inside'", "setup:'pullback'", 'TripleEma', 'SwingSetups', 'StretchSwing', 'SwingOpportunityFinder', 'SwingGuideLayer', 'SwingTrades', 'smart()', 'scan()'],
-            'Positional': ['StrongStocks', 'GrowthSwing', "setup:'squeeze'", 'PositionalPanel', 'ScorecardShortlist', 'smart()'],
-            'Multibagger': ['StrongStocks', 'QGLPPanel', 'ScorecardShortlist', 'MultibaggerResearch', 'smart()'],
+            'Swing Trades': ['MyRules', 'StrongStocks', 'WeeklyWatch', "setup:'inside'", "setup:'pullback'", 'TripleEma', 'SwingSetups', 'StretchSwing', 'SwingOpportunityFinder', 'SwingGuideLayer', 'SwingTrades', 'smart()', 'scan()'],
+            'Positional': ['MyRules', 'StrongStocks', 'GrowthSwing', "setup:'squeeze'", 'PositionalPanel', 'ScorecardShortlist', 'smart()'],
+            'Multibagger': ['MyRules', 'StrongStocks', 'QGLPPanel', 'ScorecardShortlist', 'MultibaggerResearch', 'smart()'],
             'Index Options': ['IndexDesk', 'StrikeOI', 'Buildup', 'EntryCheck', 'Expiry', 'OptionRetest', 'IndexPremium', 'IndexOrderFlowPanel'],
             'F&O Stocks': ['OpenPaper', 'FnoMovers', 'FnoPaper', 'Expiry', 'Stretch0930', 'OpeningTop5', 'PreOpenImbalance', 'OptionRetest', 'PaperOpportunities', 'smart()', 'oi()', 'scan()'],
             'FII Stock Deals': ['FIIHoldingsPanel', 'FIIStockDealsPanel'],
@@ -49,6 +49,20 @@ class ScreenTests(unittest.TestCase):
             shown = [x for x in re.findall(r'e\(([A-Z]\w+)', text[:text.index('e(Tools')]) if x != 'React']
             self.assertLessEqual(len(shown), 2, (tab, shown))
             self.assertNotIn('SmartMoneyPanel', shown)
+
+    def test_the_users_own_rules_lead_three_tabs_and_the_hold_check_the_report(self):
+        for tab, key in (('Swing Trades', 'swing'), ('Positional', 'positional'), ('Multibagger', 'multibagger')):
+            text = page(tab)
+            self.assertIn("e(MyRules,{tab:'%s'})" % key, text[:text.index('e(Tools')])
+        report = (SRC/'fundamental.jsx').read_text('utf-8')
+        self.assertLess(report.index('<HoldCheck'), report.index('<Combined symbol={r.symbol}'))
+
+    def test_desktop_notifications_are_chosen_in_the_bell_and_come_once(self):
+        bell = (SRC/'event_center.js').read_text('utf-8')
+        self.assertIn('e(DesktopChoice', bell)
+        self.assertIn("if(!own&&desktop&&'Notification' in window", bell)                     # the browser sends none when Windows does
+        self.assertIn('else if(!d.alerts.length){setOpen(false);setToasts([]);}', bell)        # all read: the panel closes until something new comes
+        self.assertIn("get('tab')", MAIN)                                                     # a click on one opens its tab
 
     def test_every_tool_of_index_options_follows_the_chosen_index(self):
         tools = page('Index Options')
@@ -71,7 +85,7 @@ class ScreenTests(unittest.TestCase):
 
     def test_every_strategy_shows_its_test_result(self):
         for name in ('strong_stocks', 'growth_swing', 'fno_movers', 'preopen_imbalance', 'gap_finder', 'opening_top5', 'stretch_0930', 'stretch_swing',
-                     'swing_setups', 'triple_ema', 'option_retest', 'smart_money', 'participant_trend'):
+                     'swing_setups', 'triple_ema', 'option_retest', 'smart_money', 'participant_trend', 'my_rules', 'hold_check'):
             self.assertIn('<Tested line=', (SRC/(name+'.jsx')).read_text('utf-8'), name)
         smart = (SRC/'smart_money.jsx').read_text('utf-8')
         self.assertIn('list.lost?lastSentence(list.tested):firstSentence(list.tested)', smart)

@@ -1,5 +1,6 @@
 import React,{useEffect,useState} from 'react';
 import {Scorecard} from './scorecard.jsx';
+import HoldCheck from './hold_check.jsx';
 
 const ROOT='/api/v1/fundamentals';
 const pct=v=>Number.isFinite(v)?(v>0?'+':'')+v.toFixed(1)+'%':'—';
@@ -129,6 +130,7 @@ export function Report({r,onAi,aiBusy,onOpen,noCombined}){
         {r.scenarios?.cases&&<><br/>bear {money(r.scenarios.cases.bear?.intrinsic)} · bull {money(r.scenarios.cases.bull?.intrinsic)} · weighted {money(r.scenarios.weighted)}</>}</div></div>
       <div className="tile"><div className="kicker">NEXT YEAR (MODEL)</div><div className="tile-value">{pct(r.expected_return)}</div><div className="small muted">growth + dividend + a third of the gap to fair value</div></div>
     </div>
+    {!noCombined&&<HoldCheck symbol={r.symbol} version={r.version}/>}
     {!noCombined&&<Combined symbol={r.symbol}/>}
     <Scorecard sc={r.scorecard}/>
     {(r.figures||[]).length>0&&<p className="small muted">Open a part below. The small number beside a figure shows its source.</p>}

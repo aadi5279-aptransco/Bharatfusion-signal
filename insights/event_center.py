@@ -104,7 +104,7 @@ def trade_rows(module,payload):
 
 class EventCenter:
     def __init__(self,root,service,fetch=None):
-        self.service=service;self.path=Path(root)/'event_notifications.sqlite';self.lock=threading.RLock();self.stop_event=threading.Event();self.threads=[];self.error='';self.fetch=fetch or self.download
+        self.service=service;self.path=Path(root)/'event_notifications.sqlite';self.lock=threading.RLock();self.stop_event=threading.Event();self.threads=[];self.error='';self.fetch=fetch or self.download;self.desktop=None      # insights/desktop.py: told of every new message
         try:
             self.path.parent.mkdir(parents=True,exist_ok=True)
             with self.db() as db:db.executescript('''CREATE TABLE IF NOT EXISTS items(id TEXT PRIMARY KEY,source TEXT,kind TEXT,at REAL,body TEXT);
@@ -126,8 +126,9 @@ CREATE TABLE IF NOT EXISTS alerts(seq INTEGER PRIMARY KEY AUTOINCREMENT,uid TEXT
         now=time.time() if now is None else now
         msg=dict(title=title[:200],body=body[:1800],tab=tab,kind=kind,url=safe_url(url))
         with self.lock,self.db() as db:
-            db.execute('INSERT OR IGNORE INTO alerts(uid,created,body) VALUES(?,?,?)',(uid,now,json.dumps(msg)))
+            new=db.execute('INSERT OR IGNORE INTO alerts(uid,created,body) VALUES(?,?,?)',(uid,now,json.dumps(msg))).rowcount==1
             db.execute('DELETE FROM alerts WHERE created<?',(now-30*86400,))
+        if new and self.desktop is not None:self.desktop.push(uid,msg,now)
     def refresh_source(self,source):
         url,kind=SOURCES[source];now=time.time()
         try:
@@ -235,6 +236,8 @@ CREATE TABLE IF NOT EXISTS alerts(seq INTEGER PRIMARY KEY AUTOINCREMENT,uid TEXT
         with self.lock,self.db() as db:
             if notification_id is not None:db.execute('UPDATE alerts SET seen=1 WHERE seq=?',(notification_id,))
             else:db.execute('UPDATE alerts SET seen=1 WHERE seq<=?',(through,))
+            left=db.execute('SELECT count(*) FROM alerts WHERE seen=0').fetchone()[0]
+        if not left and self.desktop is not None:self.desktop.read()
     def start(self):
         if self.threads or self.error:return
         self.stop_event.clear()

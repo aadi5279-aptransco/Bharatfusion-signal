@@ -19,7 +19,7 @@ log = logging.getLogger(__name__)
 M = '/api/v1/market-insights/'
 INDEX = ('NIFTY', 'BANKNIFTY', 'SENSEX', 'FINNIFTY', 'MIDCPNIFTY', 'CRUDE OIL')
 # address, seconds between two rounds while a market is open and while all are closed, served to every request (else only to a page that just opened)
-JOBS = tuple((M+u, 60, 300, True) for u in ('strong/intraday', 'strong/swing', 'strong/positional', 'strong/multibagger', 'growth-swing', 'own-setups/swing',
+JOBS = tuple((M+u, 60, 300, True) for u in ('strong/intraday', 'strong/swing', 'strong/positional', 'strong/multibagger', 'my-rules/swing', 'my-rules/positional', 'my-rules/multibagger', 'growth-swing', 'own-setups/swing',
                                             'own-setups/positional', 'weekly-watch', 'swing-setups', 'analyse/choices'))
 JOBS += tuple(('/api/v1/fundamentals/shortlist/'+u, 120, 300, True) for u in ('positional', 'multibagger'))
 JOBS += tuple((M+u+urlencode(dict(symbol=s, **more)), 180, 1800, False) for s in INDEX for u, more in (('analyse/renko?', {}), ('analyse/chart?', dict(tf='5m'))))

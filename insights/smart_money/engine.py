@@ -227,6 +227,11 @@ def build(root, now=None, log=print, fetch=P.fetch_bhavcopy, pause=1.5, with_mod
     except Exception as exc:                           # The user's own strategies keep the last evening's setups.
         log(f'own setups skipped: {type(exc).__name__}: {exc}')
     try:
+        from insights.smart_money import base_entry
+        base_entry.build(t, pn, dhan, home)
+    except Exception as exc:                           # The user's swing rules keep the last evening's bases.
+        log(f'bases skipped: {type(exc).__name__}: {exc}')
+    try:
         from insights.sector_flow import industry_map
         from insights.smart_money import weekly_watch
         weekly_watch.build(t, pn, dhan, home, industry_map(root), now)

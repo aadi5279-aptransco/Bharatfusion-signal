@@ -16,7 +16,7 @@ from pathlib import Path
 
 from insights import files
 from insights.config import IST
-from insights.fundamentals import growth as G, strength as X
+from insights.fundamentals import growth as G, rules as R, strength as X
 
 GAP = 20.
 DAILY = 150
@@ -75,6 +75,7 @@ class Book:
         row['peg'] = round(row['pe']/g, 2) if X._f(row['pe']) and X._f(g) and g > 0 and row['pe'] > 0 else None
         row['compounder'] = X.compounder(m, row['peg'])
         row['growing'] = G.measure(st)
+        row['invest'] = R.measure(st)
         return row
 
     # The finished figures are kept in one file: working them out again for every company took 20 to 30 seconds at each start of the app, when it has most to do.
@@ -85,7 +86,7 @@ class Book:
     @staticmethod
     def _rules():
         """Changes with the code that makes the figures, so an update never shows old ones."""
-        return hashlib.sha256(b''.join(Path(m).read_bytes() for m in (__file__, G.__file__, X.__file__))).hexdigest()
+        return hashlib.sha256(b''.join(Path(m).read_bytes() for m in (__file__, G.__file__, R.__file__, X.__file__))).hexdigest()
 
     def _load(self):
         self._loaded = True

@@ -141,6 +141,11 @@ class InsightsService:
         self._growth_build=False
         self.strong=Strong(self.root/'smart_money',self.root,self.book,live=self._quote_round,extra=self._intraday_lists,fno=self.fno_symbols)
         self.smart_money.jobs.append(self.strong.tick)
+        from insights.my_rules import MyRules
+        from insights.config import is_market_session
+        self.my_rules=MyRules(self.root/'smart_money',self.book,self.strong.table,lambda:{s for s,_ in self.expiry.breadth.lists().get('NIFTY100',[])},self.broker,
+            live=lambda now:is_market_session(now,self.smart_money.holidays()),fno=self._fno_or_none,tell=lambda *a:self.event_center.publish(*a))      # the user's own rules lead Swing Trades, Positional and Multibagger
+        self.smart_money.jobs.append(self.my_rules.tick)
         from insights.fno_movers import Movers
         self.movers=Movers(self)                        # The likely big movers of the day, for the top of F&O Stocks.
         self.smart_money.jobs.append(self.movers.tick)
@@ -161,6 +166,9 @@ class InsightsService:
         self.liquidity=LiquidityShortlist(self.broker,self.root,universe=self.nifty500)
         self.premarket_followthrough=PremarketFollowthrough(self,_holiday_set)
         self.event_center=EventCenter(self.root,self)
+        from insights.desktop import Desktop
+        from insights.config import API_PORT
+        self.desktop=self.event_center.desktop=Desktop(self.root,API_PORT,watch=self.watch_token)      # Windows notifications, also when the browser is closed
         from insights.smart_money.weekly_watch import Weekly
         self.weekly=Weekly(self.root,lambda:self.smart_money.daily().get('asof'),self.smart_money.building,lambda *a:self.event_center.publish(*a))
         self.smart_money.jobs.append(self.weekly.tick)          # the weekly watchlist, on Saturday or Sunday
@@ -330,6 +338,36 @@ class InsightsService:
         sm=getattr(self,'smart_money',None)
         live=sm is not None and is_market_session(now,sm.holidays())
         return swing_edge.snapshot(self.root/'smart_money',self.broker,now,live=live)
+
+    def watch_token(self):
+        """One message when the Dhan token is about to end, one when it has ended."""
+        t=self.health().get('token') or {};until=t.get('expires_at')
+        if not until:return
+        try:when=datetime.fromisoformat(str(until)).astimezone(IST).strftime('%d %b, %H:%M')
+        except ValueError:return
+        if t.get('expired'):self.event_center.publish(f'token:{until}:ended','Dhan token expired',f'It ended on {when}. Live prices and scans are paused until you put a new token into the .env file and start the app again.','Dashboard','app')
+        elif t.get('expires_soon'):self.event_center.publish(f'token:{until}:soon','Dhan token ends soon',f'It is valid until {when}. Renew it in Dhan Web, put it into the .env file and start the app again.','Dashboard','app')
+
+    def _fno_or_none(self):
+        try:return self.fno_symbols() or set()
+        except Exception:return set()
+
+    def rules_tab(self,name):
+        """The list of the user's own rules on a tab (insights/my_rules.py)."""
+        if name=='swing' and not getattr(self,'_base_build',False):
+            from insights.smart_money import base_entry as BE
+            home=self.root/'smart_money'
+            if BE.load(home) is None and (home/'panel.npz').exists():
+                self._base_build=True                  # The first time after an update; from then on the evening build writes it.
+                import subprocess,sys
+                subprocess.Popen([sys.executable,'-m','insights.smart_money.base_entry'],cwd=str(Path(__file__).resolve().parent.parent),env=dict(os.environ,BHARATSIGNAL_INSIGHTS_HOME=str(self.root)),
+                                 stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,creationflags=getattr(subprocess,'CREATE_NO_WINDOW',0)|getattr(subprocess,'BELOW_NORMAL_PRIORITY_CLASS',0))
+        return self.my_rules.tab(name)
+
+    def hold_check(self,symbol):
+        """Who holds the share and why, and whether its figures support holding it (insights/fundamentals/owners.py)."""
+        row=next((r for r in self.strong.table().get('rows',[]) if r['symbol']==str(symbol).strip().upper()),{})
+        return self.fundamentals.hold_check(symbol,traded=row.get('value_cr'),dma200=row.get('sma200'))
 
     def growth_swing(self):
         """Setups of companies whose sales growth is speeding up, on Positional (insights/smart_money/growth_swing.py)."""
@@ -2053,6 +2091,8 @@ class InsightsService:
             # (measured on 1 January 2027), so the page comes first.
             if self._stop.wait(LATE_START):return
             for part in (self.positional_scanner,self.gap_finder,self.triple_ema):part.start()
+            try:self.fundamentals.read_funds(datetime.now(IST).date())      # the fund portfolios of the hold check, once a month
+            except Exception:pass
         threading.Thread(target=later,name='LateStarts',daemon=True).start()
         self.index_orderflow.start()
         self.smart_money.start()
@@ -2078,6 +2118,7 @@ class InsightsService:
         threading.Thread(target=dashboard_worker,name='DashboardRounds',daemon=True).start()
         threading.Thread(target=holidays.keep,args=(self._stop,self.event_center.publish),name='Holidays',daemon=True).start()
         self.event_center.start()
+        self.desktop.start()
         self.option_retest.start()
         self.expiry.start()
         self.premarket_followthrough.start()
@@ -2136,5 +2177,6 @@ class InsightsService:
         self.index_orderflow.stop()
         self.smart_money.stop()
         self.event_center.stop()
+        self.desktop.stop()
         self.premarket_followthrough.stop()
 

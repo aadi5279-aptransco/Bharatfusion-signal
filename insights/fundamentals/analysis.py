@@ -489,7 +489,7 @@ def risks(m, sh, val, rk, peers_pe):
         elif _f(ch) and ch >= 2:
             strong.add(f'{who} raised their holding by {ch:.1f} points in a year.', f'sh:{key}_change4q')
     if _f(sh.get('dii_change4q')) and sh['dii_change4q'] >= 2:
-        strong.add(f'Domestic institutions raised their holding by {sh["dii_change4q"]:.1f} points in a year.', 'sh:dii_change4q')
+        strong.add(f'Domestic institutions raised their holding by {sh["dii_change4q"]:.1f} points in a year. Index funds can be a part of it: see the hold check.', 'sh:dii_change4q')
     if _f(rk.get('beta')) and rk['beta'] > 1.3:
         risk.add(f'Moves more than the market: beta {rk["beta"]:.2f} against the NIFTY 50.', 'rk:beta')
     if _f(rk.get('max_drawdown')) and rk['max_drawdown'] < -50:

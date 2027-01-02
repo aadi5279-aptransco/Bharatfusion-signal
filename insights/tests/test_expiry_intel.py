@@ -302,7 +302,7 @@ class Members(unittest.TestCase):
             asked.append(name)
             if name == 'FINNIFTY':
                 raise OSError('made up')
-            return self.csv(dict(NIFTY=50, BANKNIFTY=14).get(name, 25))
+            return self.csv(dict(NIFTY=50, BANKNIFTY=14, NIFTY100=100).get(name, 25))
         q = dict(checked=NOW.isoformat(), day='2026-12-17', rows=[dict(symbol=f'ALPHA{i}', change=1. if i < 30 else -1.) for i in range(48)])
         with tempfile.TemporaryDirectory() as root:
             b = BR.Breadth(root, lambda: q, lambda: NOW, fetch)
@@ -312,14 +312,14 @@ class Members(unittest.TestCase):
             self.assertIsNone(b.read('FINNIFTY'))
             self.assertIsNone(b.read('CRUDEOIL', 'commodity'))
             self.assertEqual(b.read('ALPHA3', 'share')['own_sector']['name'], 'Banks')
-            self.assertEqual(len(asked), 4)                                          # a list that failed is asked for again only after six hours
+            self.assertEqual(len(asked), len(BR.FILES))                              # a list that failed is asked for again only after six hours
             q['rows'] = q['rows'][:20]
             self.assertIsNone(b.read('NIFTY'))                                       # too few quotes to speak for the index
             q.update(checked=(NOW-timedelta(minutes=20)).isoformat())
             self.assertIsNone(b.read('MIDCPNIFTY'))
             again = BR.Breadth(root, lambda: q, lambda: NOW, fetch)
             again.lists()
-            self.assertEqual(asked[4:], ['FINNIFTY'])                                # the others were saved
+            self.assertEqual(asked[len(BR.FILES):], ['FINNIFTY'])                                # the others were saved
 
 
 class Past(unittest.TestCase):

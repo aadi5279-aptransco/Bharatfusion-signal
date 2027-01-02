@@ -8,6 +8,7 @@ import IndexPremium from './index_premium';
 import UniverseCoverage from './universe';
 import React, {useEffect,useMemo,useRef,useState} from 'react';
 import StrongStocks from './strong_stocks.jsx';
+import MyRules from './my_rules.jsx';
 import {createRoot} from 'react-dom/client';
 import {createChart, createSeriesMarkers, CandlestickSeries} from 'lightweight-charts';
 import './styles.css';
@@ -998,12 +999,13 @@ function App(){
    await api('/api/v1/app/exit',{method:'POST',headers:{'X-App-Control':c.token}});setExitState('requested');
   }catch(ex){setExitError(ex.message);setExitState('idle');}
  };
- const [active,setActive]=useState('Dashboard');const [theme,setTheme]=useState(localStorage.getItem('bharat-theme')||'dark');
+ const [active,setActive]=useState(()=>{const t=new URLSearchParams(location.search).get('tab');return t&&Object.hasOwn(route,t)?t:'Dashboard';});const [theme,setTheme]=useState(localStorage.getItem('bharat-theme')||'dark');
  const [health,setHealth]=useState({status:'Connecting…',read_only:true});const [data,setData]=useState({});const [busy,setBusy]=useState(false);const [error,setError]=useState('');
  const [refreshBusy,setRefreshBusy]=useState(false);const [refreshError,setRefreshError]=useState('');
  // A printed report holds every part of it, also the closed ones; they close again afterwards.
  useEffect(()=>{let opened=[];const all=()=>{opened=[...document.querySelectorAll('.ta details:not([open]),.fa-report details:not([open])')];opened.forEach(d=>{d.open=true;});},back=()=>{opened.forEach(d=>{d.open=false;});opened=[];};
   window.addEventListener('beforeprint',all);window.addEventListener('afterprint',back);return()=>{window.removeEventListener('beforeprint',all);window.removeEventListener('afterprint',back);};},[]);
+ useEffect(()=>{if(location.search)history.replaceState(null,'',location.pathname);},[]);      // a desktop notification opened the page on its tab
  useEffect(()=>{document.documentElement.dataset.theme=theme;localStorage.setItem('bharat-theme',theme);},[theme]);
  useEffect(()=>{if(exitState==='requested')return;let alive=true;const load=async()=>{try{const h=await api('/api/v1/health');if(alive)setHealth(h);}catch{if(alive)setHealth({status:'OFFLINE',read_only:true});}};load();const id=setInterval(load,15000);return()=>{alive=false;clearInterval(id);};},[exitState]);
  useEffect(()=>{if(exitState==='requested'||active==='AI Dash board'||active==='Analyse'||active==='Scanner'||active==='Positional'||active==='Fundamental Analysis'||active==='Technical Analysis'||active==='Institutional Research')return;let alive=true;const load=async()=>{try{const d=await api('/api/v1/market-insights/'+route[active]);if(alive){setData(d);setError('');}}catch(ex){if(alive)setError(ex.message);}};load();const id=setInterval(load,20000);return()=>{alive=false;clearInterval(id);};},[active,exitState]);
@@ -1084,13 +1086,13 @@ function App(){
      ['Breakout signals',()=>scanned(e(IntradaySignals,{data})),count(data.buy_signals,data.sell_signals)],smart(),evidence(),scan()]})),
   'BTST':()=>e(React.Fragment,null,e(BTSTClosingStrength,{confirmed:true}),e(GapFinder),
     e(Tools,{tools:[['Closing strength',()=>e(BTSTClosingStrength)],['Rule candidates',()=>scanned(e(Section,{title:'Rule-based candidates'},e(Signals,{items:data.signals||[],empty:data.status||'No qualifying signals.'}))),count(data.signals)],evidence(),scan()]})),
-  'Swing Trades':()=>e(React.Fragment,null,e(StrongStocks,{tab:'swing'}),
-    e(Tools,{tools:[['Weekly watchlist',()=>e(WeeklyWatch)],['Inside candle',()=>e(OwnSetups,{tab:'swing',setup:'inside'})],['9-21 EMA pullback',()=>e(OwnSetups,{tab:'swing',setup:'pullback'})],['Triple EMA',()=>e(TripleEma)],['Swing setups',()=>e(SwingSetups)],['25% stretch, one week',()=>e(StretchSwing)],['Breakout and pullback',()=>scanned(e(SwingOpportunityFinder,{data})),count(data.opportunity_ready)],
+  'Swing Trades':()=>e(React.Fragment,null,e(MyRules,{tab:'swing'}),
+    e(Tools,{tools:[['Strong stocks',()=>e(StrongStocks,{tab:'swing'})],['Weekly watchlist',()=>e(WeeklyWatch)],['Inside candle',()=>e(OwnSetups,{tab:'swing',setup:'inside'})],['9-21 EMA pullback',()=>e(OwnSetups,{tab:'swing',setup:'pullback'})],['Triple EMA',()=>e(TripleEma)],['Swing setups',()=>e(SwingSetups)],['25% stretch, one week',()=>e(StretchSwing)],['Breakout and pullback',()=>scanned(e(SwingOpportunityFinder,{data})),count(data.opportunity_ready)],
      ['Four guide setups',()=>scanned(e(SwingGuideLayer,{data})),count(data.guide_layer)],['Ranked by reward',()=>scanned(e(SwingTrades,{data})),count(data.signals)],smart(),evidence(),scan()]})),
-  'Positional':()=>e(React.Fragment,null,e(StrongStocks,{tab:'positional'}),e(GrowthSwing),
-    e(Tools,{tools:[['Bollinger squeeze',()=>e(OwnSetups,{tab:'positional',setup:'squeeze'})],['Positional scan',()=>e(PositionalPanel)],['Scorecard',()=>e(ScorecardShortlist,{style:'positional',onOpen:openFundamental})],smart()]})),
-  'Multibagger':()=>e(React.Fragment,null,e(StrongStocks,{tab:'multibagger'}),
-    e(Tools,{tools:[['Quality and growth (QGLP)',()=>e(QGLPPanel)],['Scorecard',()=>e(ScorecardShortlist,{style:'multibagger',onOpen:openFundamental})],['Score breakdown',()=>scanned(e(MultibaggerResearch,{data})),count(data.candidates)],smart(),evidence()]})),
+  'Positional':()=>e(React.Fragment,null,e(MyRules,{tab:'positional'}),
+    e(Tools,{tools:[['Strong stocks',()=>e(StrongStocks,{tab:'positional'})],['Growing faster (TTM sales)',()=>e(GrowthSwing)],['Bollinger squeeze',()=>e(OwnSetups,{tab:'positional',setup:'squeeze'})],['Positional scan',()=>e(PositionalPanel)],['Scorecard',()=>e(ScorecardShortlist,{style:'positional',onOpen:openFundamental})],smart()]})),
+  'Multibagger':()=>e(React.Fragment,null,e(MyRules,{tab:'multibagger'}),
+    e(Tools,{tools:[['Best growth companies',()=>e(StrongStocks,{tab:'multibagger'})],['Quality and growth (QGLP)',()=>e(QGLPPanel)],['Scorecard',()=>e(ScorecardShortlist,{style:'multibagger',onOpen:openFundamental})],['Score breakdown',()=>scanned(e(MultibaggerResearch,{data})),count(data.candidates)],smart(),evidence()]})),
   'F&O Stocks':()=>e(React.Fragment,null,e(OpenPaper),e(FnoMovers),
     e(Tools,{tools:[['Paper trade',()=>e(FnoPaper)],['Expiry tool',share=>e(Expiry,{tab:'stocks',start:share})],['25% stretch',()=>e(Stretch0930,{tab:'fno'})],['Institutions 09:30',()=>e(OpeningTop5,{tab:'fno'})],['Pre-open list',()=>e(PreOpenImbalance,{tab:'fno'})],
      ['Breakout and retest',()=>e(OptionRetest,{tab:'stocks'})],['Top 8 options',()=>scanned(e(React.Fragment,null,e(PaperOpportunities,{research:data.model_opportunities}),e(Section,{title:'Top 8 qualifying F&O stock options'},

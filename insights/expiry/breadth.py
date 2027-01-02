@@ -19,8 +19,9 @@ from urllib.request import Request, urlopen
 from insights.config import IST
 from insights.nifty500 import constituents
 
-FILES = dict(NIFTY=('ind_nifty50list.csv', 45), BANKNIFTY=('ind_niftybanklist.csv', 10), FINNIFTY=('ind_niftyfinancelist.csv', 15), MIDCPNIFTY=('ind_niftymidcapselect_list.csv', 20))
-TITLES = dict(NIFTY='NIFTY 50', BANKNIFTY='BANK NIFTY', FINNIFTY='FINNIFTY', MIDCPNIFTY='MIDCAP SELECT')
+FILES = dict(NIFTY=('ind_nifty50list.csv', 45), BANKNIFTY=('ind_niftybanklist.csv', 10), FINNIFTY=('ind_niftyfinancelist.csv', 15), MIDCPNIFTY=('ind_niftymidcapselect_list.csv', 20),
+             NIFTY100=('ind_nifty100list.csv', 90))                   # NIFTY100: which shares are popular (insights/my_rules.py)
+TITLES = dict(NIFTY='NIFTY 50', BANKNIFTY='BANK NIFTY', FINNIFTY='FINNIFTY', MIDCPNIFTY='MIDCAP SELECT', NIFTY100='NIFTY 100')
 HOSTS = ('https://nsearchives.nseindia.com/content/indices/', 'https://www.niftyindices.com/IndexConstituent/')
 WEEK, OLD, AGAIN = 7*86400, 45*86400, 6*3600
 FRESH = 600                       # seconds a quote round counts

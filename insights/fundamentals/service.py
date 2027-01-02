@@ -4,14 +4,14 @@ from __future__ import annotations
 import json
 import re
 import threading
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import numpy as np
 
 from insights.config import IST
 from insights.alpha import nse_evidence as NSE
-from insights.fundamentals import analysis as A, catalysts as CA, economy as E, layout, prices as P, screener as S, writer as W
+from insights.fundamentals import analysis as A, catalysts as CA, economy as E, filings as FI, fund_book as FB, layout, owners as O, prices as P, screener as S, writer as W
 from insights.fundamentals.provenance import Ledger
 from insights.fundamentals.scorecard import scorecard
 from insights.smart_money import actions, engine
@@ -45,7 +45,7 @@ def _nse_quote(symbol):
 
 
 class Fundamentals:
-    def __init__(self, root, broker, fetch=S.fetch, events_fetch=NSE.download, economy_source=None, quote_source=None):
+    def __init__(self, root, broker, fetch=S.fetch, events_fetch=NSE.download, economy_source=None, quote_source=None, filings_fetch=FI.read, funds_fetch=FB.fetch):
         self.root, self.broker, self.fetch, self.events_fetch = Path(root), broker, fetch, events_fetch
         self.economy_source = economy_source or (lambda day: E.gather(day))
         self.quote_source = quote_source or _nse_quote
@@ -53,6 +53,8 @@ class Fundamentals:
         self._lock = threading.Lock()
         self._ai = {}
         self._prices = {}                      # Daily candles kept for the day, shared by reports.
+        self.filings, self.funds = FI.Filings(self.home, filings_fetch), FB.Books(self.home, funds_fetch)
+        self._funds_worker, self._funds_wait, self.funds_note = None, None, None
 
     def _path(self, *parts):
         p = self.home.joinpath(*parts)
@@ -252,6 +254,71 @@ class Fundamentals:
             r['ai'] = ai
         r['ai_state'] = self._ai.get(symbol)
         return r
+
+    # -------------------------------------------------------------------------------------- who holds it, and why (owners.py)
+    def months(self, today, quarter=None):
+        """The fund books the hold check needs: the two newest months, the last filing's quarter and the quarter a year before it."""
+        new = self.funds.newest(today)
+        q = quarter or O.quarter_end_before(new)
+        return dict(latest=new, before=new.replace(day=1)-timedelta(days=1), quarter=q, year=FB.month_end(q.year-1, q.month))
+
+    def read_funds(self, today, want=None):
+        """Starts making the missing books in the background; True while they are being made."""
+        want = want or self.months(today)
+        need = [e for e in dict.fromkeys(want.values()) if not self.funds.have(e) or (self.funds.have(e)['missing'] and (today-e).days <= 45)]
+        now = datetime.now(IST)
+        with self._lock:
+            if self._funds_worker is not None and self._funds_worker.is_alive():
+                return True
+            if not [e for e in need if not self.funds.have(e)] and not need or (self._funds_wait and now < self._funds_wait):
+                return False
+
+            def work():
+                for end in need:
+                    try:
+                        self.funds.make(end, today)
+                        self.funds_note = None
+                    except (FB.Unavailable, OSError, ValueError, KeyError) as exc:      # asked again in an hour: these pages do not change by the minute
+                        self.funds_note = f'The fund pages could not be read ({exc}); the next try is in an hour.' if isinstance(exc, FB.Unavailable) else 'The fund pages have changed and could not be read.'
+                        self._funds_wait = datetime.now(IST)+timedelta(hours=1)
+                        return
+            self._funds_worker = threading.Thread(target=work, name='fa-funds', daemon=True)
+            self._funds_worker.start()
+        return any(not self.funds.have(e) for e in need)
+
+    def hold_check(self, symbol, now=None, traded=None, dma200=None):
+        """Who holds the share and why, the three questions, and whether the figures support holding it. Needs a saved report."""
+        now = now or datetime.now(IST)
+        r = self.report(symbol)
+        if not r:
+            raise ValueError('Make the report first.')
+        symbol, today = r['symbol'], now.date()
+        try:
+            filed = self.filings.get(symbol, today)
+        except FI.SourceError as exc:
+            return dict(symbol=symbol, status='UNAVAILABLE', reason=f'The shareholding filing could not be read: {exc}')
+        if not filed:
+            return dict(symbol=symbol, status='UNAVAILABLE', reason='NSE has no quarterly shareholding filing of this company that can be read.')
+        want = self.months(today, date.fromisoformat(filed[0]['quarter']))
+        reading = self.read_funds(today, want)
+        out = O.check(r, filed, traded=traded, dma200=dma200, **{k: self.funds.have(e) for k, e in want.items()})
+        out.update(status='READING' if reading and filed[0].get('issuer') and (out['index'] is None or 'month' not in out) else 'OK', note=self.funds_note, built=now.isoformat(timespec='seconds'), price=r.get('price'), report=r.get('asof'))
+        self._hold_journal(out, today)
+        return out
+
+    def _hold_journal(self, o, today):
+        """One line a share and day, so that the check can be tested on what came after it."""
+        if o['status'] != 'OK':
+            return
+        path = self._path('hold_journal.json')
+        with self._lock:
+            try:
+                rows = json.loads(path.read_text('utf-8'))
+            except (OSError, ValueError):
+                rows = []
+            rows = [x for x in rows if (x['symbol'], x['day']) != (o['symbol'], str(today))]
+            rows.append(dict(symbol=o['symbol'], day=str(today), price=o['price'], decision=o['decision'], group=o['group'], index=o['index'], active=o['active'], on=[s['key'] for s in o['signs'] if s['on']]))
+            path.write_text(json.dumps(rows[-5000:]), 'utf-8')
 
     # ---------------------------------------------------------------------------------------------------- versions
     def versions(self, symbol):

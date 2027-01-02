@@ -16,7 +16,7 @@ const FEW=4;
 function Card({r}){
   const [more,setMore]=useState(false),g=r.growth||{},[,avg,won]=r.did?.LATER||[],[,before]=r.did?.EARLIER||[],in_=r.state==='IN TRADE',now=r.price??r.last??r.close;
   return <article className="strong-card" aria-label={r.symbol}>
-    <header><div><b className="strong-name">{r.symbol}</b><div className="small muted">{[r.sector||r.name,r.fno?'F&O':null,r.strong?'also in Strong stocks above':null].filter(Boolean).join(' · ')}</div></div>
+    <header><div><b className="strong-name">{r.symbol}</b><div className="small muted">{[r.sector||r.name,r.fno?'F&O':null,r.strong?'also in Strong stocks':null].filter(Boolean).join(' · ')}</div></div>
       <div className="strong-score"><span className={'badge '+(in_?'':'positive')}>{in_?'already bought by the rule':'can still be bought'}</span></div></header>
     <p className="small"><b>{r.title}</b>{r.others.length?<span className="muted"> · also {r.others.slice(0,2).join(', ')}{r.others.length>2?` and ${r.others.length-2} more`:''}</span>:null}</p>
     <dl>

@@ -396,6 +396,18 @@ def create_app(service=None):
             return jsonify(status='OK',**service.event_center.notifications())
         except Exception:return jsonify(error='Could not mark notifications read'),503
 
+    @app.get('/api/v1/market-insights/notifications/desktop')
+    def desktop_settings():return jsonify(service.desktop.snapshot())
+
+    @app.post('/api/v1/market-insights/notifications/desktop')
+    def desktop_save():
+        try:return jsonify(service.desktop.save(request.get_json(silent=True)))
+        except ValueError as exc:return jsonify(error=str(exc)),400
+        except OSError:return jsonify(error='The choice could not be saved'),503
+
+    @app.post('/api/v1/market-insights/notifications/desktop/test')
+    def desktop_test():return jsonify(service.desktop.test())
+
     @app.post('/api/v1/market-insights/events/add')
     def events_add():
         body=request.get_json(silent=True)
@@ -963,6 +975,20 @@ def create_app(service=None):
         if name not in ('intraday','swing','positional','multibagger'):return jsonify(error='Unknown tab'),404
         try:return jsonify(service.strong.intraday() if name=='intraday' else service.strong.tab(name))
         except Exception as exc:return jsonify(error=f'The strong stocks list could not be made: {type(exc).__name__}'),503
+
+    @app.get('/api/v1/market-insights/my-rules/<name>')
+    def my_rules(name):
+        # The user's rules for swing trading and for investing, as the list that leads three tabs. Research only; nothing is ordered.
+        if name not in ('swing','positional','multibagger'):return jsonify(error='Unknown tab'),404
+        try:return jsonify(service.rules_tab(name))
+        except Exception as exc:return jsonify(error=f'The list could not be made: {type(exc).__name__}'),503
+
+    @app.get('/api/v1/fundamentals/<symbol>/hold-check')
+    def hold_check(symbol):
+        # Who holds the share and why: index funds, fund managers, the crowd. Needs a saved report.
+        try:return jsonify(service.hold_check(symbol))
+        except ValueError as exc:return jsonify(error=str(exc)),400
+        except Exception as exc:return jsonify(error=f'The hold check could not be made: {type(exc).__name__}'),503
 
     @app.get('/api/v1/market-insights/smart-money/<name>')
     def smart_money(name):
